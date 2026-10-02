@@ -1,0 +1,104 @@
+import React, { useState } from 'react'
+import { Loader2, Check } from 'lucide-react'
+import type { Student } from '../types'
+import { formatDisplayDate } from '../utils/date'
+
+interface StudentCircleButtonProps {
+  student: Student
+  onToggle: (student: Student) => Promise<void>
+  isUpdating: boolean
+  isSelected: boolean
+  onSelect: (student: Student) => void
+}
+
+export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
+  student,
+  onToggle,
+  isUpdating,
+  isSelected,
+  onSelect,
+}) => {
+  const [showTooltip, setShowTooltip] = useState(false)
+
+  const handleClick = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    onSelect(student)
+    onToggle(student)
+  }
+
+  const formattedDate = formatDisplayDate(student.submissionDate)
+
+  return (
+    <div
+      className="relative flex items-center justify-center group"
+      onMouseEnter={() => setShowTooltip(true)}
+      onMouseLeave={() => setShowTooltip(false)}
+    >
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={isUpdating}
+        aria-label={`Roll number ${student.rollNumber}, ${student.submitted ? 'Submitted' : 'Not submitted'}`}
+        className={`
+          w-16 h-16 sm:w-20 sm:h-20 rounded-full font-bold transition-all duration-200
+          flex flex-col items-center justify-center text-center cursor-pointer select-none
+          border-2 active:scale-95 relative
+          ${
+            student.submitted
+              ? 'bg-emerald-500 text-white border-emerald-600 shadow-md shadow-emerald-500/25 hover:bg-emerald-600 hover:border-emerald-700'
+              : 'bg-white text-slate-800 border-slate-300 shadow-sm hover:border-slate-400 hover:bg-slate-50'
+          }
+          ${isSelected ? 'ring-4 ring-emerald-300/80 ring-offset-2' : ''}
+          ${isUpdating ? 'opacity-70 cursor-wait' : ''}
+        `}
+      >
+        {isUpdating ? (
+          <Loader2 className="w-5 h-5 animate-spin" />
+        ) : (
+          <>
+            <span className="text-base sm:text-lg font-black tracking-tight leading-none">
+              {student.rollNumber}
+            </span>
+            {student.submitted && (
+              <span className="mt-1 flex items-center justify-center">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+            )}
+          </>
+        )}
+      </button>
+
+      {/* Popover / Tooltip */}
+      {showTooltip && (
+        <div
+          role="tooltip"
+          className="absolute bottom-full mb-2.5 z-30 pointer-events-none w-48 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800 animate-in fade-in zoom-in-95 duration-150"
+        >
+          <div className="font-bold text-slate-100 flex items-center justify-between pb-1 border-b border-slate-800 mb-1.5">
+            <span>Roll #{student.rollNumber}</span>
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                student.submitted
+                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-slate-800 text-slate-400 border border-slate-700'
+              }`}
+            >
+              {student.submitted ? 'Submitted' : 'Not Submitted'}
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-300 space-y-0.5">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Date:</span>
+              <span className="font-medium text-slate-200">{formattedDate}</span>
+            </div>
+            <div className="text-[10px] text-slate-400 italic pt-1 text-center">
+              Click to {student.submitted ? 'mark as unsubmitted' : 'mark as submitted'}
+            </div>
+          </div>
+          {/* Arrow */}
+          <div className="absolute top-full left-1/2 -translate-x-1/2 -mt-1 border-4 border-transparent border-t-slate-900" />
+        </div>
+      )}
+    </div>
+  )
+}

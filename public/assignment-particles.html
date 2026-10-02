@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ASSIGNMENT — Interactive Particle Typography (Green & White Theme)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@700;800;900&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body {
+      background-color: #ffffff;
+      color: #0f172a;
+      font-family: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* Subtle subtle architectural background pattern */
+    .bg-grid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(16, 185, 129, 0.09) 1px, transparent 1px);
+      background-size: 24px 24px;
+      pointer-events: none;
+      z-index: 1;
+    }
+
+    #canvas-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: crosshair;
+      z-index: 2;
+    }
+
+    /* Top HUD status pill */
+    .hud-header {
+      position: absolute;
+      top: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 18px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #d1fae5;
+      border-radius: 9999px;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.08);
+      backdrop-filter: blur(8px);
+      font-size: 12px;
+      font-weight: 600;
+      color: #065f46;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      box-shadow: 0 0 8px #10b981;
+      animation: pulseDot 2s infinite;
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+
+    .hud-divider {
+      color: #a7f3d0;
+    }
+
+    .hud-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-weight: 700;
+      color: #059669;
+    }
+
+    /* Bottom Control Bar */
+    .control-bar {
+      position: absolute;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.95);
+      border: 1px solid #e2e8f0;
+      border-radius: 20px;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.06), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+      backdrop-filter: blur(10px);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      font-size: 12px;
+      font-weight: 700;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease-in-out;
+      outline: none;
+    }
+
+    .btn-primary {
+      background: #ecfdf5;
+      color: #047857;
+      border-color: #a7f3d0;
+    }
+
+    .btn-primary:hover {
+      background: #d1fae5;
+      color: #065f46;
+    }
+
+    .btn-secondary {
+      background: #f8fafc;
+      color: #475569;
+      border-color: #e2e8f0;
+    }
+
+    .btn-secondary:hover {
+      background: #f1f5f9;
+      color: #1e293b;
+    }
+
+    .btn-active {
+      background: #059669;
+      color: #ffffff;
+      border-color: #047857;
+      box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25);
+    }
+
+    .btn-active:hover {
+      background: #047857;
+    }
+
+    .btn-icon {
+      padding: 7px 10px;
+    }
+
+    .sep {
+      width: 1px;
+      height: 18px;
+      background: #e2e8f0;
+    }
+
+    /* Hints banner */
+    .interaction-hint {
+      position: absolute;
+      bottom: 78px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      font-size: 11px;
+      color: #64748b;
+      letter-spacing: 0.03em;
+      pointer-events: none;
+      background: rgba(255, 255, 255, 0.8);
+      padding: 4px 12px;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <div id="canvas-container">
+    <canvas id="particleCanvas"></canvas>
+
+    <!-- Real-time HUD Status -->
+    <div class="hud-header">
+      <span class="status-dot"></span>
+      <span>Strict Letter-Only Convergence</span>
+      <span class="hud-divider">•</span>
+      <span>No Outer Field / Oval</span>
+      <span class="hud-divider">•</span>
+      <span><span id="particleCount" class="hud-val">0</span> Particles</span>
+      <span class="hud-divider">•</span>
+      <span id="fpsCount" class="hud-val">60 FPS</span>
+    </div>
+
+    <div class="interaction-hint">
+      Hover cursor over letters to trigger upward & outward anti-gravity repulsion
+    </div>
+
+    <!-- Controls Floating Dock -->
+    <div class="control-bar">
+      <button id="btnAssemble" class="btn btn-primary" title="Assemble 100% of particles strictly into ASSIGNMENT">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>
+        </svg>
+        <span>Assemble</span>
+      </button>
+
+      <button id="btnDisperse" class="btn btn-secondary" title="Disperse particles outward with anti-gravity lift">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/>
+          <path d="M9.6 4.6A2 2 0 1 1 11 8H2"/>
+          <path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>
+        </svg>
+        <span>Anti-Gravity</span>
+      </button>
+
+      <div class="sep"></div>
+
+      <button id="btnAuto" class="btn btn-secondary" title="Toggle automatic assemble / disperse cycle">
+        <svg id="autoIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="5 3 19 12 5 21 5 3"></polygon>
+        </svg>
+        <span id="autoLabel">Auto Play</span>
+      </button>
+
+      <button id="btnReset" class="btn btn-secondary btn-icon" title="Reset particles">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const TARGET_WORD = 'ASSIGNMENT';
+      const GREEN_PALETTE = [
+        '#059669', // Emerald 600
+        '#10b981', // Emerald 500
+        '#047857', // Emerald 700
+        '#065f46', // Emerald 800
+        '#34d399', // Emerald 400
+      ];
+      const FONT_FAMILY = '"Plus Jakarta Sans", system-ui, -apple-system, sans-serif';
+
+      const canvas = document.getElementById('particleCanvas');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const particleCountEl = document.getElementById('particleCount');
+      const fpsCountEl = document.getElementById('fpsCount');
+
+      const btnAssemble = document.getElementById('btnAssemble');
+      const btnDisperse = document.getElementById('btnDisperse');
+      const btnAuto = document.getElementById('btnAuto');
+      const autoLabel = document.getElementById('autoLabel');
+      const autoIcon = document.getElementById('autoIcon');
+      const btnReset = document.getElementById('btnReset');
+
+      let width = window.innerWidth;
+      let height = window.innerHeight;
+      let particles = [];
+      let isAutoCycle = false;
+      let currentMode = 'converged';
+      let isTransitioning = false;
+      let transitionStart = performance.now();
+      let transitionDuration = 1400;
+      let progress = 1.0;
+
+      // Mouse state
+      const mouse = { x: -9999, y: -9999, active: false };
+
+      // Pre-rendered circle sprites for 60+ FPS lock
+      const circleSprites = GREEN_PALETTE.map((color) => {
+        const s = 32;
+        const c = document.createElement('canvas');
+        c.width = s;
+        c.height = s;
+        const sCtx = c.getContext('2d');
+        sCtx.beginPath();
+        sCtx.arc(s / 2, s / 2, s / 2 - 1, 0, Math.PI * 2);
+        sCtx.fillStyle = color;
+        sCtx.fill();
+        return c;
+      });
+
+      function resizeCanvas() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(width * dpr);
+        canvas.height = Math.round(height * dpr);
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function computeTextLayout(word) {
+        const isMobile = width < 768;
+        const maxAllowedW = isMobile ? width * 0.90 : Math.min(width * 0.86, 960);
+        const maxAllowedH = isMobile ? height * 0.22 : Math.min(height * 0.32, 190);
+
+        ctx.font = `900 100px ${FONT_FAMILY}`;
+        const baseMetrics = ctx.measureText(word);
+        const baseW = baseMetrics.width || 600;
+
+        const scale = maxAllowedW / baseW;
+        const targetFont = Math.min(100 * scale, maxAllowedH, 150);
+        const fontSize = Math.round(Math.max(targetFont, isMobile ? 32 : 44));
+
+        const font = `900 ${fontSize}px ${FONT_FAMILY}`;
+        ctx.font = font;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const finalMetrics = ctx.measureText(word);
+        const textW = finalMetrics.width;
+        const ascent = finalMetrics.actualBoundingBoxAscent || fontSize * 0.72;
+        const descent = finalMetrics.actualBoundingBoxDescent || fontSize * 0.22;
+        const textH = ascent + descent;
+
+        const centerX = width / 2;
+        const centerY = height / 2;
+
+        return {
+          word,
+          fontSize,
+          font,
+          centerX,
+          centerY,
+          bbox: {
+            left: centerX - textW / 2,
+            top: centerY - ascent,
+            right: centerX + textW / 2,
+            bottom: centerY + descent,
+            width: textW,
+            height: textH,
+          },
+        };
+      }
+
+      // STRICT 100% LETTER-ONLY SAMPLING
+      // Zero outer field, zero oval, zero stray particles
+      function sampleLetterPoints(layout) {
+        const offCanvas = document.createElement('canvas');
+        offCanvas.width = width;
+        offCanvas.height = height;
+        const offCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+        if (!offCtx) return [];
+
+        offCtx.font = layout.font;
+        offCtx.textAlign = 'center';
+        offCtx.textBaseline = 'middle';
+        offCtx.fillStyle = '#000000';
+        offCtx.fillText(layout.word, layout.centerX, layout.centerY);
+
+        const startX = Math.max(0, Math.floor(layout.bbox.left - 4));
+        const startY = Math.max(0, Math.floor(layout.bbox.top - 4));
+        const scanW = Math.min(width - startX, Math.ceil(layout.bbox.width + 8));
+        const scanH = Math.min(height - startY, Math.ceil(layout.bbox.height + 8));
+
+        if (scanW <= 0 || scanH <= 0) return [];
+
+        const imgData = offCtx.getImageData(startX, startY, scanW, scanH);
+        const data = imgData.data;
+        const rawPoints = [];
+
+        // Airy, spacious grid stride
+        const isMobile = width < 768;
+        const stride = isMobile ? 4.3 : 3.7;
+
+        for (let y = 0; y < scanH; y += stride) {
+          for (let x = 0; x < scanW; x += stride) {
+            const idx = (Math.floor(y) * scanW + Math.floor(x)) * 4;
+            if (data[idx + 3] > 100) {
+              rawPoints.push({
+                x: startX + Math.floor(x),
+                y: startY + Math.floor(y),
+              });
+            }
+          }
+        }
+
+        // Shuffle points so convergence feels organic and dynamic
+        for (let i = rawPoints.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const t = rawPoints[i];
+          rawPoints[i] = rawPoints[j];
+          rawPoints[j] = t;
+        }
+
+        return rawPoints;
+      }
+
+      function computeScatterCoord() {
+        const centerX = width / 2;
+        const centerY = height / 2;
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 70 + Math.random() * (Math.hypot(width, height) * 0.52);
+        return {
+          x: centerX + Math.cos(angle) * dist + (Math.random() - 0.5) * 40,
+          y: centerY + Math.sin(angle) * dist * 0.65 - 50 - Math.random() * 80,
+        };
+      }
+
+      function setupParticles(assembleImmediately = false) {
+        const layout = computeTextLayout(TARGET_WORD);
+        const points = sampleLetterPoints(layout);
+
+        particleCountEl.textContent = points.length.toLocaleString();
+
+        particles = [];
+        for (let i = 0; i < points.length; i++) {
+          const scatter = computeScatterCoord();
+          const targetX = points[i].x;
+          const targetY = points[i].y;
+          const colorIdx = Math.floor(Math.random() * GREEN_PALETTE.length);
+
+          const startX = assembleImmediately ? targetX : scatter.x;
+          const startY = assembleImmediately ? targetY : scatter.y;
+
+          particles.push({
+            x: startX,
+            y: startY,
+            originX: startX,
+            originY: startY,
+            wordX: targetX,
+            wordY: targetY,
+            scatterX: scatter.x,
+            scatterY: scatter.y,
+            repelX: 0,
+            repelY: 0,
+            size: Math.random() * 0.7 + 1.8,
+            colorIdx,
+            phase: Math.random() * Math.PI * 2,
+            delay: Math.random() * 0.35,
+            buoyancy: 0.25 + Math.random() * 0.45,
+          });
+        }
+      }
+
+      function assemble(duration = 1400) {
+        for (let i = 0; i < particles.length; i++) {
+          particles[i].originX = particles[i].x;
+          particles[i].originY = particles[i].y;
+        }
+        currentMode = 'converged';
+        isTransitioning = true;
+        progress = 0;
+        transitionStart = performance.now();
+        transitionDuration = duration;
+      }
+
+      function disperse(duration = 1100) {
+        for (let i = 0; i < particles.length; i++) {
+          const scatter = computeScatterCoord();
+          particles[i].scatterX = scatter.x;
+          particles[i].scatterY = scatter.y;
+          particles[i].originX = particles[i].x;
+          particles[i].originY = particles[i].y;
+        }
+        currentMode = 'scattered';
+        isTransitioning = true;
+        progress = 0;
+        transitionStart = performance.now();
+        transitionDuration = duration;
+      }
+
+      // Event Listeners for Interaction
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        setupParticles(true);
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        mouse.x = e.clientX;
+        mouse.y = e.clientY;
+        mouse.active = true;
+      });
+
+      window.addEventListener('mouseleave', () => {
+        mouse.active = false;
+        mouse.x = -9999;
+        mouse.y = -9999;
+      });
+
+      window.addEventListener('touchmove', (e) => {
+        if (e.touches.length > 0) {
+          mouse.x = e.touches[0].clientX;
+          mouse.y = e.touches[0].clientY;
+          mouse.active = true;
+        }
+      }, { passive: true });
+
+      window.addEventListener('touchend', () => {
+        mouse.active = false;
+        mouse.x = -9999;
+        mouse.y = -9999;
+      });
+
+      btnAssemble.addEventListener('click', () => {
+        isAutoCycle = false;
+        updateAutoButtonUI();
+        assemble(1350);
+      });
+
+      btnDisperse.addEventListener('click', () => {
+        isAutoCycle = false;
+        updateAutoButtonUI();
+        disperse(1100);
+      });
+
+      btnAuto.addEventListener('click', () => {
+        isAutoCycle = !isAutoCycle;
+        updateAutoButtonUI();
+      });
+
+      btnReset.addEventListener('click', () => {
+        isAutoCycle = false;
+        updateAutoButtonUI();
+        setupParticles(false);
+        assemble(1400);
+      });
+
+      function updateAutoButtonUI() {
+        if (isAutoCycle) {
+          btnAuto.classList.add('btn-active');
+          btnAuto.classList.remove('btn-secondary');
+          autoLabel.textContent = 'Auto Active';
+          autoIcon.innerHTML = '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>';
+        } else {
+          btnAuto.classList.remove('btn-active');
+          btnAuto.classList.add('btn-secondary');
+          autoLabel.textContent = 'Auto Play';
+          autoIcon.innerHTML = '<polygon points="5 3 19 12 5 21 5 3"></polygon>';
+        }
+      }
+
+      // Auto cycle manager
+      let lastAutoStep = performance.now();
+      let autoState = 'converged';
+
+      function handleAutoLoop(now) {
+        if (!isAutoCycle) return;
+
+        if (autoState === 'converged') {
+          if (now - lastAutoStep > 4000) {
+            disperse(1100);
+            autoState = 'scattered';
+            lastAutoStep = now;
+          }
+        } else {
+          if (now - lastAutoStep > 2200) {
+            assemble(1400);
+            autoState = 'converged';
+            lastAutoStep = now;
+          }
+        }
+      }
+
+      // FPS tracking
+      let frameCount = 0;
+      let lastFpsCheck = performance.now();
+
+      // Main Render Loop (60+ FPS Locked)
+      function render(now) {
+        frameCount++;
+        if (now - lastFpsCheck >= 1000) {
+          const fps = Math.round((frameCount * 1000) / (now - lastFpsCheck));
+          fpsCountEl.textContent = fps + ' FPS';
+          frameCount = 0;
+          lastFpsCheck = now;
+        }
+
+        handleAutoLoop(now);
+
+        if (isTransitioning) {
+          const elapsed = now - transitionStart;
+          progress = Math.min(elapsed / transitionDuration, 1);
+          if (progress >= 1) {
+            isTransitioning = false;
+          }
+        }
+
+        ctx.clearRect(0, 0, width, height);
+
+        const t = now * 0.002;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const targetX = currentMode === 'converged' ? p.wordX : p.scatterX;
+          const targetY = currentMode === 'converged' ? p.wordY : p.scatterY;
+
+          if (isTransitioning) {
+            const localProgress = Math.min(Math.max((progress - p.delay) / (1 - 0.35), 0), 1);
+            const ease = 1 - Math.pow(1 - localProgress, 3);
+
+            p.x = p.originX + (targetX - p.originX) * ease;
+            p.y = p.originY + (targetY - p.originY) * ease;
+
+            const settle = currentMode === 'converged' ? Math.max(0, 1 - Math.pow(localProgress, 3.2)) : 1;
+            const antiGravLift = (-0.7 * p.buoyancy - 0.3 * Math.sin(t * 0.8 + p.phase)) * settle;
+            const antiGravSpread = Math.cos(t * 0.6 + p.phase) * 0.85 * settle;
+            p.x += antiGravSpread;
+            p.y += antiGravLift;
+          } else {
+            if (currentMode === 'converged') {
+              const microLift = -0.3 * Math.sin(t * 0.9 + p.phase);
+              const microSpread = 0.25 * Math.cos(t * 0.7 + p.phase);
+              p.x = p.wordX + microSpread;
+              p.y = p.wordY + microLift;
+            } else {
+              p.x += Math.cos(t * 0.8 + p.phase) * 0.45;
+              p.y -= 0.35 * p.buoyancy; // Upward anti-gravity float
+              if (p.y < -20) p.y = height + 20;
+              if (p.x < -20) p.x = width + 20;
+              if (p.x > width + 20) p.x = -20;
+            }
+          }
+
+          // Anti-Gravity Mouse Repulsion: outward and upward push
+          if (mouse.active) {
+            const dx = p.x - mouse.x;
+            const dy = p.y - mouse.y;
+            const dist = Math.hypot(dx, dy);
+            const repelRadius = width < 768 ? 90 : 140;
+
+            if (dist < repelRadius && dist > 0.5) {
+              const force = Math.pow(1 - dist / repelRadius, 1.7) * 44;
+              const nx = dx / dist;
+              const ny = dy / dist - 0.35; // Upward anti-gravity lift bias
+              p.repelX += (nx * force - p.repelX) * 0.22;
+              p.repelY += (ny * force - p.repelY) * 0.22;
+            } else {
+              p.repelX *= 0.86;
+              p.repelY *= 0.86;
+            }
+          } else {
+            p.repelX *= 0.86;
+            p.repelY *= 0.86;
+          }
+
+          const drawX = p.x + p.repelX;
+          const drawY = p.y + p.repelY;
+
+          const sprite = circleSprites[p.colorIdx];
+          ctx.drawImage(sprite, drawX - p.size / 2, drawY - p.size / 2, p.size, p.size);
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      // Initialize
+      resizeCanvas();
+      setupParticles(false);
+      assemble(1500);
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
+</html>
