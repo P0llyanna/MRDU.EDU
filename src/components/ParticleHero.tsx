@@ -24,6 +24,9 @@ const FONT_FAMILY =
 const MAX_DELAY = 0.35
 const SPAN = 1 - MAX_DELAY
 
+const SCATTER_VISIBLE_RATIO = 0.18 // 18% of particles remain visible while scattered (tune 0.10-0.25)
+const FADE_SPEED = 0.07 // per-frame fade easing
+
 export interface TextLayout {
   word: ConceptType
   fontSize: number
@@ -56,6 +59,8 @@ interface Particle {
   phase: number
   delay: number
   buoyancy: number
+  keep: boolean // true if this particle stays visible while scattered
+  alpha: number // current opacity, 0..1
 }
 
 // Pre-render antialiased circular sprites for GPU-accelerated blitting (locks 60+ FPS)
@@ -289,29 +294,13 @@ export const ParticleHero: React.FC = () => {
     }
 
     // 2. Anti-Gravity Scatter Coordinates:
-    // Disperse outward and upward while staying safely bounded within the viewport
+    // Uniform sampling over the full container rectangle
     const computeScatterPoint = (): { x: number; y: number } => {
-      const padX = Math.max(width * 0.08, 40)
-      const padY = Math.max(height * 0.12, 45)
-      const minX = padX
-      const maxX = width - padX
-      const minY = padY
-      const maxY = height - padY
-
-      const centerX = width / 2
-      const centerY = height / 2
-      const angle = Math.random() * Math.PI * 2
-      const maxRadius = Math.min((maxX - minX) / 2, (maxY - minY) / 2) * 0.95
-      const dist = 50 + Math.random() * Math.max(maxRadius - 50, 40)
-
-      let px = centerX + Math.cos(angle) * dist + (Math.random() - 0.5) * 40
-      // Buoyant anti-gravity upward bias
-      let py = centerY + Math.sin(angle) * dist * 0.7 - 35 - Math.random() * 45
-
-      px = Math.min(Math.max(px, minX), maxX)
-      py = Math.min(Math.max(py, minY), maxY)
-
-      return { x: px, y: py }
+      const pad = 12 // px margin so dots are not clipped at the edges
+      return {
+        x: pad + Math.random() * Math.max(width - pad * 2, 1),
+        y: pad + Math.random() * Math.max(height - pad * 2, 1),
+      }
     }
 
     // 3. Configure Particles for Word:
@@ -329,6 +318,7 @@ export const ParticleHero: React.FC = () => {
       if (particles.length === 0) {
         particles = points.map((pt) => {
           const scatter = computeScatterPoint()
+          const keep = Math.random() < SCATTER_VISIBLE_RATIO
           return {
             x: scatter.x,
             y: scatter.y,
@@ -345,6 +335,8 @@ export const ParticleHero: React.FC = () => {
             phase: Math.random() * Math.PI * 2,
             delay: Math.random() * MAX_DELAY,
             buoyancy: 0.25 + Math.random() * 0.45,
+            keep,
+            alpha: keep ? 1 : 0,
           }
         })
         return
@@ -355,6 +347,7 @@ export const ParticleHero: React.FC = () => {
         const diff = points.length - particles.length
         for (let i = 0; i < diff; i++) {
           const scatter = computeScatterPoint()
+          const keep = Math.random() < SCATTER_VISIBLE_RATIO
           particles.push({
             x: scatter.x,
             y: scatter.y,
@@ -371,6 +364,8 @@ export const ParticleHero: React.FC = () => {
             phase: Math.random() * Math.PI * 2,
             delay: Math.random() * MAX_DELAY,
             buoyancy: 0.25 + Math.random() * 0.45,
+            keep,
+            alpha: keep ? 1 : 0,
           })
         }
       }
@@ -549,6 +544,7 @@ export const ParticleHero: React.FC = () => {
       }
 
       ctx.clearRect(0, 0, width, height)
+      ctx.globalAlpha = 1
 
       const t = now * 0.002
       const isMobile = width < 768
@@ -617,11 +613,25 @@ export const ParticleHero: React.FC = () => {
           p.repelY *= 0.86
         }
 
+        // Ease alpha toward target opacity
+        const targetAlpha = currentMode === 'scattered' && !p.keep ? 0 : 1
+        p.alpha += (targetAlpha - p.alpha) * FADE_SPEED
+        if (Math.abs(targetAlpha - p.alpha) < 0.01) p.alpha = targetAlpha
+
+        // Skip drawing nearly invisible particles entirely
+        if (p.alpha <= 0.02) continue
+
         const drawX = p.x + p.repelX
         const drawY = p.y + p.repelY
 
         const sprite = circleSprites[p.colorIdx]
-        ctx.drawImage(sprite, drawX - p.size / 2, drawY - p.size / 2, p.size, p.size)
+        if (p.alpha < 0.99) {
+          ctx.globalAlpha = p.alpha
+          ctx.drawImage(sprite, drawX - p.size / 2, drawY - p.size / 2, p.size, p.size)
+          ctx.globalAlpha = 1
+        } else {
+          ctx.drawImage(sprite, drawX - p.size / 2, drawY - p.size / 2, p.size, p.size)
+        }
       }
 
       animationFrameId = requestAnimationFrame(render)
@@ -631,7 +641,15 @@ export const ParticleHero: React.FC = () => {
 
     const handleResize = () => {
       if (!container || isDestroyed) return
+      const oldWidth = width
+      const oldHeight = height
       updateCanvasResolution()
+      const scaleX = oldWidth > 0 ? width / oldWidth : 1
+      const scaleY = oldHeight > 0 ? height / oldHeight : 1
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].scatterX *= scaleX
+        particles[i].scatterY *= scaleY
+      }
       if (particles.length > 0) {
         configureParticlesForWord(stateRef.current.activeConcept)
         assembleWord(1200)
