@@ -6,7 +6,7 @@ import { getCurrentDateFormatted } from '../utils/date'
 type TaskRow = Database['public']['Tables']['tasks']['Row']
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
 
-function mapRowToTask(row: TaskRow): Task {
+export function mapRowToTask(row: TaskRow): Task {
   return {
     id: row.id,
     crId: row.cr_id,
@@ -23,7 +23,7 @@ function mapRowToTask(row: TaskRow): Task {
   }
 }
 
-function mapRowToSubmission(row: TaskSubmissionRow): TaskSubmission {
+export function mapRowToSubmission(row: TaskSubmissionRow): TaskSubmission {
   return {
     id: row.id,
     taskId: row.task_id,
@@ -145,7 +145,27 @@ export const taskService = {
       ? submissionDate
       : (submissionDate || getCurrentDateFormatted())
 
-    // First check if already submitted
+    // 1. Try atomic PostgreSQL RPC with row-level locking & conflict handling
+    try {
+      const { data, error } = await supabase.rpc('record_task_submission', {
+        p_task_id: taskId,
+        p_roll_number: rollNumber,
+        p_submission_date: dateToUse,
+      })
+
+      if (!error && data) {
+        const res = typeof data === 'string' ? JSON.parse(data) : data
+        return {
+          submitted: res.submitted ?? true,
+          submissionDate: res.submissionDate || dateToUse,
+          alreadySubmitted: res.alreadySubmitted ?? false,
+        }
+      }
+    } catch {
+      // Fall through to direct atomic upsert
+    }
+
+    // 2. Direct atomic upsert fallback
     const { data: existing } = await supabase
       .from('task_submissions')
       .select('submission_date, submitted')

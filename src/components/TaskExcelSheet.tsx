@@ -297,7 +297,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
 
                 return (
                   <tr
-                    key={student.id}
+                    key={student.rollNumber}
                     className={`
                       transition-colors duration-150 group
                       ${

@@ -44,8 +44,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const initAuth = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession()
+        const { data: { session }, error } = await supabase.auth.getSession()
         if (!isMounted) return
+
+        if (error) {
+          console.warn('Session restoration check warning:', error.message)
+        }
 
         if (session?.user) {
           setUser(session.user)
@@ -66,17 +70,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuth()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      async (event, session) => {
         if (!isMounted) return
 
-        if (session?.user) {
-          setUser(session.user)
-          await fetchAndSetProfile(session.user.id)
-        } else {
+        // Skip INITIAL_SESSION since initAuth handles the initial boot
+        if (event === 'INITIAL_SESSION') {
+          return
+        }
+
+        if (event === 'SIGNED_OUT') {
           setUser(null)
           setProfile(null)
+          setIsLoading(false)
+          return
         }
-        setIsLoading(false)
+
+        if (event === 'TOKEN_REFRESHED') {
+          // Token refreshed in background across tabs/sessions.
+          // Update the user object quietly; preserve profile without resetting loading states.
+          if (session?.user) {
+            setUser(session.user)
+          }
+          return
+        }
+
+        if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          if (session?.user) {
+            setUser(session.user)
+            await fetchAndSetProfile(session.user.id)
+          }
+          setIsLoading(false)
+        }
       }
     )
 

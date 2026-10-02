@@ -6,11 +6,13 @@ import { useAuth } from '../contexts/AuthContext'
 interface HeaderProps {
   onToggleMobileSidebar?: () => void
   onOpenProfile?: () => void
+  isRealtimeConnected?: boolean
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onToggleMobileSidebar,
   onOpenProfile,
+  isRealtimeConnected,
 }) => {
   const navigate = useNavigate()
   const { user, profile, signOut } = useAuth()
@@ -57,6 +59,30 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Navigation Controls */}
         <div className="flex items-center gap-2.5">
+          {isRealtimeConnected !== undefined && (
+            <div
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
+                isRealtimeConnected
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+              title={
+                isRealtimeConnected
+                  ? 'Realtime sync active: Changes are broadcast instantly across all connected sessions'
+                  : 'Reconnecting to Realtime...'
+              }
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  isRealtimeConnected
+                    ? 'bg-emerald-500 animate-pulse'
+                    : 'bg-amber-500 animate-ping'
+                }`}
+              />
+              <span>{isRealtimeConnected ? 'Live Sync' : 'Reconnecting...'}</span>
+            </div>
+          )}
+
           {user && (
             <>
               {/* Non-editable User Profile Status Element */}

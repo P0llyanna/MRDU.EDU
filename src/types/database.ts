@@ -240,7 +240,24 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      record_task_submission: {
+        Args: {
+          p_task_id: string
+          p_roll_number: number
+          p_submission_date?: string
+        }
+        Returns: {
+          id: string
+          taskId: string
+          rollNumber: number
+          status: string
+          submitted: boolean
+          submissionDate: string
+          alreadySubmitted: boolean
+          createdAt: string
+          updatedAt: string
+        }
+      }
     }
     Enums: {
       [_ in never]: never

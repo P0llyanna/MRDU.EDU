@@ -18,7 +18,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   const { user, profile, role, isLoading, isAdminDev } = useAuth()
   const location = useLocation()
 
-  if (isLoading) {
+  if (isLoading || (user && !profile && !isAdminDev)) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
         <Loader2 className="w-10 h-10 text-emerald-600 animate-spin mb-3" />

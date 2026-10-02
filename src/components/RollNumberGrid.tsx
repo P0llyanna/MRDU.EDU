@@ -114,7 +114,7 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-4 sm:gap-6 justify-items-center">
           {filteredStudents.map((student) => (
             <StudentCircleButton
-              key={student.id}
+              key={student.rollNumber}
               student={student}
               onToggle={onToggleStudent}
               isUpdating={updatingStudentId === student.id}

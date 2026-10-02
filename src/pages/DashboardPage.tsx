@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react'
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import type {
   Student,
@@ -8,7 +9,10 @@ import type {
   CreateTaskInput,
   TaskOverviewStats,
 } from '../types'
-import { taskService } from '../services/taskService'
+import { taskService, mapRowToTask, mapRowToSubmission } from '../services/taskService'
+import { supabase } from '../services/supabase'
+import type { Database } from '../types/database'
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { Header } from '../components/Header'
 import { DashboardSummary } from '../components/DashboardSummary'
 import { StatusLegend } from '../components/StatusLegend'
@@ -35,18 +39,39 @@ import {
 } from 'lucide-react'
 import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
 
+type TaskRow = Database['public']['Tables']['tasks']['Row']
+type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
+
 type DashboardView = 'dashboard' | 'profile' | 'task'
 type TaskViewMode = 'grid' | 'excel'
 
 export const DashboardPage: React.FC = () => {
-  const { user, profile } = useAuth()
+  const { user, profile, refreshProfile } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  // Navigation State
-  const [currentView, setCurrentView] = useState<DashboardView>('dashboard')
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
-  const [taskViewMode, setTaskViewMode] = useState<TaskViewMode>('grid')
+  const urlTaskId = searchParams.get('task')
+  const urlMode = searchParams.get('mode') as TaskViewMode | null
+  const urlView = searchParams.get('view') as DashboardView | null
 
-  // Tasks State
+  // Navigation State derived from URL for reload persistence across multiple sessions
+  const [currentView, setCurrentView] = useState<DashboardView>(() => {
+    if (urlView === 'profile') return 'profile'
+    if (urlTaskId) return 'task'
+    return 'dashboard'
+  })
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => urlTaskId || null)
+  const [taskViewMode, setTaskViewMode] = useState<TaskViewMode>(() => (urlMode === 'excel' ? 'excel' : 'grid'))
+
+  // Realtime Connection State
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState<boolean>(true)
+
+  // Keep a ref to selectedTaskId so Realtime handlers never re-subscribe when selectedTaskId changes
+  const selectedTaskIdRef = useRef<string | null>(selectedTaskId)
+  useEffect(() => {
+    selectedTaskIdRef.current = selectedTaskId
+  }, [selectedTaskId])
+
+  // Tasks & Submissions State (Supabase is the authoritative source of truth)
   const [tasks, setTasks] = useState<Task[]>([])
   const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
   const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([])
@@ -105,17 +130,18 @@ export const DashboardPage: React.FC = () => {
     return tasks.find((t) => t.id === selectedTaskId) || null
   }, [tasks, selectedTaskId])
 
-  // Load all dashboard data (tasks and all CR task submissions)
+  // Load all authoritative dashboard data (tasks and all CR task submissions)
   const loadDashboardData = useCallback(async () => {
     try {
       setIsInitialLoading(true)
       setErrorMessage(null)
 
       if (user?.id) {
-        const loadedTasks = await taskService.getTasks(user.id)
+        const [loadedTasks, loadedSubmissions] = await Promise.all([
+          taskService.getTasks(user.id),
+          taskService.getAllSubmissionsForCR(),
+        ])
         setTasks(loadedTasks)
-
-        const loadedSubmissions = await taskService.getAllSubmissionsForCR()
         setAllSubmissions(loadedSubmissions)
       }
     } catch (err: unknown) {
@@ -127,17 +153,18 @@ export const DashboardPage: React.FC = () => {
     }
   }, [user])
 
+  // Initial Authoritative Load on Mount
   useEffect(() => {
     let isCancelled = false
     async function init() {
       try {
         if (user?.id) {
-          const loadedTasks = await taskService.getTasks(user.id)
+          const [loadedTasks, loadedSubmissions] = await Promise.all([
+            taskService.getTasks(user.id),
+            taskService.getAllSubmissionsForCR(),
+          ])
           if (isCancelled) return
           setTasks(loadedTasks)
-
-          const loadedSubmissions = await taskService.getAllSubmissionsForCR()
-          if (isCancelled) return
           setAllSubmissions(loadedSubmissions)
         }
       } catch (err: unknown) {
@@ -157,6 +184,28 @@ export const DashboardPage: React.FC = () => {
       isCancelled = true
     }
   }, [user])
+
+  // Synchronize URL task param once tasks finish loading
+  useEffect(() => {
+    if (!isInitialLoading) {
+      if (urlTaskId) {
+        const found = tasks.find((t) => t.id === urlTaskId)
+        if (found) {
+          setSelectedTaskId(found.id)
+          setCurrentView('task')
+          if (urlMode === 'excel') setTaskViewMode('excel')
+        } else if (tasks.length > 0) {
+          // Task not found in active task list: clean up URL and show dashboard overview
+          setSelectedTaskId(null)
+          setCurrentView('dashboard')
+          setSearchParams({}, { replace: true })
+        }
+      } else if (urlView === 'profile') {
+        setCurrentView('profile')
+        setSelectedTaskId(null)
+      }
+    }
+  }, [isInitialLoading, urlTaskId, urlMode, urlView, tasks, setSearchParams])
 
   // When selectedTaskId changes, fetch that task's submissions
   useEffect(() => {
@@ -189,6 +238,226 @@ export const DashboardPage: React.FC = () => {
       isMounted = false
     }
   }, [selectedTaskId])
+
+  // ==========================================
+  // REALTIME MULTI-USER SYNCHRONIZATION
+  // ==========================================
+  useEffect(() => {
+    if (!user?.id) return
+
+    let isSubscribed = true
+    const channelName = `cr-dashboard-realtime-${user.id}`
+    const channel = supabase.channel(channelName)
+
+    channel
+      // 1. Task submissions live sync (INSERT, UPDATE, DELETE)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'task_submissions',
+        },
+        (payload: RealtimePostgresChangesPayload<TaskSubmissionRow>) => {
+          if (!isSubscribed) return
+
+          if (payload.eventType === 'DELETE') {
+            const oldRow = (payload.old || payload.new) as TaskSubmissionRow
+            if (!oldRow) return
+            const taskId = oldRow.task_id
+            const rollNum = oldRow.roll_number
+
+            // Atomically update allSubmissions
+            setAllSubmissions((prev) =>
+              prev.filter((s) => {
+                if (taskId && rollNum !== undefined) {
+                  return !(s.taskId === taskId && s.rollNumber === rollNum)
+                }
+                return s.id !== oldRow.id
+              })
+            )
+
+            // Atomically update taskSubmissions if viewing this task
+            if (taskId && selectedTaskIdRef.current === taskId) {
+              setTaskSubmissions((prev) =>
+                prev.filter((s) => s.rollNumber !== rollNum && s.id !== oldRow.id)
+              )
+            }
+
+            // Update selectedStudent panel if open
+            setSelectedStudent((prev) => {
+              if (!prev) return null
+              if (prev.rollNumber === rollNum || prev.id === oldRow.id) {
+                return { ...prev, submitted: false, submissionDate: null }
+              }
+              return prev
+            })
+          } else {
+            // INSERT or UPDATE
+            const newRow = payload.new as TaskSubmissionRow
+            if (!newRow || !newRow.task_id) return
+            const mapped = mapRowToSubmission(newRow)
+
+            // Atomically update allSubmissions with stale data protection
+            setAllSubmissions((prev) => {
+              const existing = prev.find(
+                (s) => s.taskId === mapped.taskId && s.rollNumber === mapped.rollNumber
+              )
+              if (
+                existing &&
+                existing.updatedAt &&
+                mapped.updatedAt &&
+                new Date(existing.updatedAt).getTime() > new Date(mapped.updatedAt).getTime()
+              ) {
+                return prev // Discard stale packet
+              }
+              const filtered = prev.filter(
+                (s) => !(s.taskId === mapped.taskId && s.rollNumber === mapped.rollNumber)
+              )
+              return [...filtered, mapped]
+            })
+
+            // Atomically update taskSubmissions if viewing this task
+            if (selectedTaskIdRef.current === mapped.taskId) {
+              setTaskSubmissions((prev) => {
+                const existing = prev.find((s) => s.rollNumber === mapped.rollNumber)
+                if (
+                  existing &&
+                  existing.updatedAt &&
+                  mapped.updatedAt &&
+                  new Date(existing.updatedAt).getTime() > new Date(mapped.updatedAt).getTime()
+                ) {
+                  return prev
+                }
+                const filtered = prev.filter((s) => s.rollNumber !== mapped.rollNumber)
+                return [...filtered, mapped]
+              })
+            }
+
+            // Update selectedStudent inspector
+            setSelectedStudent((prev) => {
+              if (!prev) return null
+              if (prev.rollNumber === mapped.rollNumber) {
+                return {
+                  ...prev,
+                  submitted: mapped.submitted,
+                  submissionDate: mapped.submissionDate,
+                }
+              }
+              return prev
+            })
+          }
+        }
+      )
+      // 2. Tasks table live sync (live additions, edits, deletions across sessions)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tasks',
+        },
+        (payload: RealtimePostgresChangesPayload<TaskRow>) => {
+          if (!isSubscribed) return
+
+          if (payload.eventType === 'INSERT') {
+            const newTask = mapRowToTask(payload.new as TaskRow)
+            if (newTask.crId === user.id) {
+              setTasks((prev) => {
+                if (prev.some((t) => t.id === newTask.id)) return prev
+                return [newTask, ...prev]
+              })
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            const updated = mapRowToTask(payload.new as TaskRow)
+            if (updated.crId === user.id) {
+              setTasks((prev) =>
+                prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
+              )
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const deleted = (payload.old || payload.new) as TaskRow
+            if (!deleted?.id) return
+            setTasks((prev) => prev.filter((t) => t.id !== deleted.id))
+            setAllSubmissions((prev) => prev.filter((s) => s.taskId !== deleted.id))
+            if (selectedTaskIdRef.current === deleted.id) {
+              setSelectedTaskId(null)
+              setCurrentView('dashboard')
+              setSearchParams({}, { replace: true })
+              setToastMessage({
+                type: 'info',
+                text: 'The task you were viewing was removed by another session.',
+              })
+            }
+          }
+        }
+      )
+      // 3. CR Profile live sync (roll number range changes, class name)
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'cr_profiles',
+        },
+        () => {
+          if (!isSubscribed) return
+          refreshProfile()
+        }
+      )
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setIsRealtimeConnected(true)
+        } else if (
+          status === 'CLOSED' ||
+          status === 'CHANNEL_ERROR' ||
+          status === 'TIMED_OUT'
+        ) {
+          setIsRealtimeConnected(false)
+        }
+      })
+
+    // Network online/offline event handlers to catch up authoritative state on reconnect
+    const handleOnline = async () => {
+      setIsRealtimeConnected(true)
+      try {
+        if (user?.id) {
+          const [freshTasks, freshAllSubs] = await Promise.all([
+            taskService.getTasks(user.id),
+            taskService.getAllSubmissionsForCR(),
+          ])
+          if (isSubscribed) {
+            setTasks(freshTasks)
+            setAllSubmissions(freshAllSubs)
+            if (selectedTaskIdRef.current) {
+              const freshTaskSubs = await taskService.getTaskSubmissions(
+                selectedTaskIdRef.current
+              )
+              if (isSubscribed) {
+                setTaskSubmissions(freshTaskSubs)
+              }
+            }
+          }
+        }
+      } catch (err) {
+        console.warn('Network catch-up reconciliation warning:', err)
+      }
+    }
+
+    const handleOffline = () => {
+      setIsRealtimeConnected(false)
+    }
+
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+
+    return () => {
+      isSubscribed = false
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+      supabase.removeChannel(channel)
+    }
+  }, [user?.id, refreshProfile, setSearchParams])
 
   // Overview statistics computed dynamically across all tasks within configured class range
   const taskStats = useMemo<TaskOverviewStats[]>(() => {
@@ -468,10 +737,11 @@ export const DashboardPage: React.FC = () => {
     }
   }
 
-  // Navigation handlers
+  // Navigation handlers synchronized with URL
   const handleNavigateToDashboard = () => {
     setSelectedTaskId(null)
     setCurrentView('dashboard')
+    setSearchParams({}, { replace: true })
   }
 
   const handleSelectTask = (taskId: string | null, mode: TaskViewMode = 'grid') => {
@@ -479,15 +749,18 @@ export const DashboardPage: React.FC = () => {
       setSelectedTaskId(taskId)
       setTaskViewMode(mode)
       setCurrentView('task')
+      setSearchParams({ task: taskId, mode }, { replace: true })
     } else {
       setSelectedTaskId(null)
       setCurrentView('dashboard')
+      setSearchParams({}, { replace: true })
     }
   }
 
   const handleOpenProfile = () => {
     setSelectedTaskId(null)
     setCurrentView('profile')
+    setSearchParams({ view: 'profile' }, { replace: true })
   }
 
   return (
@@ -510,6 +783,7 @@ export const DashboardPage: React.FC = () => {
         <Header
           onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
           onOpenProfile={handleOpenProfile}
+          isRealtimeConnected={isRealtimeConnected}
         />
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">

@@ -12,7 +12,7 @@ interface StudentCircleButtonProps {
   isUncheckEnabled?: boolean
 }
 
-export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
+export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   student,
   onToggle,
   isUpdating,
@@ -107,4 +107,4 @@ export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
       )}
     </div>
   )
-}
+})
