@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Sparkles, Wind, Play, Pause, RotateCcw } from 'lucide-react'
+import { MarqueeBackground } from './MarqueeBackground'
 
 export type ConceptType = 'ASSIGNMENT' | 'TASK' | 'DEADLINE'
 const CONCEPTS: ConceptType[] = ['ASSIGNMENT', 'TASK', 'DEADLINE']
@@ -26,6 +26,11 @@ const SPAN = 1 - MAX_DELAY
 
 const SCATTER_VISIBLE_RATIO = 0.18 // 18% of particles remain visible while scattered (tune 0.10-0.25)
 const FADE_SPEED = 0.07 // per-frame fade easing
+
+const CONVERGE_MS = 500
+const SCATTER_MS = 500
+const HOLD_MS = 3500
+const SCATTER_DWELL_MS = 0
 
 export interface TextLayout {
   word: ConceptType
@@ -140,23 +145,19 @@ export const ParticleHero: React.FC = () => {
   const containerRef = useRef<HTMLDivElement | null>(null)
 
   const [activeConcept, setActiveConcept] = useState<ConceptType>('ASSIGNMENT')
-  const [isAutoCycle, setIsAutoCycle] = useState<boolean>(false)
-  const [particleCount, setParticleCount] = useState<number>(0)
-  const [fps, setFps] = useState<number>(60)
 
   // Mutable control ref for RAF loop and external actions
   const stateRef = useRef({
     activeConcept: 'ASSIGNMENT' as ConceptType,
-    isAutoCycle: false,
-    triggerAssemble: () => {},
-    triggerDisperse: () => {},
-    changeWord: (_w: ConceptType) => {},
+    isAutoCycle: true,
+    triggerAssemble: () => { },
+    triggerDisperse: () => { },
+    changeWord: (_w: ConceptType) => { },
   })
 
   useEffect(() => {
     stateRef.current.activeConcept = activeConcept
-    stateRef.current.isAutoCycle = isAutoCycle
-  }, [activeConcept, isAutoCycle])
+  }, [activeConcept])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -310,8 +311,6 @@ export const ParticleHero: React.FC = () => {
       const layout = computeTextLayout(word, width, height, ctx)
       const { points, stride } = sampleWordPoints(layout)
 
-      setParticleCount(points.length)
-
       if (points.length === 0) return
 
       // If particle array doesn't exist yet, initialize it once
@@ -394,13 +393,13 @@ export const ParticleHero: React.FC = () => {
     // Animation transition variables
     let progress = 0
     let transitionStartTime = performance.now()
-    let transitionDuration = 1400
+    let transitionDuration = CONVERGE_MS
     let isTransitioning = false
     let currentMode: 'converged' | 'scattered' = 'converged'
     let settledAt = 0
 
     // Action: Trigger Assemble (Converge strictly into letterforms from exact visual position)
-    const assembleWord = (duration = 1350) => {
+    const assembleWord = (duration = CONVERGE_MS) => {
       for (let i = 0; i < particles.length; i++) {
         // Capture exact current visual position (including mouse repulsion)
         particles[i].originX = particles[i].x + particles[i].repelX
@@ -418,7 +417,7 @@ export const ParticleHero: React.FC = () => {
     }
 
     // Action: Trigger Disperse (Anti-Gravity Scatter keeping scatterX/scatterY intact)
-    const disperseParticles = (duration = 1100) => {
+    const disperseParticles = (duration = SCATTER_MS) => {
       for (let i = 0; i < particles.length; i++) {
         // Keep scatterX/scatterY intact — capture exact current position as origin
         particles[i].originX = particles[i].x + particles[i].repelX
@@ -438,12 +437,12 @@ export const ParticleHero: React.FC = () => {
     // Action: Change Word & Seamlessly Converge from EXACT current positions (NO teleporting / NO resets)
     const setWord = (newWord: ConceptType) => {
       configureParticlesForWord(newWord)
-      assembleWord(1350)
+      assembleWord(CONVERGE_MS)
     }
 
     // Connect handlers to stateRef
-    stateRef.current.triggerAssemble = () => assembleWord(1350)
-    stateRef.current.triggerDisperse = () => disperseParticles(1200)
+    stateRef.current.triggerAssemble = () => assembleWord(CONVERGE_MS)
+    stateRef.current.triggerDisperse = () => disperseParticles(SCATTER_MS)
     stateRef.current.changeWord = (newWord: ConceptType) => setWord(newWord)
 
     const wait = (ms: number) =>
@@ -467,28 +466,34 @@ export const ParticleHero: React.FC = () => {
         setWord(nextWord)
 
         // 1. Converge into word
-        await wait(1800)
+        await wait(CONVERGE_MS)
         if (isDestroyed) return
 
-        // 2. Lingered in letters with interactive anti-gravity repulsion
-        await wait(2400)
+        // 2. Formed word is fully visible for 2s
+        await wait(HOLD_MS)
         if (isDestroyed) return
 
         if (!stateRef.current.isAutoCycle) continue
 
         // 3. Disperse into organic anti-gravity field
-        disperseParticles(1200)
-        await wait(1400)
+        disperseParticles(SCATTER_MS)
+        await wait(SCATTER_MS)
         if (isDestroyed) return
 
-        // 4. Float freely in anti-gravity drift
-        await wait(1000)
-        if (isDestroyed) return
+        // 4. Scattered dwell
+        if (SCATTER_DWELL_MS > 0) {
+          await wait(SCATTER_DWELL_MS)
+          if (isDestroyed) return
+        }
 
         // Advance to next word
         cycleIndex = (cycleIndex + 1) % CONCEPTS.length
       }
     }
+
+    // Immediate synchronous setup so particles render from frame 0 without waiting
+    configureParticlesForWord(stateRef.current.activeConcept)
+    assembleWord(CONVERGE_MS)
 
     // Wait for the custom font before sampling, with safe fallback
     const init = async () => {
@@ -498,7 +503,7 @@ export const ParticleHero: React.FC = () => {
             document.fonts.load('900 100px "Plus Jakarta Sans"'),
             document.fonts.ready,
           ])
-          const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 2000))
+          const timeoutPromise = new Promise((resolve) => setTimeout(resolve, 800))
           await Promise.race([fontPromise, timeoutPromise])
         }
       } catch (err) {
@@ -507,32 +512,18 @@ export const ParticleHero: React.FC = () => {
 
       if (isDestroyed) return
 
-      // Initial setup with active concept
+      // Re-sample points to match loaded font geometry
       configureParticlesForWord(stateRef.current.activeConcept)
-
-      // Initial entrance: converge smoothly into 'ASSIGNMENT' from initial scatter coordinates
-      assembleWord(1500)
+      assembleWord(CONVERGE_MS)
 
       runLifecycle()
     }
 
     init()
 
-    // FPS calculation tracking
-    let frameCount = 0
-    let lastFpsTime = performance.now()
-
     // 60+ FPS Rendering loop
     const render = (now: number) => {
       if (isDestroyed) return
-
-      // FPS update
-      frameCount++
-      if (now - lastFpsTime >= 1000) {
-        setFps(Math.round((frameCount * 1000) / (now - lastFpsTime)))
-        frameCount = 0
-        lastFpsTime = now
-      }
 
       if (isTransitioning) {
         const elapsed = now - transitionStartTime
@@ -652,7 +643,7 @@ export const ParticleHero: React.FC = () => {
       }
       if (particles.length > 0) {
         configureParticlesForWord(stateRef.current.activeConcept)
-        assembleWord(1200)
+        assembleWord(CONVERGE_MS)
       }
     }
 
@@ -670,119 +661,29 @@ export const ParticleHero: React.FC = () => {
     }
   }, [])
 
-  // Manual Word Switcher
-  const handleSelectWord = (word: ConceptType) => {
-    setActiveConcept(word)
-    setIsAutoCycle(false)
-    stateRef.current.changeWord(word)
-  }
-
-  const handleToggleAutoCycle = () => {
-    setIsAutoCycle((prev) => !prev)
-  }
-
-  const handleReassemble = () => {
-    setIsAutoCycle(false)
-    stateRef.current.triggerAssemble()
-  }
-
-  const handleDisperse = () => {
-    setIsAutoCycle(false)
-    stateRef.current.triggerDisperse()
-  }
-
   return (
     <div
       ref={containerRef}
       className="relative w-full h-[85vh] min-h-[620px] flex flex-col items-center justify-center overflow-hidden bg-white select-none cursor-default"
     >
-      {/* Background Subtle Gradient Grid for Depth */}
-      <div className="absolute inset-0 bg-[radial-gradient(#10b98115_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none" />
+      {/* Full-bleed Marquee Text Lines Background (Layer 1: z-0) */}
+      <div className="absolute inset-0 z-0 pointer-events-none select-none overflow-hidden" style={{ zIndex: 0 }}>
+        <MarqueeBackground />
+      </div>
 
-      {/* Strict Letter-Only Canvas: 100% In-Text Convergence • 0 Outer Field */}
+      {/* Background Subtle Gradient Grid for Depth (Layer 2: z-[1]) */}
+      <div
+        className="absolute inset-0 bg-[radial-gradient(#10b98115_1px,transparent_1px)] [background-size:24px_24px] pointer-events-none z-[1]"
+        style={{ zIndex: 1 }}
+      />
+
+      {/* Strict Letter-Only Canvas: 100% In-Text Convergence • 0 Outer Field (Layer 3: z-20) */}
       <canvas
         ref={canvasRef}
         aria-label="Interactive green particle typography animation for ASSIGNMENT on white background"
-        className="absolute inset-0 w-full h-full block cursor-crosshair z-10"
+        className="absolute inset-0 w-full h-full block cursor-default z-20"
+        style={{ zIndex: 20, position: 'absolute' }}
       />
-
-      {/* Real-time Status Badge HUD */}
-      <div className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2 px-4 max-w-full">
-        <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/95 backdrop-blur-md border border-emerald-100 shadow-sm text-xs font-semibold text-emerald-800">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span>Strict Letter-Only Convergence</span>
-          <span className="text-emerald-300">•</span>
-          <span className="font-mono text-emerald-600">0 Outer Field / Oval</span>
-          <span className="text-emerald-300">•</span>
-          <span className="font-mono text-emerald-700">{particleCount} Particles</span>
-          <span className="text-emerald-300">•</span>
-          <span className="font-mono text-emerald-600 font-bold">{fps} FPS</span>
-        </div>
-      </div>
-
-      {/* Floating Interactive Controls (Word switcher & Physics toggles) */}
-      <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-2.5 px-4 py-2 bg-white/95 backdrop-blur-md border border-slate-200/80 rounded-2xl shadow-lg">
-        {/* Word Selection Tabs with ASSIGNMENT prominent */}
-        <div className="flex items-center bg-slate-100/90 p-1 rounded-xl">
-          {CONCEPTS.map((concept) => (
-            <button
-              key={concept}
-              onClick={() => handleSelectWord(concept)}
-              className={`px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
-                activeConcept === concept
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {concept}
-            </button>
-          ))}
-        </div>
-
-        <div className="h-4 w-px bg-slate-200 hidden sm:block" />
-
-        {/* Physics Force Buttons */}
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={handleReassemble}
-            title="Converge 100% of particles strictly into letterforms"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-xs border border-emerald-200/70 transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Assemble</span>
-          </button>
-
-          <button
-            onClick={handleDisperse}
-            title="Disperse particles with upward/outward anti-gravity force"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs border border-slate-200 transition-colors cursor-pointer"
-          >
-            <Wind className="w-3.5 h-3.5 text-slate-500" />
-            <span>Anti-Gravity</span>
-          </button>
-
-          <button
-            onClick={handleToggleAutoCycle}
-            title={isAutoCycle ? 'Pause auto-cycle' : 'Start auto-cycle'}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-semibold text-xs border transition-colors cursor-pointer ${
-              isAutoCycle
-                ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-          >
-            {isAutoCycle ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span>{isAutoCycle ? 'Auto Active' : 'Auto Play'}</span>
-          </button>
-
-          <button
-            onClick={() => handleSelectWord(activeConcept)}
-            title="Reset and re-render particles"
-            className="p-1.5 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
 
       {/* Screen-reader live region for accessibility */}
       <div className="sr-only" aria-live="polite">
