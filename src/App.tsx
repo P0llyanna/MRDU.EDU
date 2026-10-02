@@ -1,15 +1,90 @@
 import React from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { LandingPage } from './pages/LandingPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { SignInPage } from './pages/SignInPage'
+import { ChangePasswordPage } from './pages/ChangePasswordPage'
+import { AdminPage } from './pages/AdminPage'
+import { ProtectedRoute } from './components/ProtectedRoute'
+import { Loader2 } from 'lucide-react'
+
+// Smart router for /dashboard to route authenticated CRs to /cr-dashboard or /change-password
+const DashboardRedirect: React.FC = () => {
+  const { user, profile, role, isLoading, isAdminDev } = useAuth()
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
+      </div>
+    )
+  }
+
+  if (isAdminDev || role === 'admin') {
+    return <Navigate to="/admin" replace />
+  }
+
+  if (!user) {
+    return <Navigate to="/sign-in" replace />
+  }
+
+  if (role === 'cr') {
+    if (profile?.must_change_password) {
+      return <Navigate to="/change-password" replace />
+    }
+    return <Navigate to="/cr-dashboard" replace />
+  }
+
+  return <Navigate to="/sign-in" replace />
+}
+
+export const AppRoutes: React.FC = () => {
+  return (
+    <Routes>
+      {/* Public Landing Page */}
+      <Route path="/" element={<LandingPage />} />
+
+      {/* CR Authentication - Sign In Only */}
+      <Route path="/sign-in" element={<SignInPage />} />
+
+      {/* Forced / Voluntary Password Change */}
+      <Route
+        path="/change-password"
+        element={
+          <ProtectedRoute allowedRoles={['cr']} requirePasswordChangeCheck={false}>
+            <ChangePasswordPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Dedicated Admin Portal */}
+      <Route path="/admin" element={<AdminPage />} />
+
+      {/* Protected CR Dashboard */}
+      <Route
+        path="/cr-dashboard"
+        element={
+          <ProtectedRoute allowedRoles={['cr']} requirePasswordChangeCheck={true}>
+            <DashboardPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Legacy / Alias /dashboard routing */}
+      <Route path="/dashboard" element={<DashboardRedirect />} />
+
+      {/* Catch-all fallback */}
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  )
+}
 
 export const App: React.FC = () => {
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/dashboard" element={<DashboardPage />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <AuthProvider>
+      <AppRoutes />
+    </AuthProvider>
   )
 }
 

@@ -1,0 +1,224 @@
+import { supabase } from './supabase'
+import type { Task, TaskSubmission, CreateTaskInput } from '../types'
+import type { Database } from '../types/database'
+import { getCurrentDateFormatted } from '../utils/date'
+
+type TaskRow = Database['public']['Tables']['tasks']['Row']
+type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
+
+function mapRowToTask(row: TaskRow): Task {
+  return {
+    id: row.id,
+    crId: row.cr_id,
+    name: row.name,
+    description: row.description,
+    dueDate: row.due_date,
+    integrationType: row.integration_type,
+    integrationUrl: row.integration_url,
+    externalSheetId: row.external_sheet_id,
+    externalFormId: row.external_form_id,
+    lastSyncedAt: row.last_synced_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapRowToSubmission(row: TaskSubmissionRow): TaskSubmission {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    rollNumber: row.roll_number,
+    status: row.status,
+    submitted: row.submitted,
+    submissionDate: row.submission_date,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+export const taskService = {
+  /**
+   * Fetches all tasks created by the current CR, ordered chronologically.
+   */
+  async getTasks(crId?: string): Promise<Task[]> {
+    let query = supabase
+      .from('tasks')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (crId) {
+      query = query.eq('cr_id', crId)
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      console.error('Error fetching tasks:', error)
+      throw new Error(`Failed to load tasks: ${error.message}`)
+    }
+
+    return (data || []).map(mapRowToTask)
+  },
+
+  /**
+   * Creates a new task associated with the current CR.
+   */
+  async createTask(input: CreateTaskInput, crId: string): Promise<Task> {
+    if (!input.name.trim()) {
+      throw new Error('Task name is required.')
+    }
+
+    const { data, error } = await supabase
+      .from('tasks')
+      .insert({
+        cr_id: crId,
+        name: input.name.trim(),
+        description: input.description?.trim() || null,
+        due_date: input.dueDate || null,
+      })
+      .select()
+      .single()
+
+    if (error || !data) {
+      console.error('Error creating task:', error)
+      throw new Error(`Failed to create task: ${error?.message || 'Database error'}`)
+    }
+
+    return mapRowToTask(data)
+  },
+
+  /**
+   * Deletes a task by ID. Cascades to task_submissions.
+   */
+  async deleteTask(taskId: string): Promise<void> {
+    const { error } = await supabase.from('tasks').delete().eq('id', taskId)
+    if (error) {
+      console.error('Error deleting task:', error)
+      throw new Error(`Failed to delete task: ${error.message}`)
+    }
+  },
+
+  /**
+   * Fetches all submission records for a specific task.
+   */
+  async getTaskSubmissions(taskId: string): Promise<TaskSubmission[]> {
+    const { data, error } = await supabase
+      .from('task_submissions')
+      .select('*')
+      .eq('task_id', taskId)
+
+    if (error) {
+      console.error('Error fetching task submissions:', error)
+      throw new Error(`Failed to load task submissions: ${error.message}`)
+    }
+
+    return (data || []).map(mapRowToSubmission)
+  },
+
+  /**
+   * Fetches all submissions across all tasks owned by the current CR.
+   * Useful for batch-calculating overview statistics.
+   */
+  async getAllSubmissionsForCR(): Promise<TaskSubmission[]> {
+    const { data, error } = await supabase
+      .from('task_submissions')
+      .select('*')
+
+    if (error) {
+      console.error('Error fetching all submissions:', error)
+      throw new Error(`Failed to load overview data: ${error.message}`)
+    }
+
+    return (data || []).map(mapRowToSubmission)
+  },
+
+  /**
+   * Records a student's submission for a task with the specified or today's date.
+   * If a submission already exists, leaves it unchanged (does not overwrite).
+   */
+  async recordSubmission(
+    taskId: string,
+    rollNumber: number,
+    submissionDate?: string
+  ): Promise<{ submitted: boolean; submissionDate: string; alreadySubmitted?: boolean }> {
+    const dateToUse = submissionDate && /^\d{4}-\d{2}-\d{2}$/.test(submissionDate)
+      ? submissionDate
+      : (submissionDate || getCurrentDateFormatted())
+
+    // First check if already submitted
+    const { data: existing } = await supabase
+      .from('task_submissions')
+      .select('submission_date, submitted')
+      .eq('task_id', taskId)
+      .eq('roll_number', rollNumber)
+      .maybeSingle()
+
+    if (existing?.submitted) {
+      // Leave existing submission date unchanged
+      return {
+        submitted: true,
+        submissionDate: existing.submission_date || dateToUse,
+        alreadySubmitted: true,
+      }
+    }
+
+    const { error } = await supabase
+      .from('task_submissions')
+      .upsert(
+        {
+          task_id: taskId,
+          roll_number: rollNumber,
+          status: 'completed',
+          submitted: true,
+          submission_date: dateToUse,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'task_id,roll_number' }
+      )
+
+    if (error) {
+      console.error('Error recording task submission:', error)
+      throw new Error(`Failed to record submission: ${error.message}`)
+    }
+
+    return { submitted: true, submissionDate: dateToUse, alreadySubmitted: false }
+  },
+
+  /**
+   * Unmarks a submission for a task.
+   */
+  async unmarkSubmission(
+    taskId: string,
+    rollNumber: number
+  ): Promise<{ submitted: boolean; submissionDate: null }> {
+    const { error } = await supabase
+      .from('task_submissions')
+      .delete()
+      .eq('task_id', taskId)
+      .eq('roll_number', rollNumber)
+
+    if (error) {
+      console.error('Error removing task submission:', error)
+      throw new Error(`Failed to unmark submission: ${error.message}`)
+    }
+
+    return { submitted: false, submissionDate: null }
+  },
+
+  /**
+   * Toggles the submission status of a student for a specific task.
+   * If already submitted -> removes the submission record.
+   * If not submitted -> upserts status='completed', submitted=true with current date.
+   */
+  async toggleTaskSubmission(
+    taskId: string,
+    rollNumber: number,
+    currentSubmitted: boolean
+  ): Promise<{ submitted: boolean; submissionDate: string | null }> {
+    if (currentSubmitted) {
+      return this.unmarkSubmission(taskId, rollNumber)
+    } else {
+      return this.recordSubmission(taskId, rollNumber)
+    }
+  },
+}

@@ -8,6 +8,7 @@ interface StudentDetailPanelProps {
   onClose: () => void
   onToggleStatus: (student: Student) => void
   isUpdating: boolean
+  isUncheckEnabled?: boolean
 }
 
 export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
@@ -15,6 +16,7 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
   onClose,
   onToggleStatus,
   isUpdating,
+  isUncheckEnabled = false,
 }) => {
   if (!student) return null
 
@@ -93,7 +95,9 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
           {isUpdating
             ? 'Updating...'
             : student.submitted
-            ? 'Mark as Not Submitted'
+            ? isUncheckEnabled
+              ? 'Uncheck Submission'
+              : 'Already Submitted'
             : 'Mark as Submitted'}
         </button>
       </div>

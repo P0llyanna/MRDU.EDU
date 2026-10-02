@@ -9,6 +9,7 @@ interface RollNumberGridProps {
   updatingStudentId: string | null
   selectedStudent: Student | null
   onSelectStudent: (student: Student) => void
+  isUncheckEnabled?: boolean
 }
 
 type FilterType = 'all' | 'submitted' | 'pending'
@@ -19,6 +20,7 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   updatingStudentId,
   selectedStudent,
   onSelectStudent,
+  isUncheckEnabled = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<FilterType>('all')
@@ -118,6 +120,7 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
               isUpdating={updatingStudentId === student.id}
               isSelected={selectedStudent?.id === student.id}
               onSelect={onSelectStudent}
+              isUncheckEnabled={isUncheckEnabled}
             />
           ))}
         </div>

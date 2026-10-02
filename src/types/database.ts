@@ -39,6 +39,78 @@ export type Database = {
         }
         Relationships: []
       }
+      cr_profiles: {
+        Row: {
+          class_name: string | null
+          created_at: string
+          ending_roll_no: number | null
+          id: string
+          must_change_password: boolean
+          name: string
+          role: string
+          starting_roll_no: number | null
+          updated_at: string
+          username: string
+        }
+        Insert: {
+          class_name?: string | null
+          created_at?: string
+          ending_roll_no?: number | null
+          id: string
+          must_change_password?: boolean
+          name: string
+          role?: string
+          starting_roll_no?: number | null
+          updated_at?: string
+          username: string
+        }
+        Update: {
+          class_name?: string | null
+          created_at?: string
+          ending_roll_no?: number | null
+          id?: string
+          must_change_password?: boolean
+          name?: string
+          role?: string
+          starting_roll_no?: number | null
+          updated_at?: string
+          username?: string
+        }
+        Relationships: []
+      }
+      student_profiles: {
+        Row: {
+          class_name: string | null
+          created_at: string
+          id: string
+          name: string
+          role: string
+          roll_number: number | null
+          updated_at: string
+          username: string
+        }
+        Insert: {
+          class_name?: string | null
+          created_at?: string
+          id: string
+          name: string
+          role?: string
+          roll_number?: number | null
+          updated_at?: string
+          username: string
+        }
+        Update: {
+          class_name?: string | null
+          created_at?: string
+          id?: string
+          name?: string
+          role?: string
+          roll_number?: number | null
+          updated_at?: string
+          username?: string
+        }
+        Relationships: []
+      }
       students: {
         Row: {
           class_id: string | null
@@ -76,6 +148,92 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      task_submissions: {
+        Row: {
+          created_at: string
+          id: string
+          roll_number: number
+          status: string
+          submission_date: string | null
+          submitted: boolean
+          task_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          roll_number: number
+          status?: string
+          submission_date?: string | null
+          submitted?: boolean
+          task_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          roll_number?: number
+          status?: string
+          submission_date?: string | null
+          submitted?: boolean
+          task_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_submissions_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      tasks: {
+        Row: {
+          cr_id: string
+          created_at: string
+          description: string | null
+          due_date: string | null
+          external_form_id: string | null
+          external_sheet_id: string | null
+          id: string
+          integration_type: string | null
+          integration_url: string | null
+          last_synced_at: string | null
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          cr_id: string
+          created_at?: string
+          description?: string | null
+          due_date?: string | null
+          external_form_id?: string | null
+          external_sheet_id?: string | null
+          id?: string
+          integration_type?: string | null
+          integration_url?: string | null
+          last_synced_at?: string | null
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          cr_id?: string
+          created_at?: string
+          description?: string | null
+          due_date?: string | null
+          external_form_id?: string | null
+          external_sheet_id?: string | null
+          id?: string
+          integration_type?: string | null
+          integration_url?: string | null
+          last_synced_at?: string | null
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
     }
     Views: {

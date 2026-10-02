@@ -9,6 +9,7 @@ interface StudentCircleButtonProps {
   isUpdating: boolean
   isSelected: boolean
   onSelect: (student: Student) => void
+  isUncheckEnabled?: boolean
 }
 
 export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
@@ -17,6 +18,7 @@ export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
   isUpdating,
   isSelected,
   onSelect,
+  isUncheckEnabled = false,
 }) => {
   const [showTooltip, setShowTooltip] = useState(false)
 
@@ -92,7 +94,11 @@ export const StudentCircleButton: React.FC<StudentCircleButtonProps> = ({
               <span className="font-medium text-slate-200">{formattedDate}</span>
             </div>
             <div className="text-[10px] text-slate-400 italic pt-1 text-center">
-              Click to {student.submitted ? 'mark as unsubmitted' : 'mark as submitted'}
+              {student.submitted
+                ? isUncheckEnabled
+                  ? 'Click to uncheck (Uncheck mode is ON)'
+                  : 'This person has already submitted'
+                : 'Click to mark as submitted'}
             </div>
           </div>
           {/* Arrow */}

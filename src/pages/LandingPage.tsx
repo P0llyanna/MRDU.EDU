@@ -1,7 +1,8 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { GraduationCap, ArrowRight } from 'lucide-react'
+import { GraduationCap, ArrowRight, LogIn, LogOut } from 'lucide-react'
 import { ParticleHero } from '../components/ParticleHero'
+import { useAuth } from '../contexts/AuthContext'
 import {
   Accordion,
   AccordionItem,
@@ -10,6 +11,20 @@ import {
 } from '../components/ui/accordion'
 
 export const LandingPage: React.FC = () => {
+  const { user, profile, role, isAdminDev, signOut } = useAuth()
+
+  // Target dashboard for authenticated users
+  // If CR still must change password, route to /change-password
+  const dashboardLink = isAdminDev || role === 'admin'
+    ? '/admin'
+    : profile?.must_change_password
+    ? '/change-password'
+    : '/cr-dashboard'
+
+  const handleLogout = async () => {
+    await signOut()
+  }
+
   return (
     <div className="min-h-screen bg-white text-slate-800 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">
       {/* Clean Minimal Top Navigation */}
@@ -24,14 +39,43 @@ export const LandingPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer"
-            >
-              <span>Go to Dashboard</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
+          {/* Authentication Actions */}
+          <div className="flex items-center gap-2 sm:gap-3">
+            {!user && !isAdminDev ? (
+              /* Unauthenticated users ONLY see [ Sign In ] */
+              <Link
+                to="/sign-in"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </Link>
+            ) : (
+              /* Authenticated users see account info, [ Go to Dashboard ], and Sign Out */
+              <>
+                <span className="hidden sm:inline-flex items-center text-xs text-slate-600 mr-1">
+                  Hello, <strong className="ml-1 text-slate-900">{isAdminDev ? 'Admin' : (profile?.name || user?.email?.split('@')[0])}</strong>
+                </span>
+
+                <Link
+                  to={dashboardLink}
+                  className="inline-flex items-center gap-2 px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-semibold text-xs transition-all shadow-sm cursor-pointer"
+                >
+                  <span>Go to Dashboard</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Sign Out</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>

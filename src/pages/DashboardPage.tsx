@@ -1,40 +1,122 @@
 import React, { useEffect, useState, useMemo, useCallback } from 'react'
-import type { ClassConfig, Student, DashboardSummary as DashboardSummaryType } from '../types'
-import { classService } from '../services/classService'
-import { studentService } from '../services/studentService'
+import { useAuth } from '../contexts/AuthContext'
+import type {
+  Student,
+  DashboardSummary as DashboardSummaryType,
+  Task,
+  TaskSubmission,
+  CreateTaskInput,
+  TaskOverviewStats,
+} from '../types'
+import { taskService } from '../services/taskService'
 import { Header } from '../components/Header'
-import { ClassSetupForm } from '../components/ClassSetupForm'
 import { DashboardSummary } from '../components/DashboardSummary'
 import { StatusLegend } from '../components/StatusLegend'
 import { RollNumberGrid } from '../components/RollNumberGrid'
 import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ErrorMessage } from '../components/ErrorMessage'
-import { Loader2 } from 'lucide-react'
+import { CRSidebar } from '../components/CRSidebar'
+import { AddTaskModal } from '../components/AddTaskModal'
+import { OverviewDashboard } from '../components/OverviewDashboard'
+import { UserProfileView } from '../components/UserProfileView'
+import { TaskExcelSheet } from '../components/TaskExcelSheet'
+import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
+import {
+  Loader2,
+  Calendar,
+  ArrowLeft,
+  Trash2,
+  ClipboardList,
+  LayoutGrid,
+  FileSpreadsheet,
+  CheckCircle2,
+  AlertCircle,
+  X,
+} from 'lucide-react'
+import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
+
+type DashboardView = 'dashboard' | 'profile' | 'task'
+type TaskViewMode = 'grid' | 'excel'
 
 export const DashboardPage: React.FC = () => {
-  const [classConfig, setClassConfig] = useState<ClassConfig | null>(null)
-  const [students, setStudents] = useState<Student[]>([])
+  const { user, profile } = useAuth()
+
+  // Navigation State
+  const [currentView, setCurrentView] = useState<DashboardView>('dashboard')
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null)
+  const [taskViewMode, setTaskViewMode] = useState<TaskViewMode>('grid')
+
+  // Tasks State
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
+  const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([])
+
+  // Submission Date Selector (defaults to today's date, persists during session)
+  const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentDateFormatted())
+
+  // Explicit Opt-In Uncheck Mode (disabled by default)
+  const [isUncheckEnabled, setIsUncheckEnabled] = useState<boolean>(false)
+
+  // Floating Toast Notification Message
+  const [toastMessage, setToastMessage] = useState<{
+    type: 'info' | 'warning' | 'success'
+    text: string
+  } | null>(null)
+
+  // Auto-dismiss toast after 3.5 seconds
+  useEffect(() => {
+    if (toastMessage) {
+      const timer = setTimeout(() => setToastMessage(null), 3500)
+      return () => clearTimeout(timer)
+    }
+  }, [toastMessage])
+
+  // UI State
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+  const [confirmUnmarkStudent, setConfirmUnmarkStudent] = useState<Student | null>(null)
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true)
-  const [isSettingUp, setIsSettingUp] = useState<boolean>(false)
+  const [isLoadingTaskSubmissions, setIsLoadingTaskSubmissions] = useState<boolean>(false)
+  const [isCreatingTask, setIsCreatingTask] = useState<boolean>(false)
+  const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState<boolean>(false)
   const [updatingStudentId, setUpdatingStudentId] = useState<string | null>(null)
-  const [isResetting, setIsResetting] = useState<boolean>(false)
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
+  const [isDeletingTask, setIsDeletingTask] = useState<boolean>(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  // Load initial data from Supabase
+  // Master Roll Number Range derived from CR Profile
+  const startRoll = profile?.starting_roll_no ?? 91
+  const endRoll = profile?.ending_roll_no ?? 180
+  const classStrength = Math.max(0, endRoll - startRoll + 1)
+
+  // Dynamically generate the roll numbers list from the master CR profile configuration
+  const rollNumbers = useMemo(() => {
+    if (startRoll > endRoll) return []
+    const list: number[] = []
+    for (let r = startRoll; r <= endRoll; r++) {
+      list.push(r)
+    }
+    return list
+  }, [startRoll, endRoll])
+
+  // Currently selected Task object
+  const selectedTask = useMemo(() => {
+    if (!selectedTaskId) return null
+    return tasks.find((t) => t.id === selectedTaskId) || null
+  }, [tasks, selectedTaskId])
+
+  // Load all dashboard data (tasks and all CR task submissions)
   const loadDashboardData = useCallback(async () => {
     try {
       setIsInitialLoading(true)
       setErrorMessage(null)
 
-      const activeClass = await classService.getActiveClassConfig()
-      setClassConfig(activeClass)
+      if (user?.id) {
+        const loadedTasks = await taskService.getTasks(user.id)
+        setTasks(loadedTasks)
 
-      if (activeClass) {
-        const studentList = await studentService.getStudentsByClassId(activeClass.id)
-        setStudents(studentList)
-      } else {
-        setStudents([])
+        const loadedSubmissions = await taskService.getAllSubmissionsForCR()
+        setAllSubmissions(loadedSubmissions)
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to connect to Supabase.'
@@ -43,22 +125,20 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setIsInitialLoading(false)
     }
-  }, [])
+  }, [user])
 
   useEffect(() => {
     let isCancelled = false
     async function init() {
       try {
-        const activeClass = await classService.getActiveClassConfig()
-        if (isCancelled) return
-        setClassConfig(activeClass)
-
-        if (activeClass) {
-          const studentList = await studentService.getStudentsByClassId(activeClass.id)
+        if (user?.id) {
+          const loadedTasks = await taskService.getTasks(user.id)
           if (isCancelled) return
-          setStudents(studentList)
-        } else {
-          setStudents([])
+          setTasks(loadedTasks)
+
+          const loadedSubmissions = await taskService.getAllSubmissionsForCR()
+          if (isCancelled) return
+          setAllSubmissions(loadedSubmissions)
         }
       } catch (err: unknown) {
         if (isCancelled) return
@@ -76,12 +156,113 @@ export const DashboardPage: React.FC = () => {
     return () => {
       isCancelled = true
     }
-  }, [])
+  }, [user])
 
-  // Dynamic summary calculation directly from actual student records
-  const summary: DashboardSummaryType = useMemo(() => {
-    const totalStudents = students.length
-    const submittedCount = students.filter((s) => s.submitted).length
+  // When selectedTaskId changes, fetch that task's submissions
+  useEffect(() => {
+    if (!selectedTaskId) {
+      setTaskSubmissions([])
+      setSelectedStudent(null)
+      return
+    }
+
+    let isMounted = true
+    const fetchSubmissions = async () => {
+      try {
+        setIsLoadingTaskSubmissions(true)
+        const subs = await taskService.getTaskSubmissions(selectedTaskId)
+        if (isMounted) {
+          setTaskSubmissions(subs)
+          setSelectedStudent(null)
+        }
+      } catch (err) {
+        console.error('Error fetching submissions for task:', err)
+      } finally {
+        if (isMounted) {
+          setIsLoadingTaskSubmissions(false)
+        }
+      }
+    }
+
+    fetchSubmissions()
+    return () => {
+      isMounted = false
+    }
+  }, [selectedTaskId])
+
+  // Overview statistics computed dynamically across all tasks within configured class range
+  const taskStats = useMemo<TaskOverviewStats[]>(() => {
+    const totalStudents = classStrength
+    return tasks.map((task) => {
+      const taskSubs = allSubmissions.filter(
+        (s) =>
+          s.taskId === task.id &&
+          s.submitted &&
+          s.status === 'completed' &&
+          s.rollNumber >= startRoll &&
+          s.rollNumber <= endRoll
+      )
+      const submittedCount = taskSubs.length
+      const notSubmittedCount = Math.max(0, totalStudents - submittedCount)
+      const completionPercentage =
+        totalStudents > 0 ? (submittedCount / totalStudents) * 100 : 0
+
+      let latestSubmissionDate: string | null = null
+      taskSubs.forEach((s) => {
+        if (s.submissionDate) {
+          if (!latestSubmissionDate || s.submissionDate > latestSubmissionDate) {
+            latestSubmissionDate = s.submissionDate
+          }
+        }
+      })
+
+      return {
+        task,
+        totalStudents,
+        submittedCount,
+        notSubmittedCount,
+        completionPercentage,
+        latestSubmissionDate,
+      }
+    })
+  }, [tasks, allSubmissions, classStrength, startRoll, endRoll])
+
+  // Quick lookup map for task statistics
+  const taskStatsMap = useMemo(() => {
+    const map = new Map<string, TaskOverviewStats>()
+    taskStats.forEach((stat) => map.set(stat.task.id, stat))
+    return map
+  }, [taskStats])
+
+  // Computed students array for the currently selected task using dynamic roll numbers
+  const currentTaskStudents = useMemo<Student[]>(() => {
+    if (!selectedTask) return []
+
+    const submissionsMap = new Map<number, TaskSubmission>()
+    taskSubmissions.forEach((sub) => {
+      submissionsMap.set(sub.rollNumber, sub)
+    })
+
+    return rollNumbers.map((roll) => {
+      const sub = submissionsMap.get(roll)
+      const isSubmitted = !!(sub && sub.submitted && sub.status === 'completed')
+
+      return {
+        id: sub?.id || `student-roll-${roll}`,
+        classId: null,
+        rollNumber: roll,
+        submitted: isSubmitted,
+        submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
+        createdAt: sub?.createdAt || '',
+        updatedAt: sub?.updatedAt || '',
+      }
+    })
+  }, [selectedTask, rollNumbers, taskSubmissions])
+
+  // Summary calculation for the currently selected task
+  const currentTaskSummary: DashboardSummaryType = useMemo(() => {
+    const totalStudents = currentTaskStudents.length
+    const submittedCount = currentTaskStudents.filter((s) => s.submitted).length
     const notSubmittedCount = totalStudents - submittedCount
 
     return {
@@ -89,164 +270,556 @@ export const DashboardPage: React.FC = () => {
       submittedCount,
       notSubmittedCount,
     }
-  }, [students])
+  }, [currentTaskStudents])
 
-  // Handle first-time class setup
-  const handleCreateClass = async (
-    startingRollNumber: number,
-    endingRollNumber: number
-  ) => {
+  // Handle creating a new task
+  const handleCreateTask = async (input: CreateTaskInput) => {
+    if (!user?.id) {
+      throw new Error('You must be logged in as a CR to create a task.')
+    }
+
     try {
-      setIsSettingUp(true)
-      setErrorMessage(null)
+      setIsCreatingTask(true)
+      const newTask = await taskService.createTask(input, user.id)
 
-      // 1. Create class configuration in Supabase
-      const newClass = await classService.createClassConfig({
-        startingRollNumber,
-        endingRollNumber,
-      })
+      // Add to tasks immediately
+      setTasks((prev) => [newTask, ...prev])
 
-      // 2. Dynamically generate and insert roll numbers into Supabase
-      const generatedStudents = await studentService.generateStudentsForClass(
-        newClass.id,
-        startingRollNumber,
-        endingRollNumber
-      )
-
-      setClassConfig(newClass)
-      setStudents(generatedStudents)
-      setSelectedStudent(null)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error setting up class.'
-      console.error('Class creation error:', err)
-      setErrorMessage(msg)
+      // Automatically switch to the newly created task's grid view
+      setSelectedTaskId(newTask.id)
+      setCurrentView('task')
     } finally {
-      setIsSettingUp(false)
+      setIsCreatingTask(false)
     }
   }
 
-  // Handle clicking a roll number circle to toggle submission status
-  const handleToggleStudent = async (student: Student) => {
-    if (updatingStudentId) return // Prevent overlapping requests
+  // Handle deleting a task - opens confirmation pop-up
+  const handleDeleteTask = (task: Task) => {
+    setTaskToDelete(task)
+  }
 
+  // Handle confirming task deletion from modal
+  const handleConfirmDeleteTask = async () => {
+    if (!taskToDelete || isDeletingTask) return
+
+    try {
+      setIsDeletingTask(true)
+      await taskService.deleteTask(taskToDelete.id)
+
+      const deletedId = taskToDelete.id
+      const deletedName = taskToDelete.name
+
+      setTasks((prev) => prev.filter((t) => t.id !== deletedId))
+      setAllSubmissions((prev) => prev.filter((s) => s.taskId !== deletedId))
+
+      if (selectedTaskId === deletedId) {
+        setSelectedTaskId(null)
+        setCurrentView('dashboard')
+      }
+
+      setTaskToDelete(null)
+      setToastMessage({
+        type: 'success',
+        text: `Task "${deletedName}" was deleted successfully.`,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete task.'
+      setErrorMessage(msg)
+    } finally {
+      setIsDeletingTask(false)
+    }
+  }
+
+  // Handle clicking a roll number to record or unmark submission for the selected task
+  const handleToggleStudent = async (student: Student) => {
+    if (!selectedTask || updatingStudentId) return
+
+    // Case 1: Student is already submitted
+    if (student.submitted) {
+      if (!isUncheckEnabled) {
+        // Safe default: normal click must NOT toggle green -> white.
+        // Show clear feedback notification that the student is already submitted.
+        setToastMessage({
+          type: 'info',
+          text: `Roll #${student.rollNumber}: This person has already submitted.`,
+        })
+        return
+      }
+
+      // Explicit Uncheck is ENABLED: prompt confirmation before removing submission
+      setConfirmUnmarkStudent(student)
+      return
+    }
+
+    // Case 2: Student is white/not submitted -> immediately record with currently selectedDate
     try {
       setUpdatingStudentId(student.id)
       setErrorMessage(null)
 
-      // Update Supabase
-      const updatedStudent = await studentService.toggleSubmissionStatus(
-        student.id,
-        student.submitted
+      const result = await taskService.recordSubmission(
+        selectedTask.id,
+        student.rollNumber,
+        selectedDate
       )
 
-      // Update local state immediately on success
-      setStudents((prev) =>
-        prev.map((s) => (s.id === updatedStudent.id ? updatedStudent : s))
-      )
+      if (result.alreadySubmitted) {
+        setToastMessage({
+          type: 'info',
+          text: `Roll #${student.rollNumber}: This person has already submitted.`,
+        })
+        return
+      }
 
-      // Update selected inspector if currently viewing this student
-      if (selectedStudent?.id === updatedStudent.id) {
-        setSelectedStudent(updatedStudent)
+      // Update taskSubmissions state immediately
+      setTaskSubmissions((prev) => {
+        const filtered = prev.filter((s) => s.rollNumber !== student.rollNumber)
+        filtered.push({
+          id: `temp-${Date.now()}`,
+          taskId: selectedTask.id,
+          rollNumber: student.rollNumber,
+          status: 'completed',
+          submitted: true,
+          submissionDate: result.submissionDate,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+        return filtered
+      })
+
+      // Update allSubmissions so sidebar/overview statistics update instantly
+      setAllSubmissions((prev) => {
+        const filtered = prev.filter(
+          (s) => !(s.taskId === selectedTask.id && s.rollNumber === student.rollNumber)
+        )
+        filtered.push({
+          id: `temp-${Date.now()}`,
+          taskId: selectedTask.id,
+          rollNumber: student.rollNumber,
+          status: 'completed',
+          submitted: true,
+          submissionDate: result.submissionDate,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+        return filtered
+      })
+
+      // Update selectedStudent inspector if currently inspecting this student
+      if (selectedStudent?.id === student.id || selectedStudent?.rollNumber === student.rollNumber) {
+        setSelectedStudent({
+          ...student,
+          submitted: true,
+          submissionDate: result.submissionDate,
+        })
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update submission status.'
-      console.error('Submission update error:', err)
+      const msg =
+        err instanceof Error ? err.message : 'Failed to record submission.'
+      console.error('Submission recording error:', err)
       setErrorMessage(msg)
     } finally {
       setUpdatingStudentId(null)
     }
   }
 
-  // Handle reconfiguring the class
-  const handleResetClass = async () => {
-    if (!classConfig) return
-
-    const confirmReset = window.confirm(
-      'Are you sure you want to reconfigure this class? This will remove current roll number submissions and allow you to set a new range.'
-    )
-    if (!confirmReset) return
+  // Handle confirming unmarking of an already submitted student (when Enable Uncheck is active)
+  const handleConfirmUnmark = async (student: Student) => {
+    if (!selectedTask || updatingStudentId) return
 
     try {
-      setIsResetting(true)
+      setUpdatingStudentId(student.id)
       setErrorMessage(null)
-      await classService.resetClass(classConfig.id)
-      setClassConfig(null)
-      setStudents([])
-      setSelectedStudent(null)
+
+      await taskService.unmarkSubmission(selectedTask.id, student.rollNumber)
+
+      // Remove from taskSubmissions immediately
+      setTaskSubmissions((prev) =>
+        prev.filter((s) => s.rollNumber !== student.rollNumber)
+      )
+
+      // Remove from allSubmissions immediately
+      setAllSubmissions((prev) =>
+        prev.filter(
+          (s) => !(s.taskId === selectedTask.id && s.rollNumber === student.rollNumber)
+        )
+      )
+
+      // Update selectedStudent inspector
+      if (selectedStudent?.id === student.id || selectedStudent?.rollNumber === student.rollNumber) {
+        setSelectedStudent({
+          ...student,
+          submitted: false,
+          submissionDate: null,
+        })
+      }
+
+      setConfirmUnmarkStudent(null)
+      setToastMessage({
+        type: 'success',
+        text: `Roll #${student.rollNumber}: Submission removed.`,
+      })
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to reset class.'
+      const msg =
+        err instanceof Error ? err.message : 'Failed to unmark submission.'
+      console.error('Submission unmark error:', err)
       setErrorMessage(msg)
     } finally {
-      setIsResetting(false)
+      setUpdatingStudentId(null)
     }
   }
 
+  // Navigation handlers
+  const handleNavigateToDashboard = () => {
+    setSelectedTaskId(null)
+    setCurrentView('dashboard')
+  }
+
+  const handleSelectTask = (taskId: string | null, mode: TaskViewMode = 'grid') => {
+    if (taskId) {
+      setSelectedTaskId(taskId)
+      setTaskViewMode(mode)
+      setCurrentView('task')
+    } else {
+      setSelectedTaskId(null)
+      setCurrentView('dashboard')
+    }
+  }
+
+  const handleOpenProfile = () => {
+    setSelectedTaskId(null)
+    setCurrentView('profile')
+  }
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
-      <Header
-        classConfig={classConfig}
-        onResetClass={classConfig ? handleResetClass : undefined}
-        isResetting={isResetting}
+    <div className="h-screen h-[100dvh] w-screen overflow-hidden bg-slate-50 text-slate-800 flex font-sans select-none">
+      {/* 1. Left Full-Height Structural Navigation Sidebar (Flush with top, left, bottom) */}
+      <CRSidebar
+        tasks={tasks}
+        selectedTaskId={selectedTaskId}
+        onSelectTask={handleSelectTask}
+        onOpenAddTask={() => setIsAddTaskModalOpen(true)}
+        onDeleteTask={handleDeleteTask}
+        taskStatsMap={taskStatsMap}
+        isMobileOpen={isMobileSidebarOpen}
+        onCloseMobile={() => setIsMobileSidebarOpen(false)}
+        onOpenProfile={handleOpenProfile}
       />
 
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-        {errorMessage && (
-          <ErrorMessage
-            message={errorMessage}
-            onRetry={loadDashboardData}
-            onDismiss={() => setErrorMessage(null)}
-          />
-        )}
+      {/* 2. Main Content Column: occupies remaining width, scrolls vertically */}
+      <div className="flex-1 min-w-0 h-screen h-[100dvh] flex flex-col overflow-y-auto overflow-x-hidden bg-slate-50">
+        <Header
+          onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
+          onOpenProfile={handleOpenProfile}
+        />
 
-        {/* Initial Loading State */}
-        {isInitialLoading ? (
-          <div className="flex flex-col items-center justify-center py-24 space-y-4">
-            <Loader2 className="w-10 h-10 text-emerald-600 animate-spin" />
-            <p className="text-sm font-semibold text-slate-600">
-              Connecting to Supabase and loading class data...
-            </p>
-          </div>
-        ) : !classConfig ? (
-          /* First-time Setup Form */
-          <ClassSetupForm
-            onSubmit={handleCreateClass}
-            isLoading={isSettingUp}
-            error={errorMessage}
-          />
-        ) : (
-          /* Main Dashboard */
-          <div className="space-y-6 animate-in fade-in duration-300">
-            {/* Dashboard Summary Cards */}
-            <DashboardSummary summary={summary} />
-
-            {/* Visual Legend */}
-            <StatusLegend />
-
-            {/* Selected Student Details Panel */}
-            {selectedStudent && (
-              <StudentDetailPanel
-                student={selectedStudent}
-                onClose={() => setSelectedStudent(null)}
-                onToggleStatus={handleToggleStudent}
-                isUpdating={updatingStudentId === selectedStudent.id}
-              />
-            )}
-
-            {/* Roll Number Grid */}
-            <RollNumberGrid
-              students={students}
-              onToggleStudent={handleToggleStudent}
-              updatingStudentId={updatingStudentId}
-              selectedStudent={selectedStudent}
-              onSelectStudent={(student) => setSelectedStudent(student)}
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {errorMessage && (
+            <ErrorMessage
+              message={errorMessage}
+              onRetry={loadDashboardData}
+              onDismiss={() => setErrorMessage(null)}
             />
-          </div>
-        )}
-      </main>
+          )}
 
-      <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-400">
-        <p>Student Task Tracking Dashboard • Real-time persistence via Supabase</p>
-      </footer>
+          {/* Initial Loading State */}
+          {isInitialLoading ? (
+            <div className="flex flex-col items-center justify-center py-24 space-y-4">
+              <Loader2 className="w-10 h-10 text-emerald-600 animate-spin" />
+              <p className="text-sm font-semibold text-slate-600">
+                Connecting to Supabase and loading CR dashboard...
+              </p>
+            </div>
+          ) : currentView === 'profile' ? (
+            /* Non-editable User Profile View */
+            <UserProfileView
+              profile={profile}
+              onBackToDashboard={handleNavigateToDashboard}
+            />
+          ) : currentView === 'dashboard' || selectedTaskId === null || !selectedTask ? (
+            /* Overview Dashboard View */
+            <OverviewDashboard
+              taskStats={taskStats}
+              className={profile?.class_name}
+              classStrength={classStrength}
+              onSelectTask={handleSelectTask}
+              onOpenAddTask={() => setIsAddTaskModalOpen(true)}
+            />
+          ) : (
+            /* Task Specific Roll Number Grid View */
+            <div className="space-y-6 animate-in fade-in duration-200">
+              {/* Task Header Navigation & Details */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleNavigateToDashboard}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      Dashboard
+                    </button>
+                    <span className="text-xs text-slate-300">/</span>
+                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                      <ClipboardList className="w-3 h-3" />
+                      Active Task
+                    </span>
+                  </div>
+                  <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+                    {selectedTask.name}
+                  </h2>
+                  {selectedTask.description && (
+                    <p className="text-xs text-slate-500 max-w-2xl">
+                      {selectedTask.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-center">
+                  {/* View Mode Toggle: [ Grid View ] [ UN Excel ] */}
+                  <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setTaskViewMode('grid')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        taskViewMode === 'grid'
+                          ? 'bg-white text-slate-900 shadow-xs font-bold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      Grid View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTaskViewMode('excel')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                        taskViewMode === 'excel'
+                          ? 'bg-emerald-600 text-white shadow-xs font-bold'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      UN Excel
+                    </button>
+                  </div>
+
+                  {selectedTask.dueDate && (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      Due: {formatDisplayDate(selectedTask.dueDate)}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTask(selectedTask)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer"
+                    title="Delete this task"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Submission Status Legend Bar (with Date Selector & Enable Uncheck Toggle) */}
+              <StatusLegend
+                selectedDate={selectedDate}
+                onDateChange={(d) => setSelectedDate(d)}
+                isUncheckEnabled={isUncheckEnabled}
+                onToggleUncheck={(enabled) => setIsUncheckEnabled(enabled)}
+              />
+
+              {isLoadingTaskSubmissions ? (
+                <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-12 text-center flex flex-col items-center justify-center space-y-3">
+                  <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
+                  <p className="text-xs font-semibold text-slate-500">
+                    Loading submissions for {selectedTask.name}...
+                  </p>
+                </div>
+              ) : taskViewMode === 'excel' ? (
+                /* In-built Task-Specific Excel-Style Spreadsheet View */
+                <TaskExcelSheet
+                  task={selectedTask}
+                  students={currentTaskStudents}
+                  onToggleStudent={handleToggleStudent}
+                  updatingStudentId={updatingStudentId}
+                  isUncheckEnabled={isUncheckEnabled}
+                  selectedDate={selectedDate}
+                />
+              ) : (
+                /* Standard Roll Number Grid View */
+                <>
+                  {/* Task Summary Cards & Submission Rate */}
+                  <DashboardSummary summary={currentTaskSummary} />
+
+                  {/* Selected Student Details Panel */}
+                  {selectedStudent && (
+                    <StudentDetailPanel
+                      student={selectedStudent}
+                      onClose={() => setSelectedStudent(null)}
+                      onToggleStatus={handleToggleStudent}
+                      isUpdating={updatingStudentId === selectedStudent.id}
+                      isUncheckEnabled={isUncheckEnabled}
+                    />
+                  )}
+
+                  {/* Existing Roll Number Grid (Task-Specific Data) */}
+                  <RollNumberGrid
+                    students={currentTaskStudents}
+                    onToggleStudent={handleToggleStudent}
+                    updatingStudentId={updatingStudentId}
+                    selectedStudent={selectedStudent}
+                    onSelectStudent={(student) => setSelectedStudent(student)}
+                    isUncheckEnabled={isUncheckEnabled}
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </main>
+
+        <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-400 mt-auto shrink-0 bg-white/50">
+          <p>Student Task Tracking Dashboard • Real-time persistence via Supabase</p>
+        </footer>
+      </div>
+
+      {/* Floating Toast Notification Banner */}
+      {toastMessage && (
+        <div className="fixed top-20 right-6 z-50 max-w-sm w-full animate-in slide-in-from-top-3 fade-in duration-200">
+          <div
+            className={`p-4 rounded-2xl shadow-xl border flex items-center justify-between gap-3 ${
+              toastMessage.type === 'info'
+                ? 'bg-amber-50 border-amber-300 text-amber-900'
+                : toastMessage.type === 'success'
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                : 'bg-rose-50 border-rose-300 text-rose-900'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 text-xs font-bold">
+              {toastMessage.type === 'info' && (
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+              )}
+              {toastMessage.type === 'success' && (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              )}
+              <span>{toastMessage.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToastMessage(null)}
+              className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Dialog for Already Submitted Students */}
+      <AlreadySubmittedModal
+        isOpen={!!confirmUnmarkStudent}
+        student={confirmUnmarkStudent}
+        task={selectedTask}
+        onClose={() => setConfirmUnmarkStudent(null)}
+        onConfirmUnmark={handleConfirmUnmark}
+        isUpdating={updatingStudentId === confirmUnmarkStudent?.id}
+      />
+
+      {/* Add Task Modal Dialog */}
+      <AddTaskModal
+        isOpen={isAddTaskModalOpen}
+        onClose={() => setIsAddTaskModalOpen(false)}
+        onSubmit={handleCreateTask}
+        isLoading={isCreatingTask}
+      />
+
+      {/* Delete Task Confirmation Modal */}
+      {taskToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">
+                    Delete Task?
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium truncate max-w-[220px]">
+                    {taskToDelete.name}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDeletingTask) {
+                    setTaskToDelete(null)
+                  }
+                }}
+                disabled={isDeletingTask}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="space-y-3">
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Are you sure you want to delete{' '}
+                <span className="font-semibold text-slate-900">"{taskToDelete.name}"</span>?
+              </p>
+
+              <div className="p-3.5 bg-rose-50/80 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+                <div className="flex items-center gap-1.5 font-semibold text-rose-900">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                  <span>This action cannot be undone.</span>
+                </div>
+                <p className="text-[11px] text-rose-700 leading-normal pl-5.5">
+                  All submission records and student tracking progress associated with this task will be permanently removed.
+                </p>
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isDeletingTask) {
+                    setTaskToDelete(null)
+                  }
+                }}
+                disabled={isDeletingTask}
+                className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer flex-1 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteTask}
+                disabled={isDeletingTask}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer flex-1 disabled:opacity-50"
+              >
+                {isDeletingTask ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Task</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

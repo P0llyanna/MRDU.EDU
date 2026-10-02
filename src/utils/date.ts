@@ -33,3 +33,34 @@ export function formatDisplayDate(dateStr: string | null): string {
     return dateStr
   }
 }
+
+/**
+ * Formats a YYYY-MM-DD date string (or ISO timestamp) into DD/MM/YYYY format, e.g. "02/10/2026".
+ * If dateStr is falsy, returns the provided fallback string (default '—').
+ */
+export function formatDateDDMMYYYY(
+  dateStr: string | null | undefined,
+  fallback: string = '—'
+): string {
+  if (!dateStr) return fallback
+
+  try {
+    if (/^\d{4}-\d{2}-\d{2}/.test(dateStr)) {
+      const parts = dateStr.slice(0, 10).split('-')
+      const year = parts[0]
+      const month = parts[1]
+      const day = parts[2]
+      return `${day}/${month}/${year}`
+    }
+
+    const date = new Date(dateStr)
+    if (isNaN(date.getTime())) return dateStr
+
+    const day = String(date.getDate()).padStart(2, '0')
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const year = date.getFullYear()
+    return `${day}/${month}/${year}`
+  } catch {
+    return dateStr
+  }
+}

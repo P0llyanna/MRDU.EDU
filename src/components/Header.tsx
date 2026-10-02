@@ -1,84 +1,105 @@
 import React from 'react'
-import { Link } from 'react-router-dom'
-import { GraduationCap, RotateCcw, Database, ArrowLeft } from 'lucide-react'
-import type { ClassConfig } from '../types'
+import { Link, useNavigate } from 'react-router-dom'
+import { GraduationCap, LogOut, User, Menu } from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
 
 interface HeaderProps {
-  classConfig: ClassConfig | null
-  onResetClass?: () => void
-  isResetting?: boolean
+  onToggleMobileSidebar?: () => void
+  onOpenProfile?: () => void
 }
 
 export const Header: React.FC<HeaderProps> = ({
-  classConfig,
-  onResetClass,
-  isResetting = false,
+  onToggleMobileSidebar,
+  onOpenProfile,
 }) => {
+  const navigate = useNavigate()
+  const { user, profile, signOut } = useAuth()
+
+  const handleSignOut = async () => {
+    await signOut()
+    navigate('/', { replace: true })
+  }
+
   return (
-    <header className="border-b border-slate-200 bg-white/80 backdrop-blur-md sticky top-0 z-20">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+    <header className="border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-20 shrink-0">
+      <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        {/* Brand & Mobile Hamburger */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {onToggleMobileSidebar && (
+            <button
+              type="button"
+              onClick={onToggleMobileSidebar}
+              className="md:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              aria-label="Toggle navigation menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          )}
+
           <Link
             to="/"
-            className="flex items-center gap-3 hover:opacity-90 transition-opacity"
+            className="flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity"
             title="Return to Landing Page"
           >
-            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
-              <GraduationCap className="w-6 h-6" />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
+              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-slate-900 tracking-tight flex items-center gap-2">
+              <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
                 CR Task Tracker
-                <span className="hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <Database className="w-3 h-3 text-emerald-600" />
-                  Supabase Connected
-                </span>
               </h1>
-              <p className="text-xs text-slate-500">
-                Student Assignment & Task Tracking Dashboard
+              <p className="text-[11px] text-slate-500 hidden sm:block">
+                Class Representative Management Dashboard
               </p>
             </div>
           </Link>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Landing Page</span>
-          </Link>
-
-
-        {classConfig && (
-          <div className="flex items-center gap-3">
-            <div className="hidden sm:flex flex-col items-end text-right">
-              <span className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                Configured Class
-              </span>
-              <span className="text-xs font-medium text-slate-900 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
-                Roll #{classConfig.startingRollNumber} – #{classConfig.endingRollNumber}
-              </span>
-            </div>
-
-            {onResetClass && (
+        {/* Right Navigation Controls */}
+        <div className="flex items-center gap-2.5">
+          {user && (
+            <>
+              {/* Non-editable User Profile Status Element */}
               <button
                 type="button"
-                onClick={onResetClass}
-                disabled={isResetting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg text-slate-600 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 hover:border-rose-200 transition-colors cursor-pointer disabled:opacity-50"
-                title="Reset or reconfigure class roll numbers"
+                onClick={onOpenProfile}
+                className="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 active:bg-slate-200/80 px-3 py-1.5 rounded-xl border border-slate-200 hover:border-slate-300 transition-all cursor-pointer shadow-2xs group"
+                title="Click to view account status & details"
               >
-                <RotateCcw className={`w-3.5 h-3.5 ${isResetting ? 'animate-spin' : ''}`} />
-                <span className="hidden sm:inline">Reconfigure Class</span>
+                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs group-hover:scale-105 transition-transform">
+                  <User className="w-3.5 h-3.5" />
+                </div>
+                <span className="font-bold text-slate-800 group-hover:text-emerald-700 transition-colors">
+                  {profile?.name || user.email?.split('@')[0]}
+                </span>
+                <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
+                  {profile?.role || 'CR'}
+                </span>
               </button>
-            )}
-          </div>
-        )}
+
+              {/* Sign Out Button */}
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
+                title="Sign Out"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
+            </>
+          )}
+
+          {!user && (
+            <Link
+              to="/sign-in"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+            >
+              Sign In
+            </Link>
+          )}
         </div>
       </div>
     </header>
   )
 }
-
