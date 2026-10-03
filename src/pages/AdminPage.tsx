@@ -50,6 +50,8 @@ export const AdminPage: React.FC = () => {
     className: '',
     startingRollNo: '1',
     endingRollNo: '60',
+    leStartingRollNo: '',
+    leEndingRollNo: '',
     role: 'cr' as const,
   })
   const [createdConfirmation, setCreatedConfirmation] = useState<{
@@ -64,6 +66,8 @@ export const AdminPage: React.FC = () => {
     className: '',
     startingRollNo: '1',
     endingRollNo: '60',
+    leStartingRollNo: '',
+    leEndingRollNo: '',
   })
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -144,6 +148,33 @@ export const AdminPage: React.FC = () => {
       setAddError('Class strength cannot exceed 1000 students.')
       return
     }
+
+    let leStart: number | null = null
+    let leEnd: number | null = null
+    const hasLeStart = newUserData.leStartingRollNo.trim() !== ''
+    const hasLeEnd = newUserData.leEndingRollNo.trim() !== ''
+
+    if (hasLeStart || hasLeEnd) {
+      if (!hasLeStart || !hasLeEnd) {
+        setAddError('Both LE First and Last roll numbers must be provided if specifying an LE range.')
+        return
+      }
+      leStart = parseInt(newUserData.leStartingRollNo, 10)
+      leEnd = parseInt(newUserData.leEndingRollNo, 10)
+      if (isNaN(leStart) || leStart <= 0) {
+        setAddError('LE First Roll Number must be a positive integer.')
+        return
+      }
+      if (isNaN(leEnd) || leEnd <= 0) {
+        setAddError('LE Last Roll Number must be a positive integer.')
+        return
+      }
+      if (leStart > leEnd) {
+        setAddError('LE First Roll Number cannot be greater than LE Last Roll Number.')
+        return
+      }
+    }
+
     if (!newUserData.password || newUserData.password.length < 6) {
       setAddError('Initial temporary password must be at least 6 characters.')
       return
@@ -160,6 +191,8 @@ export const AdminPage: React.FC = () => {
         class_name: newUserData.className.trim() || undefined,
         starting_roll_no: start,
         ending_roll_no: end,
+        le_starting_roll_no: leStart,
+        le_ending_roll_no: leEnd,
         role: 'cr',
       })
 
@@ -173,6 +206,8 @@ export const AdminPage: React.FC = () => {
         className: '',
         startingRollNo: '1',
         endingRollNo: '60',
+        leStartingRollNo: '',
+        leEndingRollNo: '',
         role: 'cr',
       })
 
@@ -200,6 +235,8 @@ export const AdminPage: React.FC = () => {
       className: cr.class_name || '',
       startingRollNo: (cr.starting_roll_no ?? 1).toString(),
       endingRollNo: (cr.ending_roll_no ?? 60).toString(),
+      leStartingRollNo: cr.le_starting_roll_no != null ? cr.le_starting_roll_no.toString() : '',
+      leEndingRollNo: cr.le_ending_roll_no != null ? cr.le_ending_roll_no.toString() : '',
     })
     setEditError(null)
     setEditSuccessMsg(null)
@@ -239,6 +276,32 @@ export const AdminPage: React.FC = () => {
       return
     }
 
+    let leStart: number | null = null
+    let leEnd: number | null = null
+    const hasLeStart = editUserData.leStartingRollNo.trim() !== ''
+    const hasLeEnd = editUserData.leEndingRollNo.trim() !== ''
+
+    if (hasLeStart || hasLeEnd) {
+      if (!hasLeStart || !hasLeEnd) {
+        setEditError('Both LE First and Last roll numbers must be provided if specifying an LE range.')
+        return
+      }
+      leStart = parseInt(editUserData.leStartingRollNo, 10)
+      leEnd = parseInt(editUserData.leEndingRollNo, 10)
+      if (isNaN(leStart) || leStart <= 0) {
+        setEditError('LE First Roll Number must be a positive integer.')
+        return
+      }
+      if (isNaN(leEnd) || leEnd <= 0) {
+        setEditError('LE Last Roll Number must be a positive integer.')
+        return
+      }
+      if (leStart > leEnd) {
+        setEditError('LE First Roll Number cannot be greater than LE Last Roll Number.')
+        return
+      }
+    }
+
     try {
       setIsSubmittingEdit(true)
       await authService.updateCRUserViaEdgeFunction({
@@ -248,6 +311,8 @@ export const AdminPage: React.FC = () => {
         class_name: editUserData.className.trim() || null,
         starting_roll_no: start,
         ending_roll_no: end,
+        le_starting_roll_no: leStart,
+        le_ending_roll_no: leEnd,
       })
 
       setEditSuccessMsg('Changes saved successfully')
@@ -260,6 +325,8 @@ export const AdminPage: React.FC = () => {
               class_name: editUserData.className.trim() || null,
               starting_roll_no: start,
               ending_roll_no: end,
+              le_starting_roll_no: leStart,
+              le_ending_roll_no: leEnd,
             }
           : null
       )
@@ -738,10 +805,19 @@ export const AdminPage: React.FC = () => {
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md text-[11px]">
-                          <Hash className="w-3 h-3 text-slate-400" />
-                          {cr.starting_roll_no ?? 1} → {cr.ending_roll_no ?? 60}
-                        </span>
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md text-[11px]">
+                            <Hash className="w-3 h-3 text-slate-400" />
+                            {cr.starting_roll_no ?? 1} → {cr.ending_roll_no ?? 60}
+                          </span>
+                          {cr.le_starting_roll_no && cr.le_ending_roll_no && (
+                            <div>
+                              <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px]">
+                                LE: {cr.le_starting_roll_no} → {cr.le_ending_roll_no}
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         <span className="uppercase text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -929,6 +1005,51 @@ export const AdminPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Lateral Entry (LE) Roll Number Fields */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Lateral Entry (LE) Roll Numbers
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-medium">Optional</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      LE First Roll Number
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 6"
+                      value={newUserData.leStartingRollNo}
+                      onChange={(e) =>
+                        setNewUserData((prev) => ({ ...prev, leStartingRollNo: e.target.value }))
+                      }
+                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition-all"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      LE Last Roll Number
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 9"
+                      value={newUserData.leEndingRollNo}
+                      onChange={(e) =>
+                        setNewUserData((prev) => ({ ...prev, leEndingRollNo: e.target.value }))
+                      }
+                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition-all"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Generates LE roll numbers (e.g. 6 to 9 creates LE6, LE7, LE8, LE9) appended at the bottom of the grid.
+                </p>
+              </div>
+
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Initial Temporary Password
@@ -1091,6 +1212,51 @@ export const AdminPage: React.FC = () => {
                     className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition-all"
                   />
                 </div>
+              </div>
+
+              {/* Lateral Entry (LE) Roll Number Fields */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200/80 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                    Lateral Entry (LE) Roll Numbers
+                  </span>
+                  <span className="text-[11px] text-slate-400 font-medium">Optional</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      LE First Roll Number
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 6"
+                      value={editUserData.leStartingRollNo}
+                      onChange={(e) =>
+                        setEditUserData((prev) => ({ ...prev, leStartingRollNo: e.target.value }))
+                      }
+                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition-all"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      LE Last Roll Number
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      placeholder="e.g. 9"
+                      value={editUserData.leEndingRollNo}
+                      onChange={(e) =>
+                        setEditUserData((prev) => ({ ...prev, leEndingRollNo: e.target.value }))
+                      }
+                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono transition-all"
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Generates LE roll numbers (e.g. 6 to 9 creates LE6, LE7, LE8, LE9) appended at the bottom of the grid.
+                </p>
               </div>
 
               {/* Reserved status area: guarantees zero layout jump and stable modal dimensions */}

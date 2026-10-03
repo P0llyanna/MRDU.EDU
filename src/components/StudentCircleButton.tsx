@@ -9,7 +9,8 @@ interface StudentCircleButtonProps {
   isUpdating: boolean
   isSelected: boolean
   onSelect: (student: Student) => void
-  isUncheckEnabled?: boolean
+  isReadOnly?: boolean
+  uncheckWithoutConfirmation?: boolean
 }
 
 export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
@@ -18,14 +19,17 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   isUpdating,
   isSelected,
   onSelect,
-  isUncheckEnabled = false,
+  isReadOnly = false,
+  uncheckWithoutConfirmation = false,
 }) => {
   const [showTooltip, setShowTooltip] = useState(false)
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation()
     onSelect(student)
-    onToggle(student)
+    if (!isReadOnly) {
+      onToggle(student)
+    }
   }
 
   const formattedDate = formatDisplayDate(student.submissionDate)
@@ -40,14 +44,19 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
         type="button"
         onClick={handleClick}
         disabled={isUpdating}
-        aria-label={`Roll number ${student.rollNumber}, ${student.submitted ? 'Submitted' : 'Not submitted'}`}
+        aria-label={`Roll number ${student.rollNumber}, ${student.submitted ? 'Submitted' : 'Not submitted'}${isReadOnly ? ' (View Mode: Read-only)' : ''}`}
         className={`
           w-16 h-16 sm:w-20 sm:h-20 rounded-full font-bold transition-all duration-200
-          flex flex-col items-center justify-center text-center cursor-pointer select-none
-          border-2 active:scale-95 relative
+          flex flex-col items-center justify-center text-center select-none
+          border-2 relative
+          ${isReadOnly ? 'cursor-default' : 'cursor-pointer active:scale-95'}
           ${
             student.submitted
-              ? 'bg-emerald-500 text-white border-emerald-600 shadow-md shadow-emerald-500/25 hover:bg-emerald-600 hover:border-emerald-700'
+              ? isReadOnly
+                ? 'bg-emerald-500 text-white border-emerald-600 shadow-md shadow-emerald-500/20'
+                : 'bg-emerald-500 text-white border-emerald-600 shadow-md shadow-emerald-500/25 hover:bg-emerald-600 hover:border-emerald-700'
+              : isReadOnly
+              ? 'bg-white text-slate-800 border-slate-300 shadow-2xs'
               : 'bg-white text-slate-800 border-slate-300 shadow-sm hover:border-slate-400 hover:bg-slate-50'
           }
           ${isSelected ? 'ring-4 ring-emerald-300/80 ring-offset-2' : ''}
@@ -94,10 +103,12 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
               <span className="font-medium text-slate-200">{formattedDate}</span>
             </div>
             <div className="text-[10px] text-slate-400 italic pt-1 text-center">
-              {student.submitted
-                ? isUncheckEnabled
-                  ? 'Click to uncheck (Uncheck mode is ON)'
-                  : 'This person has already submitted'
+              {isReadOnly
+                ? 'View Mode: Switch to Edit Mode to modify'
+                : student.submitted
+                ? uncheckWithoutConfirmation
+                  ? 'Click to uncheck immediately'
+                  : 'Click to uncheck (confirmation required)'
                 : 'Click to mark as submitted'}
             </div>
           </div>

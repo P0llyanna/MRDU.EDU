@@ -1,9 +1,14 @@
 import { supabase } from './supabase'
 import type { CRProfile, UserProfile, CreateCRInput, AdminUpdateCRInput, UpdateCRProfileInput } from '../types/auth'
+import type { Database } from '../types/database'
 
 const INTERNAL_DOMAIN = 'seer.app'
 const DEV_ADMIN_TOKEN = 'seer_admin_session_auth_dev_token'
 const ADMIN_SESSION_STORAGE_KEY = 'seer_admin_session_active'
+
+function getSupabaseUrl(): string {
+  return import.meta.env.VITE_SUPABASE_URL || ''
+}
 
 /**
  * Maps a username or email to an internal Supabase Auth email identity.
@@ -11,18 +16,19 @@ const ADMIN_SESSION_STORAGE_KEY = 'seer_admin_session_active'
  * Normal emails are preserved.
  */
 export function resolveAuthIdentifier(identifier: string): string {
-  const trimmed = identifier.trim().toLowerCase()
-  if (trimmed.includes('@')) {
-    return trimmed
+  let cleaned = identifier.trim().toLowerCase()
+  cleaned = cleaned.replace(/^@+/, '')
+  if (cleaned.includes('@')) {
+    return cleaned
   }
-  return `${trimmed}@${INTERNAL_DOMAIN}`
+  return `${cleaned}@${INTERNAL_DOMAIN}`
 }
 
 /**
  * Extracts username from email if matching the internal domain, or returns as-is.
  */
 export function extractUsername(emailOrIdentifier: string): string {
-  const trimmed = emailOrIdentifier.trim()
+  let trimmed = emailOrIdentifier.trim().replace(/^@+/, '')
   if (trimmed.endsWith(`@${INTERNAL_DOMAIN}`)) {
     return trimmed.split('@')[0]
   }
@@ -46,11 +52,15 @@ export const authService = {
     })
 
     if (error) {
+      const errLower = error.message.toLowerCase()
       if (
-        error.message.toLowerCase().includes('invalid login credentials') ||
-        error.message.toLowerCase().includes('invalid credentials')
+        errLower.includes('invalid login credentials') ||
+        errLower.includes('invalid credentials')
       ) {
         throw new Error('Invalid username or password.')
+      }
+      if (errLower.includes('email not confirmed')) {
+        throw new Error('Account email is not confirmed. Please contact an administrator.')
       }
       throw new Error(error.message || 'Unable to sign in. Please try again.')
     }
@@ -79,6 +89,8 @@ export const authService = {
           class_name: crProfile.class_name,
           starting_roll_no: crProfile.starting_roll_no ?? 91,
           ending_roll_no: crProfile.ending_roll_no ?? 180,
+          le_starting_roll_no: crProfile.le_starting_roll_no ?? null,
+          le_ending_roll_no: crProfile.le_ending_roll_no ?? null,
           must_change_password: crProfile.must_change_password,
           created_at: crProfile.created_at,
         }
@@ -96,6 +108,8 @@ export const authService = {
           class_name: metadata.class_name || null,
           starting_roll_no: 91,
           ending_roll_no: 180,
+          le_starting_roll_no: null,
+          le_ending_roll_no: null,
           must_change_password: false,
         }
       }
@@ -133,15 +147,24 @@ export const authService = {
       throw new Error('Class strength cannot exceed 1000 students.')
     }
 
+    const payload: Partial<Database['public']['Tables']['cr_profiles']['Update']> = {
+      name: input.name.trim(),
+      class_name: input.class_name.trim(),
+      starting_roll_no: start,
+      ending_roll_no: end,
+      updated_at: new Date().toISOString(),
+    }
+
+    if (input.le_starting_roll_no !== undefined) {
+      payload.le_starting_roll_no = input.le_starting_roll_no
+    }
+    if (input.le_ending_roll_no !== undefined) {
+      payload.le_ending_roll_no = input.le_ending_roll_no
+    }
+
     const { data, error } = await supabase
       .from('cr_profiles')
-      .update({
-        name: input.name.trim(),
-        class_name: input.class_name.trim(),
-        starting_roll_no: start,
-        ending_roll_no: end,
-        updated_at: new Date().toISOString(),
-      })
+      .update(payload)
       .eq('id', userId)
       .select()
       .single()
@@ -159,6 +182,8 @@ export const authService = {
       class_name: data.class_name,
       starting_roll_no: data.starting_roll_no ?? start,
       ending_roll_no: data.ending_roll_no ?? end,
+      le_starting_roll_no: data.le_starting_roll_no ?? null,
+      le_ending_roll_no: data.le_ending_roll_no ?? null,
       must_change_password: data.must_change_password,
       created_at: data.created_at,
     }
@@ -233,7 +258,7 @@ export const authService = {
    * This uses the server-side Edge Function so the service role key is NEVER exposed to the frontend.
    */
   async createCRUserViaEdgeFunction(input: CreateCRInput, adminToken: string = DEV_ADMIN_TOKEN): Promise<CRProfile> {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const supabaseUrl = getSupabaseUrl()
     const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
 
     const response = await fetch(edgeFunctionUrl, {
@@ -250,6 +275,8 @@ export const authService = {
         class_name: input.class_name,
         starting_roll_no: input.starting_roll_no,
         ending_roll_no: input.ending_roll_no,
+        le_starting_roll_no: input.le_starting_roll_no ?? null,
+        le_ending_roll_no: input.le_ending_roll_no ?? null,
         role: input.role || 'cr',
       }),
     })
@@ -267,7 +294,7 @@ export const authService = {
    * Securely calls the Supabase Edge Function to update a CR user's admin-controlled settings.
    */
   async updateCRUserViaEdgeFunction(input: AdminUpdateCRInput, adminToken: string = DEV_ADMIN_TOKEN): Promise<CRProfile> {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const supabaseUrl = getSupabaseUrl()
     const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
 
     const response = await fetch(edgeFunctionUrl, {
@@ -284,6 +311,8 @@ export const authService = {
         class_name: input.class_name,
         starting_roll_no: input.starting_roll_no,
         ending_roll_no: input.ending_roll_no,
+        le_starting_roll_no: input.le_starting_roll_no ?? null,
+        le_ending_roll_no: input.le_ending_roll_no ?? null,
       }),
     })
 
@@ -304,7 +333,7 @@ export const authService = {
     newTempPassword: string,
     adminToken: string = DEV_ADMIN_TOKEN
   ): Promise<void> {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const supabaseUrl = getSupabaseUrl()
     const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
 
     const response = await fetch(edgeFunctionUrl, {
@@ -335,7 +364,7 @@ export const authService = {
     userId: string,
     adminToken: string = DEV_ADMIN_TOKEN
   ): Promise<void> {
-    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
+    const supabaseUrl = getSupabaseUrl()
     const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
 
     const response = await fetch(edgeFunctionUrl, {

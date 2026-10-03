@@ -89,6 +89,7 @@ Deno.serve(async (req: Request) => {
 
       const { error: resetAuthError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
         password,
+        email_confirm: true,
       })
       if (resetAuthError) {
         return new Response(
@@ -117,7 +118,6 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      // Check target profile to ensure admin accounts cannot be deleted
       const { data: targetProfile } = await supabaseAdmin
         .from('cr_profiles')
         .select('id, username, role')
@@ -131,10 +131,7 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      // 1. Delete user from auth.users (cascades to cr_profiles, tasks, task_submissions)
       const { error: authDeleteError } = await supabaseAdmin.auth.admin.deleteUser(userId)
-
-      // 2. Explicitly ensure cr_profiles row is deleted
       const { error: profileDeleteError } = await supabaseAdmin
         .from('cr_profiles')
         .delete()
@@ -156,6 +153,39 @@ Deno.serve(async (req: Request) => {
         }),
         { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
+    }
+
+    // Helper for validating LE range
+    const parseLERange = () => {
+      const rawStart = body.le_starting_roll_no
+      const rawEnd = body.le_ending_roll_no
+      if (rawStart === undefined && rawEnd === undefined) return { leStart: null, leEnd: null, error: null }
+      if (rawStart === '' && rawEnd === '') return { leStart: null, leEnd: null, error: null }
+      if (rawStart === null && rawEnd === null) return { leStart: null, leEnd: null, error: null }
+
+      if (rawStart === '' || rawStart === null || rawStart === undefined) {
+        if (rawEnd !== '' && rawEnd !== null && rawEnd !== undefined) {
+          return { leStart: null, leEnd: null, error: 'Both LE first and last roll numbers must be provided.' }
+        }
+      }
+      if (rawEnd === '' || rawEnd === null || rawEnd === undefined) {
+        if (rawStart !== '' && rawStart !== null && rawStart !== undefined) {
+          return { leStart: null, leEnd: null, error: 'Both LE first and last roll numbers must be provided.' }
+        }
+      }
+
+      const leStart = Number(rawStart)
+      const leEnd = Number(rawEnd)
+      if (!Number.isInteger(leStart) || leStart <= 0) {
+        return { leStart: null, leEnd: null, error: 'LE First roll number must be a positive integer.' }
+      }
+      if (!Number.isInteger(leEnd) || leEnd <= 0) {
+        return { leStart: null, leEnd: null, error: 'LE Last roll number must be a positive integer.' }
+      }
+      if (leStart > leEnd) {
+        return { leStart: null, leEnd: null, error: 'LE First roll number cannot be greater than LE Last roll number.' }
+      }
+      return { leStart, leEnd, error: null }
     }
 
     // 2. Admin Update CR Action
@@ -215,7 +245,14 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      // Check if username taken by another profile
+      const { leStart, leEnd, error: leError } = parseLERange()
+      if (leError) {
+        return new Response(
+          JSON.stringify({ error: leError }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+
       const { data: existingUser } = await supabaseAdmin
         .from('cr_profiles')
         .select('id')
@@ -234,9 +271,9 @@ Deno.serve(async (req: Request) => {
       const cleanClassName = typeof class_name === 'string' && class_name.trim() ? class_name.trim() : null
       const internalEmail = `${cleanUsername}@seer.app`
 
-      // Update Supabase Auth user email and user_metadata
       const { error: authUpdateError } = await supabaseAdmin.auth.admin.updateUserById(userId, {
         email: internalEmail,
+        email_confirm: true,
         user_metadata: {
           name: cleanName,
           username: cleanUsername,
@@ -251,7 +288,6 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      // Update cr_profiles directly using service role
       const { data: updatedProfile, error: updateError } = await supabaseAdmin
         .from('cr_profiles')
         .update({
@@ -260,10 +296,12 @@ Deno.serve(async (req: Request) => {
           class_name: cleanClassName,
           starting_roll_no: start,
           ending_roll_no: end,
+          le_starting_roll_no: leStart,
+          le_ending_roll_no: leEnd,
           updated_at: new Date().toISOString(),
         })
         .eq('id', userId)
-        .select('id, name, username, role, class_name, starting_roll_no, ending_roll_no, must_change_password, created_at')
+        .select('*')
         .single()
 
       if (updateError || !updatedProfile) {
@@ -338,7 +376,14 @@ Deno.serve(async (req: Request) => {
       )
     }
 
-    // Check if username already exists in cr_profiles
+    const { leStart, leEnd, error: leError } = parseLERange()
+    if (leError) {
+      return new Response(
+        JSON.stringify({ error: leError }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
     const { data: existingProfile } = await supabaseAdmin
       .from('cr_profiles')
       .select('id')
@@ -357,7 +402,6 @@ Deno.serve(async (req: Request) => {
     const assignedRole = role === 'admin' ? 'admin' : 'cr'
     const internalEmail = `${cleanUsername}@seer.app`
 
-    // Create Supabase Auth user
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
       email: internalEmail,
       password,
@@ -379,7 +423,6 @@ Deno.serve(async (req: Request) => {
 
     const newUserId = authData.user.id
 
-    // Insert into cr_profiles
     const { data: profileData, error: profileError } = await supabaseAdmin
       .from('cr_profiles')
       .insert({
@@ -390,13 +433,14 @@ Deno.serve(async (req: Request) => {
         class_name: cleanClassName,
         starting_roll_no: start,
         ending_roll_no: end,
+        le_starting_roll_no: leStart,
+        le_ending_roll_no: leEnd,
         must_change_password: true,
       })
-      .select('id, name, username, role, class_name, starting_roll_no, ending_roll_no, must_change_password, created_at')
+      .select('*')
       .single()
 
     if (profileError || !profileData) {
-      // Rollback Auth user if profile insertion failed
       await supabaseAdmin.auth.admin.deleteUser(newUserId)
       return new Response(
         JSON.stringify({ error: `Failed to create profile: ${profileError?.message || 'Unknown database error'}` }),

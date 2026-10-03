@@ -9,6 +9,8 @@ interface StudentDetailPanelProps {
   onToggleStatus: (student: Student) => void
   isUpdating: boolean
   isUncheckEnabled?: boolean
+  isReadOnly?: boolean
+  uncheckWithoutConfirmation?: boolean
 }
 
 export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
@@ -16,7 +18,8 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
   onClose,
   onToggleStatus,
   isUpdating,
-  isUncheckEnabled = false,
+  isReadOnly = false,
+  uncheckWithoutConfirmation = false,
 }) => {
   if (!student) return null
 
@@ -78,28 +81,34 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
       </div>
 
       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end">
-        <button
-          type="button"
-          onClick={() => onToggleStatus(student)}
-          disabled={isUpdating}
-          className={`
-            px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm
-            ${
-              student.submitted
-                ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
-                : 'bg-emerald-600 text-white hover:bg-emerald-700'
-            }
-            disabled:opacity-50
-          `}
-        >
-          {isUpdating
-            ? 'Updating...'
-            : student.submitted
-            ? isUncheckEnabled
-              ? 'Uncheck Submission'
-              : 'Already Submitted'
-            : 'Mark as Submitted'}
-        </button>
+        {isReadOnly ? (
+          <span className="text-xs font-semibold text-slate-400 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
+            View Mode: Switch to Edit Mode to modify
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onToggleStatus(student)}
+            disabled={isUpdating}
+            className={`
+              px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-sm
+              ${
+                student.submitted
+                  ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-700'
+              }
+              disabled:opacity-50
+            `}
+          >
+            {isUpdating
+              ? 'Updating...'
+              : student.submitted
+              ? uncheckWithoutConfirmation
+                ? 'Uncheck Submission'
+                : 'Uncheck Submission'
+              : 'Mark as Submitted'}
+          </button>
+        )}
       </div>
     </div>
   )

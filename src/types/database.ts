@@ -45,6 +45,8 @@ export type Database = {
           created_at: string
           ending_roll_no: number | null
           id: string
+          le_ending_roll_no: number | null
+          le_starting_roll_no: number | null
           must_change_password: boolean
           name: string
           role: string
@@ -57,6 +59,8 @@ export type Database = {
           created_at?: string
           ending_roll_no?: number | null
           id: string
+          le_ending_roll_no?: number | null
+          le_starting_roll_no?: number | null
           must_change_password?: boolean
           name: string
           role?: string
@@ -69,6 +73,8 @@ export type Database = {
           created_at?: string
           ending_roll_no?: number | null
           id?: string
+          le_ending_roll_no?: number | null
+          le_starting_roll_no?: number | null
           must_change_password?: boolean
           name?: string
           role?: string

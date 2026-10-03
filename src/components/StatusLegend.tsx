@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { Calendar, Check, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar, Check, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
 
 interface StatusLegendProps {
   selectedDate: string
   onDateChange: (newDate: string) => void
-  isUncheckEnabled: boolean
-  onToggleUncheck: (enabled: boolean) => void
+  isUncheckEnabled?: boolean
+  onToggleUncheck?: (enabled: boolean) => void
+  showUncheckToggle?: boolean
 }
 
 const MONTH_NAMES = [
@@ -29,8 +30,9 @@ const WEEKDAY_NAMES = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa']
 export const StatusLegend: React.FC<StatusLegendProps> = ({
   selectedDate,
   onDateChange,
-  isUncheckEnabled,
+  isUncheckEnabled = false,
   onToggleUncheck,
+  showUncheckToggle = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false)
   const calendarRef = useRef<HTMLDivElement>(null)
@@ -183,14 +185,7 @@ export const StatusLegend: React.FC<StatusLegendProps> = ({
         </div>
 
         <div className="text-[11px] text-slate-400 font-medium">
-          {isUncheckEnabled ? (
-            <span className="inline-flex items-center gap-1 text-amber-700 font-semibold bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">
-              <AlertTriangle className="w-3 h-3 text-amber-600" />
-              Uncheck mode is ACTIVE: Click green roll # to uncheck
-            </span>
-          ) : (
-            <span>Click white roll # to submit • Green roll # is protected</span>
-          )}
+          <span>Click roll number to inspect • Use Edit Mode to update submissions</span>
         </div>
       </div>
 
@@ -323,39 +318,38 @@ export const StatusLegend: React.FC<StatusLegendProps> = ({
               </div>
             )}
           </div>
-          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg font-mono">
-            {formatDateDDMMYYYY(selectedDate)}
-          </span>
         </div>
 
-        {/* Enable Uncheck Opt-In Control */}
-        <div className="flex items-center">
-          <label
-            htmlFor="enable-uncheck-toggle"
-            className={`
-              inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer select-none transition-all
-              ${
-                isUncheckEnabled
-                  ? 'bg-amber-50 border-amber-400 text-amber-900 shadow-xs ring-2 ring-amber-300/40'
-                  : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
-              }
-            `}
-          >
-            <input
-              id="enable-uncheck-toggle"
-              type="checkbox"
-              checked={isUncheckEnabled}
-              onChange={(e) => onToggleUncheck(e.target.checked)}
-              className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 cursor-pointer"
-            />
-            <span>Enable Uncheck</span>
-            {isUncheckEnabled && (
-              <span className="text-[10px] uppercase font-black px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
-                ON
-              </span>
-            )}
-          </label>
-        </div>
+        {/* Optional Enable Uncheck Opt-In Control (if showUncheckToggle enabled) */}
+        {showUncheckToggle && onToggleUncheck && (
+          <div className="flex items-center">
+            <label
+              htmlFor="enable-uncheck-toggle"
+              className={`
+                inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer select-none transition-all
+                ${
+                  isUncheckEnabled
+                    ? 'bg-amber-50 border-amber-400 text-amber-900 shadow-xs ring-2 ring-amber-300/40'
+                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-700'
+                }
+              `}
+            >
+              <input
+                id="enable-uncheck-toggle"
+                type="checkbox"
+                checked={isUncheckEnabled}
+                onChange={(e) => onToggleUncheck(e.target.checked)}
+                className="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 border-slate-300 cursor-pointer"
+              />
+              <span>Enable Uncheck</span>
+              {isUncheckEnabled && (
+                <span className="text-[10px] uppercase font-black px-1.5 py-0.5 rounded bg-amber-200 text-amber-900">
+                  ON
+                </span>
+              )}
+            </label>
+          </div>
+        )}
       </div>
     </div>
   )

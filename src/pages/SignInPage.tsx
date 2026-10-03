@@ -41,7 +41,8 @@ export const SignInPage: React.FC = () => {
       const userProfile = await signIn(username, password)
 
       if (!userProfile) {
-        throw new Error('Unable to retrieve user profile. Please contact an administrator.')
+        await signOut()
+        throw new Error('Unable to retrieve CR account profile. Please check your network connection or contact an administrator.')
       }
 
       // Verify that account is a CR (portal is exclusively for CRs)

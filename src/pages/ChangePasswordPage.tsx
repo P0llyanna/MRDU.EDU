@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/authService'
+import { supabase } from '../services/supabase'
 import { KeyRound, Lock, ShieldCheck, AlertCircle, Loader2, CheckCircle2, ArrowRight } from 'lucide-react'
 
 export const ChangePasswordPage: React.FC = () => {
@@ -38,14 +39,27 @@ export const ChangePasswordPage: React.FC = () => {
     try {
       setIsLoading(true)
 
-      // 1. Update password using Supabase Auth
+      // 1. Update password using Supabase Auth (source of truth)
       await authService.updatePassword(newPassword)
 
-      // 2. Clear must_change_password flag in cr_profiles and refresh profile state
-      if (user) {
-        await authService.clearMustChangePassword(user.id)
-        await refreshProfile()
+      // 2. Resolve active user ID directly from context or active auth session
+      const activeUserId = user?.id || (await authService.getUserProfile(user?.id || ''))?.id
+      if (activeUserId) {
+        // Clear must_change_password flag in cr_profiles
+        await authService.clearMustChangePassword(activeUserId)
       }
+
+      // 3. Keep Auth user_metadata in sync
+      try {
+        await supabase.auth.updateUser({
+          data: { must_change_password: false }
+        })
+      } catch (metaErr) {
+        console.warn('Could not update auth metadata flag:', metaErr)
+      }
+
+      // 4. Refresh in-memory profile state
+      await refreshProfile()
 
       setIsSuccess(true)
     } catch (err: unknown) {

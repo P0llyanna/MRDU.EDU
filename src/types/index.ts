@@ -10,7 +10,7 @@ export interface ClassConfig {
 export interface Student {
   id: string;
   classId: string | null;
-  rollNumber: number;
+  rollNumber: number | string;
   submitted: boolean;
   submissionDate: string | null; // Format: YYYY-MM-DD
   createdAt: string;
@@ -46,7 +46,7 @@ export interface Task {
 export interface TaskSubmission {
   id: string;
   taskId: string;
-  rollNumber: number;
+  rollNumber: number | string;
   status: string; // 'completed' | 'pending'
   submitted: boolean;
   submissionDate: string | null;

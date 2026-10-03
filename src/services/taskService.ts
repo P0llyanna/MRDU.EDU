@@ -2,6 +2,7 @@ import { supabase } from './supabase'
 import type { Task, TaskSubmission, CreateTaskInput } from '../types'
 import type { Database } from '../types/database'
 import { getCurrentDateFormatted } from '../utils/date'
+import { formatRollNumber, parseRollNumberToDb } from '../utils/rollNumber'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
@@ -27,7 +28,7 @@ export function mapRowToSubmission(row: TaskSubmissionRow): TaskSubmission {
   return {
     id: row.id,
     taskId: row.task_id,
-    rollNumber: row.roll_number,
+    rollNumber: formatRollNumber(row.roll_number),
     status: row.status,
     submitted: row.submitted,
     submissionDate: row.submission_date,
@@ -133,14 +134,51 @@ export const taskService = {
   },
 
   /**
+   * Updates an existing task's mutable fields: name, description, due date.
+   */
+  async updateTask(
+    taskId: string,
+    updates: { name?: string; description?: string | null; dueDate?: string | null }
+  ): Promise<Task> {
+    const payload: Partial<Database['public']['Tables']['tasks']['Update']> = {
+      updated_at: new Date().toISOString(),
+    }
+    if (updates.name !== undefined) {
+      if (!updates.name.trim()) throw new Error('Task name cannot be empty.')
+      payload.name = updates.name.trim()
+    }
+    if (updates.description !== undefined) {
+      payload.description = updates.description?.trim() || null
+    }
+    if (updates.dueDate !== undefined) {
+      payload.due_date = updates.dueDate || null
+    }
+
+    const { data, error } = await supabase
+      .from('tasks')
+      .update(payload)
+      .eq('id', taskId)
+      .select()
+      .single()
+
+    if (error || !data) {
+      console.error('Error updating task:', error)
+      throw new Error(`Failed to update task: ${error?.message || 'Database error'}`)
+    }
+
+    return mapRowToTask(data)
+  },
+
+  /**
    * Records a student's submission for a task with the specified or today's date.
    * If a submission already exists, leaves it unchanged (does not overwrite).
    */
   async recordSubmission(
     taskId: string,
-    rollNumber: number,
+    rollNumber: number | string,
     submissionDate?: string
   ): Promise<{ submitted: boolean; submissionDate: string; alreadySubmitted?: boolean }> {
+    const dbRollNumber = parseRollNumberToDb(rollNumber)
     const dateToUse = submissionDate && /^\d{4}-\d{2}-\d{2}$/.test(submissionDate)
       ? submissionDate
       : (submissionDate || getCurrentDateFormatted())
@@ -149,7 +187,7 @@ export const taskService = {
     try {
       const { data, error } = await supabase.rpc('record_task_submission', {
         p_task_id: taskId,
-        p_roll_number: rollNumber,
+        p_roll_number: dbRollNumber,
         p_submission_date: dateToUse,
       })
 
@@ -170,7 +208,7 @@ export const taskService = {
       .from('task_submissions')
       .select('submission_date, submitted')
       .eq('task_id', taskId)
-      .eq('roll_number', rollNumber)
+      .eq('roll_number', dbRollNumber)
       .maybeSingle()
 
     if (existing?.submitted) {
@@ -187,7 +225,7 @@ export const taskService = {
       .upsert(
         {
           task_id: taskId,
-          roll_number: rollNumber,
+          roll_number: dbRollNumber,
           status: 'completed',
           submitted: true,
           submission_date: dateToUse,
@@ -209,13 +247,14 @@ export const taskService = {
    */
   async unmarkSubmission(
     taskId: string,
-    rollNumber: number
+    rollNumber: number | string
   ): Promise<{ submitted: boolean; submissionDate: null }> {
+    const dbRollNumber = parseRollNumberToDb(rollNumber)
     const { error } = await supabase
       .from('task_submissions')
       .delete()
       .eq('task_id', taskId)
-      .eq('roll_number', rollNumber)
+      .eq('roll_number', dbRollNumber)
 
     if (error) {
       console.error('Error removing task submission:', error)
@@ -232,7 +271,7 @@ export const taskService = {
    */
   async toggleTaskSubmission(
     taskId: string,
-    rollNumber: number,
+    rollNumber: number | string,
     currentSubmitted: boolean
   ): Promise<{ submitted: boolean; submissionDate: string | null }> {
     if (currentSubmitted) {

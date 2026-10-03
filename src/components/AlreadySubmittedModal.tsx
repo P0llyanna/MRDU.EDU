@@ -47,7 +47,7 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
                 id="confirm-uncheck-title"
                 className="text-base font-bold text-slate-900"
               >
-                Confirm Uncheck Submission
+                Are you sure you want to uncheck this?
               </h3>
               <p className="text-xs text-slate-500">
                 Roll #{student.rollNumber} • {task.name}
@@ -87,7 +87,7 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
         </div>
 
         <p className="text-xs text-slate-600 leading-relaxed">
-          You have <strong className="text-amber-800">Enable Uncheck</strong> turned on. Are you sure you want to uncheck this roll number? This will remove the submission record for this task and reset its status to Not Submitted.
+          This will uncheck Roll #{student.rollNumber} and reset its submission status to Not Submitted.
         </p>
 
         {/* Action Buttons */}
@@ -98,7 +98,7 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
             disabled={isUpdating}
             className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer"
           >
-            Cancel (Keep Submitted)
+            Cancel
           </button>
           <button
             type="button"
@@ -106,7 +106,7 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
             disabled={isUpdating}
             className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-rose-600 hover:bg-rose-700 active:bg-rose-800 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
           >
-            {isUpdating ? 'Unchecking...' : 'Confirm & Uncheck'}
+            {isUpdating ? 'Unchecking...' : 'Confirm'}
           </button>
         </div>
       </div>

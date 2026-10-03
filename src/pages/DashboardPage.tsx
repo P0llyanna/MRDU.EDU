@@ -25,6 +25,8 @@ import { OverviewDashboard } from '../components/OverviewDashboard'
 import { UserProfileView } from '../components/UserProfileView'
 import { TaskExcelSheet } from '../components/TaskExcelSheet'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
+import { ViewEditModeBar } from '../components/ViewEditModeBar'
+import { formatRollNumber } from '../utils/rollNumber'
 import {
   Loader2,
   Calendar,
@@ -36,6 +38,8 @@ import {
   CheckCircle2,
   AlertCircle,
   X,
+  Pencil,
+  Check,
 } from 'lucide-react'
 import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
 
@@ -79,7 +83,13 @@ export const DashboardPage: React.FC = () => {
   // Submission Date Selector (defaults to today's date, persists during session)
   const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentDateFormatted())
 
-  // Explicit Opt-In Uncheck Mode (disabled by default)
+  // Roll Number Grid View/Edit Mode (defaults to 'view' when opening a task)
+  const [gridMode, setGridMode] = useState<'view' | 'edit'>('view')
+
+  // Fluent unchecking option when in Edit Mode
+  const [uncheckWithoutConfirmation, setUncheckWithoutConfirmation] = useState<boolean>(false)
+
+  // Explicit Opt-In Uncheck Mode (for TaskExcelSheet backwards compatibility)
   const [isUncheckEnabled, setIsUncheckEnabled] = useState<boolean>(false)
 
   // Floating Toast Notification Message
@@ -109,20 +119,41 @@ export const DashboardPage: React.FC = () => {
   const [isDeletingTask, setIsDeletingTask] = useState<boolean>(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
+  // Task Details Editing State
+  const [isEditingDueDate, setIsEditingDueDate] = useState<boolean>(false)
+  const [editDueDateValue, setEditDueDateValue] = useState<string>('')
+  const [isSavingDueDate, setIsSavingDueDate] = useState<boolean>(false)
+  const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false)
+  const [editDescriptionValue, setEditDescriptionValue] = useState<string>('')
+  const [isSavingDescription, setIsSavingDescription] = useState<boolean>(false)
+
   // Master Roll Number Range derived from CR Profile
   const startRoll = profile?.starting_roll_no ?? 91
   const endRoll = profile?.ending_roll_no ?? 180
-  const classStrength = Math.max(0, endRoll - startRoll + 1)
+  const leStartRoll = profile?.le_starting_roll_no ?? null
+  const leEndRoll = profile?.le_ending_roll_no ?? null
 
-  // Dynamically generate the roll numbers list from the master CR profile configuration
-  const rollNumbers = useMemo(() => {
-    if (startRoll > endRoll) return []
-    const list: number[] = []
-    for (let r = startRoll; r <= endRoll; r++) {
-      list.push(r)
+  // Dynamically generate the roll numbers list:
+  // Normal roll-number range first, followed by LE roll numbers appended at the bottom
+  const rollNumbers = useMemo<(number | string)[]>(() => {
+    const list: (number | string)[] = []
+    if (startRoll <= endRoll) {
+      for (let r = startRoll; r <= endRoll; r++) {
+        list.push(r)
+      }
+    }
+    if (leStartRoll !== null && leEndRoll !== null && leStartRoll <= leEndRoll) {
+      for (let le = leStartRoll; le <= leEndRoll; le++) {
+        const leStr = `LE${le}`
+        if (!list.includes(leStr)) {
+          list.push(leStr)
+        }
+      }
     }
     return list
-  }, [startRoll, endRoll])
+  }, [startRoll, endRoll, leStartRoll, leEndRoll])
+
+  const classStrength = rollNumbers.length
 
   // Currently selected Task object
   const selectedTask = useMemo(() => {
@@ -207,8 +238,12 @@ export const DashboardPage: React.FC = () => {
     }
   }, [isInitialLoading, urlTaskId, urlMode, urlView, tasks, setSearchParams])
 
-  // When selectedTaskId changes, fetch that task's submissions
+  // When selectedTaskId changes, fetch that task's submissions and reset to View Mode
   useEffect(() => {
+    setGridMode('view')
+    setUncheckWithoutConfirmation(false)
+    setIsEditingDueDate(false)
+    setIsEditingDescription(false)
     if (!selectedTaskId) {
       setTaskSubmissions([])
       setSelectedStudent(null)
@@ -265,7 +300,10 @@ export const DashboardPage: React.FC = () => {
             const oldRow = (payload.old || payload.new) as TaskSubmissionRow
             if (!oldRow) return
             const taskId = oldRow.task_id
-            const rollNum = oldRow.roll_number
+            const rollNum =
+              oldRow.roll_number !== undefined
+                ? formatRollNumber(oldRow.roll_number)
+                : undefined
 
             // Atomically update allSubmissions
             setAllSubmissions((prev) =>
@@ -462,14 +500,14 @@ export const DashboardPage: React.FC = () => {
   // Overview statistics computed dynamically across all tasks within configured class range
   const taskStats = useMemo<TaskOverviewStats[]>(() => {
     const totalStudents = classStrength
+    const rollSet = new Set(rollNumbers.map((r) => r.toString()))
     return tasks.map((task) => {
       const taskSubs = allSubmissions.filter(
         (s) =>
           s.taskId === task.id &&
           s.submitted &&
           s.status === 'completed' &&
-          s.rollNumber >= startRoll &&
-          s.rollNumber <= endRoll
+          rollSet.has(s.rollNumber.toString())
       )
       const submittedCount = taskSubs.length
       const notSubmittedCount = Math.max(0, totalStudents - submittedCount)
@@ -494,7 +532,7 @@ export const DashboardPage: React.FC = () => {
         latestSubmissionDate,
       }
     })
-  }, [tasks, allSubmissions, classStrength, startRoll, endRoll])
+  }, [tasks, allSubmissions, classStrength, rollNumbers])
 
   // Quick lookup map for task statistics
   const taskStatsMap = useMemo(() => {
@@ -507,13 +545,13 @@ export const DashboardPage: React.FC = () => {
   const currentTaskStudents = useMemo<Student[]>(() => {
     if (!selectedTask) return []
 
-    const submissionsMap = new Map<number, TaskSubmission>()
+    const submissionsMap = new Map<string, TaskSubmission>()
     taskSubmissions.forEach((sub) => {
-      submissionsMap.set(sub.rollNumber, sub)
+      submissionsMap.set(sub.rollNumber.toString(), sub)
     })
 
     return rollNumbers.map((roll) => {
-      const sub = submissionsMap.get(roll)
+      const sub = submissionsMap.get(roll.toString())
       const isSubmitted = !!(sub && sub.submitted && sub.status === 'completed')
 
       return {
@@ -540,6 +578,50 @@ export const DashboardPage: React.FC = () => {
       notSubmittedCount,
     }
   }, [currentTaskStudents])
+
+  // Handle editing and updating the task due date
+  const handleSaveDueDate = async () => {
+    if (!selectedTask) return
+    try {
+      setIsSavingDueDate(true)
+      const updated = await taskService.updateTask(selectedTask.id, {
+        dueDate: editDueDateValue.trim() || null,
+      })
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+      setIsEditingDueDate(false)
+      setToastMessage({
+        type: 'success',
+        text: 'Task due date updated successfully.',
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update due date.'
+      setErrorMessage(msg)
+    } finally {
+      setIsSavingDueDate(false)
+    }
+  }
+
+  // Handle editing and updating the task description
+  const handleSaveDescription = async () => {
+    if (!selectedTask) return
+    try {
+      setIsSavingDescription(true)
+      const updated = await taskService.updateTask(selectedTask.id, {
+        description: editDescriptionValue.trim() || null,
+      })
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+      setIsEditingDescription(false)
+      setToastMessage({
+        type: 'success',
+        text: 'Task description updated successfully.',
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update description.'
+      setErrorMessage(msg)
+    } finally {
+      setIsSavingDescription(false)
+    }
+  }
 
   // Handle creating a new task
   const handleCreateTask = async (input: CreateTaskInput) => {
@@ -603,24 +685,25 @@ export const DashboardPage: React.FC = () => {
   const handleToggleStudent = async (student: Student) => {
     if (!selectedTask || updatingStudentId) return
 
-    // Case 1: Student is already submitted
-    if (student.submitted) {
-      if (!isUncheckEnabled) {
-        // Safe default: normal click must NOT toggle green -> white.
-        // Show clear feedback notification that the student is already submitted.
-        setToastMessage({
-          type: 'info',
-          text: `Roll #${student.rollNumber}: This person has already submitted.`,
-        })
-        return
-      }
-
-      // Explicit Uncheck is ENABLED: prompt confirmation before removing submission
-      setConfirmUnmarkStudent(student)
+    // View Mode: Cannot check or uncheck any roll number
+    if (gridMode === 'view') {
       return
     }
 
-    // Case 2: Student is white/not submitted -> immediately record with currently selectedDate
+    // Edit Mode:
+    // Case 1: Student is already submitted -> uncheck flow
+    if (student.submitted) {
+      if (uncheckWithoutConfirmation) {
+        // Fluent unchecking: immediately uncheck without confirmation modal
+        await handleConfirmUnmark(student)
+      } else {
+        // Confirmation required: show modal asking "Are you sure you want to uncheck this?"
+        setConfirmUnmarkStudent(student)
+      }
+      return
+    }
+
+    // Case 2: Student is white/not submitted -> immediately record with currently selectedDate (no modal)
     try {
       setUpdatingStudentId(student.id)
       setErrorMessage(null)
@@ -748,6 +831,8 @@ export const DashboardPage: React.FC = () => {
     if (taskId) {
       setSelectedTaskId(taskId)
       setTaskViewMode(mode)
+      setGridMode('view')
+      setUncheckWithoutConfirmation(false)
       setCurrentView('task')
       setSearchParams({ task: taskId, mode }, { replace: true })
     } else {
@@ -822,8 +907,8 @@ export const DashboardPage: React.FC = () => {
             /* Task Specific Roll Number Grid View */
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Task Header Navigation & Details */}
-              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
@@ -839,13 +924,67 @@ export const DashboardPage: React.FC = () => {
                       Active Task
                     </span>
                   </div>
+
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                     {selectedTask.name}
                   </h2>
-                  {selectedTask.description && (
-                    <p className="text-xs text-slate-500 max-w-2xl">
-                      {selectedTask.description}
-                    </p>
+
+                  {/* Task Description with Edit Control */}
+                  {isEditingDescription ? (
+                    <div className="space-y-2 pt-1 max-w-xl">
+                      <textarea
+                        value={editDescriptionValue}
+                        onChange={(e) => setEditDescriptionValue(e.target.value)}
+                        placeholder="Add task description or instructions..."
+                        rows={2}
+                        className="w-full px-3.5 py-2 text-xs text-slate-800 bg-slate-50 border border-emerald-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all resize-y"
+                        autoFocus
+                      />
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleSaveDescription}
+                          disabled={isSavingDescription}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingDescription ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          )}
+                          <span>Save</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingDescription(false)}
+                          disabled={isSavingDescription}
+                          className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 group">
+                      {selectedTask.description ? (
+                        <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
+                          {selectedTask.description}
+                        </p>
+                      ) : (
+                        <span className="text-xs text-slate-400 italic">No description provided</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDescriptionValue(selectedTask.description || '')
+                          setIsEditingDescription(true)
+                        }}
+                        className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                        title="Edit description"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -878,12 +1017,58 @@ export const DashboardPage: React.FC = () => {
                     </button>
                   </div>
 
-                  {selectedTask.dueDate && (
+                  {/* Due Date with Edit Control */}
+                  {isEditingDueDate ? (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400 ring-2 ring-emerald-500/20 text-xs font-semibold shadow-2xs">
+                      <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <input
+                        type="date"
+                        value={editDueDateValue}
+                        onChange={(e) => setEditDueDateValue(e.target.value)}
+                        className="bg-transparent text-xs font-mono font-bold text-slate-800 focus:outline-none"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveDueDate}
+                        disabled={isSavingDueDate}
+                        className="p-1 rounded text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                        title="Save due date"
+                      >
+                        {isSavingDueDate ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingDueDate(false)}
+                        disabled={isSavingDueDate}
+                        className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                        title="Cancel"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                      Due: {formatDisplayDate(selectedTask.dueDate)}
+                      <span>{selectedTask.dueDate ? `Due: ${formatDisplayDate(selectedTask.dueDate)}` : 'No due date'}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDueDateValue(selectedTask.dueDate || '')
+                          setIsEditingDueDate(true)
+                        }}
+                        className="ml-1 p-0.5 rounded text-slate-400 hover:text-emerald-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                        title="Edit due date"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
                     </div>
                   )}
+
                   <button
                     type="button"
                     onClick={() => handleDeleteTask(selectedTask)}
@@ -903,6 +1088,16 @@ export const DashboardPage: React.FC = () => {
                 onToggleUncheck={(enabled) => setIsUncheckEnabled(enabled)}
               />
 
+              {/* View / Edit Mode Bar (Remains visible in both Grid Mode and Excel Mode) */}
+              <ViewEditModeBar
+                gridMode={gridMode}
+                onModeChange={(mode) => setGridMode(mode)}
+                uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                onToggleUncheckWithoutConfirmation={(enabled) =>
+                  setUncheckWithoutConfirmation(enabled)
+                }
+              />
+
               {isLoadingTaskSubmissions ? (
                 <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-12 text-center flex flex-col items-center justify-center space-y-3">
                   <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
@@ -917,8 +1112,8 @@ export const DashboardPage: React.FC = () => {
                   students={currentTaskStudents}
                   onToggleStudent={handleToggleStudent}
                   updatingStudentId={updatingStudentId}
-                  isUncheckEnabled={isUncheckEnabled}
                   selectedDate={selectedDate}
+                  gridMode={gridMode}
                 />
               ) : (
                 /* Standard Roll Number Grid View */
@@ -933,7 +1128,8 @@ export const DashboardPage: React.FC = () => {
                       onClose={() => setSelectedStudent(null)}
                       onToggleStatus={handleToggleStudent}
                       isUpdating={updatingStudentId === selectedStudent.id}
-                      isUncheckEnabled={isUncheckEnabled}
+                      isReadOnly={gridMode === 'view'}
+                      uncheckWithoutConfirmation={uncheckWithoutConfirmation}
                     />
                   )}
 
@@ -944,7 +1140,13 @@ export const DashboardPage: React.FC = () => {
                     updatingStudentId={updatingStudentId}
                     selectedStudent={selectedStudent}
                     onSelectStudent={(student) => setSelectedStudent(student)}
-                    isUncheckEnabled={isUncheckEnabled}
+                    gridMode={gridMode}
+                    onModeChange={(mode) => setGridMode(mode)}
+                    uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                    onToggleUncheckWithoutConfirmation={(enabled) =>
+                      setUncheckWithoutConfirmation(enabled)
+                    }
+                    showTopBar={false}
                   />
                 </>
               )}

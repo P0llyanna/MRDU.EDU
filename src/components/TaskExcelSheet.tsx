@@ -19,8 +19,8 @@ interface TaskExcelSheetProps {
   students: Student[]
   onToggleStudent: (student: Student) => void
   updatingStudentId: string | null
-  isUncheckEnabled?: boolean
   selectedDate?: string
+  gridMode?: 'view' | 'edit'
 }
 
 type FilterType = 'all' | 'submitted' | 'pending'
@@ -30,8 +30,8 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
   students,
   onToggleStudent,
   updatingStudentId,
-  isUncheckEnabled = false,
   selectedDate,
+  gridMode = 'view',
 }) => {
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<FilterType>('all')
@@ -357,43 +357,61 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
 
                     {/* Quick Action Button */}
                     <td className="px-4 sm:px-6 py-2.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() => onToggleStudent(student)}
-                        disabled={isRowUpdating}
-                        className={`
-                          inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer shadow-2xs
-                          ${
-                            isSubmitted
-                              ? isUncheckEnabled
+                      {gridMode === 'view' ? (
+                        <span
+                          className={`
+                            inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold select-none
+                            ${
+                              isSubmitted
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-400 border border-slate-200'
+                            }
+                          `}
+                          title="View Mode is read-only. Switch to Edit Mode to check or uncheck."
+                        >
+                          {isSubmitted ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              <span>Submitted</span>
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="w-3 h-3 text-slate-400" />
+                              <span>Pending</span>
+                            </>
+                          )}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onToggleStudent(student)}
+                          disabled={isRowUpdating}
+                          className={`
+                            inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer shadow-2xs
+                            ${
+                              isSubmitted
                                 ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
-                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          }
-                          disabled:opacity-50 disabled:cursor-wait
-                        `}
-                      >
-                        {isRowUpdating ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : isSubmitted ? (
-                          isUncheckEnabled ? (
+                                : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                            }
+                            disabled:opacity-50 disabled:cursor-wait
+                          `}
+                          title={isSubmitted ? 'Click to unmark submission' : 'Click to mark as submitted'}
+                        >
+                          {isRowUpdating ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isSubmitted ? (
                             <>
                               <RotateCcw className="w-3 h-3" />
                               <span>Unmark</span>
                             </>
                           ) : (
                             <>
-                              <Check className="w-3 h-3 text-emerald-600" />
-                              <span>Submitted</span>
+                              <Check className="w-3 h-3" />
+                              <span>Mark Submitted</span>
                             </>
-                          )
-                        ) : (
-                          <>
-                            <Check className="w-3 h-3" />
-                            <span>Mark Submitted</span>
-                          </>
-                        )}
-                      </button>
+                          )}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 )
