@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { GraduationCap, ArrowRight, LogIn, LogOut } from 'lucide-react'
+import { ArrowRight, LogIn, LogOut } from 'lucide-react'
+import mrLogo from '../assets/MRlogo.png'
 import { ParticleHero } from '../components/ParticleHero'
 import { useAuth } from '../contexts/AuthContext'
 import {
@@ -48,9 +49,11 @@ export const LandingPage: React.FC = () => {
       <header className="border-b border-slate-100 bg-white/90 backdrop-blur-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-sm">
-              <GraduationCap className="w-5 h-5" />
-            </div>
+            <img
+              src={mrLogo}
+              alt="Malla Reddy University Logo"
+              className="w-10 h-10 object-contain rounded-xl shadow-xs"
+            />
             <span className="font-bold text-base tracking-tight text-slate-900">
               CR Tracker
             </span>

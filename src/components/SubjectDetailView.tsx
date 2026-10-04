@@ -11,9 +11,11 @@ import {
   FileSpreadsheet,
   Trash2,
   FolderKanban,
+  UserCheck,
 } from 'lucide-react'
 import type { Subject, Task, TaskOverviewStats } from '../types'
 import { formatDisplayDate } from '../utils/date'
+import { getSubmitTo } from '../utils/submitTo'
 
 interface SubjectDetailViewProps {
   subject?: Subject | null
@@ -245,6 +247,10 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                           Due: {task.dueDate}
                         </span>
                       )}
+                      <span className="flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                        <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Submit to: {getSubmitTo(task.assignedTo)}</span>
+                      </span>
                       <span className="flex items-center gap-1 text-[11px] text-slate-400">
                         <Clock className="w-3 h-3" />
                         {latestSubmissionDate

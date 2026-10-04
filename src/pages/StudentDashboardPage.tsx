@@ -7,7 +7,10 @@ import {
   AlertCircle,
   RefreshCw,
   GraduationCap,
+  BookOpen,
+  FolderKanban,
 } from 'lucide-react'
+import mrLogo from '../assets/MRlogo.png'
 import { studentDashboardService } from '../services/studentDashboardService'
 import type { StudentDashboardData, StudentSubjectData, StudentTask } from '../types/student'
 import { StudentHeader } from '../components/student/StudentHeader'
@@ -15,6 +18,7 @@ import { StudentSidebar } from '../components/student/StudentSidebar'
 import { StudentStats } from '../components/student/StudentStats'
 import { StudentFilterBar } from '../components/student/StudentFilterBar'
 import { SubjectCard } from '../components/student/SubjectCard'
+import { OtherCard } from '../components/student/OtherCard'
 import { StudentGuidelines } from '../components/student/StudentGuidelines'
 
 export const StudentDashboardPage: React.FC = () => {
@@ -83,22 +87,9 @@ export const StudentDashboardPage: React.FC = () => {
     navigate('/sign-in?role=student', { replace: true })
   }
 
-  const handleSelectSubject = (subjectId: string) => {
+  const handleSelectTask = (taskId: string) => {
     setIsMobileSidebarOpen(false)
-    const targetSubject = dashboardData?.subjects.find(
-      (s: StudentSubjectData) => s.id === subjectId
-    )
-    if (!targetSubject) return
-
-    const elementId = `subj-${targetSubject.name.toLowerCase()}`
-    const el = document.getElementById(elementId)
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      el.classList.add('ring-2', 'ring-emerald-500', 'ring-offset-2')
-      setTimeout(() => {
-        el.classList.remove('ring-2', 'ring-emerald-500', 'ring-offset-2')
-      }, 2000)
-    }
+    navigate(`/task/${taskId}${activeRollNumber ? `?roll=${encodeURIComponent(activeRollNumber)}` : ''}`)
   }
 
   // Filtered subjects based on search query and active filter
@@ -139,12 +130,57 @@ export const StudentDashboardPage: React.FC = () => {
     return list
   }, [dashboardData, searchQuery, activeFilter])
 
+  // Filtered Other (General) tasks based on search query and active filter
+  const displayedOther = useMemo(() => {
+    if (!dashboardData?.other) return null
+    let list: StudentTask[] = dashboardData.other.tasks
+
+    // Apply search query across task name and description
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase().trim()
+      list = list.filter(
+        (t: StudentTask) =>
+          t.name.toLowerCase().includes(q) ||
+          (t.description && t.description.toLowerCase().includes(q))
+      )
+    }
+
+    // Apply category filter
+    if (activeFilter === 'pending') {
+      list = list.filter((t: StudentTask) => !t.isSubmitted)
+    } else if (activeFilter === 'submitted') {
+      list = list.filter((t: StudentTask) => t.isSubmitted)
+    } else if (activeFilter === 'due-soon') {
+      list = list.filter((t: StudentTask) => !t.isSubmitted && t.status === 'due-soon')
+    } else if (activeFilter === 'overdue') {
+      list = list.filter((t: StudentTask) => !t.isSubmitted && t.status === 'overdue')
+    }
+
+    const submittedCount = list.filter((t) => t.isSubmitted).length
+    const totalCount = list.length
+    const completionPercentage =
+      totalCount > 0 ? Math.round((submittedCount / totalCount) * 100) : 0
+
+    return {
+      id: 'other',
+      name: 'Other',
+      tasks: list,
+      submittedCount,
+      totalCount,
+      completionPercentage,
+    }
+  }, [dashboardData, searchQuery, activeFilter])
+
   // Loading State
   if (isLoading && !dashboardData) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center p-6 text-center select-none font-sans">
-        <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 mb-5 animate-bounce">
-          <GraduationCap className="w-8 h-8" />
+        <div className="w-16 h-16 rounded-2xl bg-white border border-slate-200/80 p-2 shadow-md mb-5 animate-bounce flex items-center justify-center">
+          <img
+            src={mrLogo}
+            alt="Malla Reddy University Logo"
+            className="w-full h-full object-contain"
+          />
         </div>
         <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mb-3" />
         <h2 className="text-lg font-bold text-slate-900">
@@ -238,10 +274,11 @@ export const StudentDashboardPage: React.FC = () => {
           <StudentSidebar
             student={student}
             subjects={dashboardData.subjects}
+            other={dashboardData.other}
             stats={stats}
             activeFilter={activeFilter}
             onSelectFilter={setActiveFilter}
-            onSelectSubject={handleSelectSubject}
+            onSelectTask={handleSelectTask}
           />
         </div>
 
@@ -269,13 +306,14 @@ export const StudentDashboardPage: React.FC = () => {
                 <StudentSidebar
                   student={student}
                   subjects={dashboardData.subjects}
+                  other={dashboardData.other}
                   stats={stats}
                   activeFilter={activeFilter}
                   onSelectFilter={(f) => {
                     setActiveFilter(f)
                     setIsMobileSidebarOpen(false)
                   }}
-                  onSelectSubject={handleSelectSubject}
+                  onSelectTask={handleSelectTask}
                 />
               </div>
             </div>
@@ -308,7 +346,7 @@ export const StudentDashboardPage: React.FC = () => {
                   Department Overview &amp; Task Submissions
                 </h2>
                 <p className="text-xs sm:text-sm text-slate-500">
-                  Track your {stats.totalSubjects} subject assignments, submissions, and approaching deadlines in real time.
+                  Track your coursework assignments, other tasks, submissions, and approaching deadlines in real time.
                 </p>
               </div>
 
@@ -342,42 +380,82 @@ export const StudentDashboardPage: React.FC = () => {
             onFilterChange={setActiveFilter}
           />
 
-          {/* Subjects Grid (Responsive 3x2 Grid) */}
-          <section
-            className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5"
-            data-purpose="subjects-and-tasks-grid"
-          >
-            {displayedSubjects.length === 0 ? (
-              <div className="col-span-full py-12 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
-                <p className="text-sm font-semibold text-slate-700">
-                  {searchQuery.trim()
-                    ? `No subjects or assignments matched "${searchQuery}"`
-                    : 'No subjects or assignments available for the selected filter.'}
-                </p>
-                <p className="text-xs text-slate-400">
-                  Try clearing the search query or switching back to "All".
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setActiveFilter('all')
-                  }}
-                  className="mt-2 px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  Reset Filters
-                </button>
-              </div>
-            ) : (
-              displayedSubjects.map((subject) => (
-                <SubjectCard
-                  key={subject.id}
-                  subject={subject}
-                  filter={activeFilter}
-                />
-              ))
-            )}
-          </section>
+          {/* Combined Tasks Content: Subjects and Other */}
+          {displayedSubjects.length === 0 && (!displayedOther || displayedOther.tasks.length === 0) ? (
+            <div className="py-12 text-center bg-white rounded-2xl border border-slate-200 p-8 space-y-2">
+              <p className="text-sm font-semibold text-slate-700">
+                {searchQuery.trim()
+                  ? `No subjects, coursework, or other tasks matched "${searchQuery}"`
+                  : 'No subjects, coursework, or other tasks available for the selected filter.'}
+              </p>
+              <p className="text-xs text-slate-400">
+                Try clearing the search query or switching back to "All".
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('')
+                  setActiveFilter('all')
+                }}
+                className="mt-2 px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:text-emerald-700 bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+              >
+                Reset Filters
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {/* SECTION 1: SUBJECTS */}
+              <section className="space-y-3.5" data-purpose="subjects-section">
+                <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center space-x-2">
+                    <BookOpen className="w-4 h-4 text-emerald-600" />
+                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                      Subjects ({displayedSubjects.length})
+                    </h3>
+                  </div>
+                </div>
+
+                {displayedSubjects.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-400 italic bg-white rounded-2xl border border-slate-200">
+                    No subject assignments match the selected filter.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                    {displayedSubjects.map((subject) => (
+                      <SubjectCard
+                        key={subject.id}
+                        subject={subject}
+                        filter={activeFilter}
+                        onSelectTask={handleSelectTask}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* SECTION 2: OTHER (GENERAL TASKS CREATED BY CR) */}
+              <section id="subj-other" className="space-y-3.5 pt-2" data-purpose="other-tasks-section">
+                <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center space-x-2">
+                    <FolderKanban className="w-4 h-4 text-indigo-600" />
+                    <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                      Other ({displayedOther?.totalCount || 0})
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                  {displayedOther && (
+                    <OtherCard
+                      other={displayedOther}
+                      filter={activeFilter}
+                      onSelectTask={handleSelectTask}
+                    />
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
 
           {/* Guidelines Footer Section */}
           <div id="subj-guidelines">

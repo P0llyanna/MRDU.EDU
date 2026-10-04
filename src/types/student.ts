@@ -19,6 +19,7 @@ export interface StudentTask {
   name: string
   description: string | null
   dueDate: string | null
+  assignedTo: string | null
   subjectId: string | null
   subjectName: string | null
   isSubmitted: boolean
@@ -38,6 +39,15 @@ export interface StudentSubjectData {
   completionPercentage: number
 }
 
+export interface StudentOtherData {
+  id: string
+  name: string
+  tasks: StudentTask[]
+  submittedCount: number
+  totalCount: number
+  completionPercentage: number
+}
+
 export interface StudentDashboardStats {
   totalSubjects: number
   totalAssignments: number
@@ -51,6 +61,7 @@ export interface StudentDashboardStats {
 export interface StudentDashboardData {
   student: StudentInfo
   subjects: StudentSubjectData[]
+  other: StudentOtherData
   allTasks: StudentTask[]
   stats: StudentDashboardStats
 }
@@ -61,5 +72,36 @@ export interface StudentSession {
   className: string
   departmentName: string
   lastActive: string
+}
+
+export interface TaskDashboardTask {
+  id: string
+  crId: string
+  name: string
+  description: string | null
+  dueDate: string | null
+  assignedTo: string | null
+  subjectId: string | null
+  subjectName: string | null
+  subjectCode: string | null
+  className: string | null
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface TaskDashboardStats {
+  totalStudents: number
+  submittedCount: number
+  pendingCount: number
+}
+
+export interface TaskDashboardData {
+  task: TaskDashboardTask
+  studentStatus: {
+    isSubmitted: boolean
+    submissionDate: string | null
+    status: 'submitted' | 'overdue' | 'pending'
+  }
+  stats: TaskDashboardStats
 }
 

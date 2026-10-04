@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { studentDashboardService } from '../services/studentDashboardService'
+import mrLogo from '../assets/MRlogo.png'
 import {
-  GraduationCap,
   Lock,
   User,
   ArrowRight,
@@ -153,9 +153,11 @@ export const SignInPage: React.FC = () => {
       {/* Top Header Logo */}
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
         <Link to="/" className="inline-flex items-center justify-center gap-3 group">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25 group-hover:scale-105 transition-transform">
-            <GraduationCap className="w-7 h-7" />
-          </div>
+          <img
+            src={mrLogo}
+            alt="Malla Reddy University Logo"
+            className="w-14 h-14 object-contain rounded-2xl shadow-md group-hover:scale-105 transition-transform"
+          />
           <div className="text-left">
             <span className="font-extrabold text-xl tracking-tight text-slate-900 block leading-tight">
               Academic Portal
@@ -286,12 +288,12 @@ export const SignInPage: React.FC = () => {
                     autoFocus
                     value={rollNumber}
                     onChange={(e) => setRollNumber(e.target.value)}
-                    placeholder="e.g. 25EU05R0123 or 101"
+                    placeholder="e.g. 25EU05R123 or 123"
                     className="block w-full pl-10 pr-3 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono transition-all uppercase"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1.5">
-                  Enter your assigned roll number (e.g. 25EU05R0123).
+                  Enter your assigned roll number (e.g. 25EU05R123 or 123).
                 </p>
               </div>
 

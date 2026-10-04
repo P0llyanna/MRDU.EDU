@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban } from 'lucide-react'
+import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck } from 'lucide-react'
 import type { CreateTaskInput, Subject } from '../types'
 
 interface AddTaskModalProps {
@@ -25,6 +25,7 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [dueDate, setDueDate] = useState('')
+  const [assignedTo, setAssignedTo] = useState('')
   const [subjectId, setSubjectId] = useState(isGeneralMode ? '' : (defaultSubjectId || ''))
   const [error, setError] = useState<string | null>(null)
   const descTextareaRef = useRef<HTMLTextAreaElement>(null)
@@ -43,6 +44,7 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setName('')
       setDescription('')
       setDueDate('')
+      setAssignedTo('')
       setError(null)
     }
   }, [isOpen, defaultSubjectId, isGeneralMode])
@@ -68,11 +70,13 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
         description: description.trim() ? description : null,
         dueDate: dueDate || null,
         subjectId: isGeneralMode ? null : (subjectId || null),
+        assignedTo: assignedTo.trim() ? assignedTo.trim() : null,
       })
       // Reset form
       setName('')
       setDescription('')
       setDueDate('')
+      setAssignedTo('')
       setSubjectId('')
       onClose()
     } catch (err: unknown) {
@@ -257,6 +261,29 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               disabled={isLoading}
               className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-slate-900 disabled:opacity-50 transition-all cursor-pointer"
             />
+          </div>
+
+          {/* Submit to (Optional) */}
+          <div>
+            <label
+              htmlFor="task-submit-to-input"
+              className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+            >
+              <UserCheck className="w-3.5 h-3.5 text-slate-500" />
+              Submit to <span className="text-slate-400 font-normal lowercase">(optional)</span>
+            </label>
+            <input
+              id="task-submit-to-input"
+              type="text"
+              placeholder="e.g. Dr. Ramesh Kumar (default: Class CR)"
+              value={assignedTo}
+              onChange={(e) => setAssignedTo(e.target.value)}
+              disabled={isLoading}
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-medium text-slate-900 placeholder:text-slate-400 disabled:opacity-50 transition-all"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Person to whom students are required to submit this assignment (defaults to Class CR).
+            </p>
           </div>
 
           {/* Actions */}

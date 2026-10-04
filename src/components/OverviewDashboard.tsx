@@ -12,9 +12,11 @@ import {
   Layers,
   GraduationCap,
   FolderKanban,
+  UserCheck,
 } from 'lucide-react'
 import type { Subject, TaskOverviewStats } from '../types'
 import { formatDisplayDate } from '../utils/date'
+import { getSubmitTo } from '../utils/submitTo'
 
 interface OverviewDashboardProps {
   taskStats: TaskOverviewStats[]
@@ -287,13 +289,17 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
                       {task.dueDate && (
                         <span className="flex items-center gap-1 font-medium text-slate-500 font-mono">
                           <Calendar className="w-3 h-3 text-slate-400" />
                           Due: {task.dueDate}
                         </span>
                       )}
+                      <span className="flex items-center gap-1 text-slate-500 font-medium">
+                        <UserCheck className="w-3 h-3 text-slate-400" />
+                        <span>Submit to: {getSubmitTo(task.assignedTo)}</span>
+                      </span>
                       {!task.dueDate && latestSubmissionDate && (
                         <span className="flex items-center gap-1 text-slate-400 font-mono">
                           <Clock className="w-3 h-3" />
@@ -554,6 +560,10 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
                           Due: {task.dueDate}
                         </span>
                       )}
+                      <span className="flex items-center gap-1 text-[11px] text-slate-500 font-medium">
+                        <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Submit to: {getSubmitTo(task.assignedTo)}</span>
+                      </span>
                       <span className="flex items-center gap-1 text-[11px] text-slate-400">
                         <Clock className="w-3 h-3" />
                         {latestSubmissionDate

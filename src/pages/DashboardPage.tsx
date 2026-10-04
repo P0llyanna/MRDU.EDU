@@ -47,8 +47,10 @@ import {
   FolderKanban,
   AlignLeft,
   Plus,
+  UserCheck,
 } from 'lucide-react'
 import { formatDisplayDate, getCurrentDateFormatted, formatDateDDMMYYYY } from '../utils/date'
+import { getSubmitTo } from '../utils/submitTo'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
@@ -143,6 +145,9 @@ export const DashboardPage: React.FC = () => {
   const [isEditingDueDate, setIsEditingDueDate] = useState<boolean>(false)
   const [editDueDateValue, setEditDueDateValue] = useState<string>('')
   const [isSavingDueDate, setIsSavingDueDate] = useState<boolean>(false)
+  const [isEditingAssignedTo, setIsEditingAssignedTo] = useState<boolean>(false)
+  const [editAssignedToValue, setEditAssignedToValue] = useState<string>('')
+  const [isSavingAssignedTo, setIsSavingAssignedTo] = useState<boolean>(false)
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false)
   const [editDescriptionValue, setEditDescriptionValue] = useState<string>('')
   const [isSavingDescription, setIsSavingDescription] = useState<boolean>(false)
@@ -379,6 +384,7 @@ export const DashboardPage: React.FC = () => {
     setGridMode('view')
     setUncheckWithoutConfirmation(false)
     setIsEditingDueDate(false)
+    setIsEditingAssignedTo(false)
     setIsEditingDescription(false)
     if (!selectedTaskId) {
       setTaskSubmissions([])
@@ -721,6 +727,31 @@ export const DashboardPage: React.FC = () => {
       setErrorMessage(msg)
     } finally {
       setIsSavingDueDate(false)
+    }
+  }
+
+  // Handle editing and updating the task submit to
+  const handleSaveAssignedTo = async () => {
+    if (!selectedTask) return
+    try {
+      setIsSavingAssignedTo(true)
+      const assignedToToSave = editAssignedToValue.trim() ? editAssignedToValue.trim() : null
+      const updated = await taskService.updateTask(selectedTask.id, {
+        assignedTo: assignedToToSave,
+      })
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)))
+      setIsEditingAssignedTo(false)
+      setToastMessage({
+        type: 'success',
+        text: assignedToToSave && assignedToToSave !== 'Class CR'
+          ? `Submit to updated to ${assignedToToSave}.`
+          : 'Submit to set to Class CR.',
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update Submit to.'
+      setErrorMessage(msg)
+    } finally {
+      setIsSavingAssignedTo(false)
     }
   }
 
@@ -1313,6 +1344,83 @@ export const DashboardPage: React.FC = () => {
                         }}
                         className="ml-1 p-0.5 rounded text-slate-400 hover:text-emerald-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
                         title="Edit due date"
+                      >
+                        <Pencil className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Submit to with Edit Control */}
+                  {isEditingAssignedTo ? (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400 ring-2 ring-emerald-500/20 text-xs font-semibold shadow-2xs">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <input
+                        type="text"
+                        placeholder="e.g. Dr. Ramesh Kumar (default: Class CR)"
+                        value={editAssignedToValue}
+                        onChange={(e) => setEditAssignedToValue(e.target.value)}
+                        className="bg-transparent text-xs font-medium text-slate-800 focus:outline-none w-36 sm:w-48 placeholder:text-slate-400"
+                        autoFocus
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            handleSaveAssignedTo()
+                          } else if (e.key === 'Escape') {
+                            setIsEditingAssignedTo(false)
+                          }
+                        }}
+                      />
+                      {editAssignedToValue && (
+                        <button
+                          type="button"
+                          onClick={() => setEditAssignedToValue('')}
+                          className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                          title="Clear name"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleSaveAssignedTo}
+                        disabled={isSavingAssignedTo}
+                        className="p-1 rounded text-emerald-700 hover:bg-emerald-100 transition-colors cursor-pointer"
+                        title="Save Submit to"
+                      >
+                        {isSavingAssignedTo ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingAssignedTo(false)}
+                        disabled={isSavingAssignedTo}
+                        className="p-1 rounded text-slate-400 hover:text-slate-600 hover:bg-slate-200 transition-colors cursor-pointer"
+                        title="Cancel"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-700">
+                      <UserCheck className="w-3.5 h-3.5 text-slate-400" />
+                      <span>
+                        Submit to:{' '}
+                        <span className="font-bold text-slate-900">
+                          {getSubmitTo(selectedTask.assignedTo)}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const val = selectedTask.assignedTo?.trim()
+                          setEditAssignedToValue(val === 'Class CR' ? '' : (val || ''))
+                          setIsEditingAssignedTo(true)
+                        }}
+                        className="ml-1 p-0.5 rounded text-slate-400 hover:text-emerald-700 hover:bg-slate-200/70 transition-colors cursor-pointer"
+                        title="Edit Submit to"
                       >
                         <Pencil className="w-3 h-3" />
                       </button>

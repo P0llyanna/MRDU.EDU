@@ -18,6 +18,7 @@ import {
 import type { Subject, Task, TaskSubmission } from '../types'
 import { formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
 import { downloadSubjectCSV } from '../utils/csvExport'
+import { getSubmitTo } from '../utils/submitTo'
 
 interface SubjectExcelSheetProps {
   subject?: Subject | null
@@ -642,6 +643,10 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
                             <span>Due: {task.dueDate}</span>
                           </div>
                         )}
+
+                        <div className="text-[10px] text-slate-500 font-normal truncate" title={`Submit to: ${getSubmitTo(task.assignedTo)}`}>
+                          Submit to: {getSubmitTo(task.assignedTo)}
+                        </div>
                       </div>
                     </th>
                   )

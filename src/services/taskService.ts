@@ -3,6 +3,7 @@ import type { Task, TaskSubmission, CreateTaskInput } from '../types'
 import type { Database } from '../types/database'
 import { getCurrentDateFormatted } from '../utils/date'
 import { formatRollNumber, parseRollNumberToDb } from '../utils/rollNumber'
+import { getSubmitTo } from '../utils/submitTo'
 
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
 
@@ -13,6 +14,7 @@ export function mapRowToTask(row: any): Task {
     name: row.name,
     description: row.description,
     dueDate: row.due_date,
+    assignedTo: getSubmitTo(row.assigned_to),
     subjectId: row.subject_id || null,
     subjectName: row.subjects?.name || null,
     integrationType: row.integration_type,
@@ -70,6 +72,9 @@ export const taskService = {
       throw new Error('Task name is required.')
     }
 
+    const submitToClean = input.assignedTo?.trim()
+    const dbSubmitTo = submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null
+
     const { data, error } = await supabase
       .from('tasks')
       .insert({
@@ -78,6 +83,7 @@ export const taskService = {
         description: input.description && input.description.trim() ? input.description : null,
         due_date: input.dueDate || null,
         subject_id: input.subjectId || null,
+        assigned_to: dbSubmitTo,
       })
       .select('*, subjects(name)')
       .single()
@@ -136,11 +142,16 @@ export const taskService = {
   },
 
   /**
-   * Updates an existing task's mutable fields: name, description, due date.
+   * Updates an existing task's mutable fields: name, description, due date, assigned to.
    */
   async updateTask(
     taskId: string,
-    updates: { name?: string; description?: string | null; dueDate?: string | null }
+    updates: {
+      name?: string
+      description?: string | null
+      dueDate?: string | null
+      assignedTo?: string | null
+    }
   ): Promise<Task> {
     const payload: Partial<Database['public']['Tables']['tasks']['Update']> = {
       updated_at: new Date().toISOString(),
@@ -155,6 +166,11 @@ export const taskService = {
     }
     if (updates.dueDate !== undefined) {
       payload.due_date = updates.dueDate || null
+    }
+    if (updates.assignedTo !== undefined) {
+      const submitToClean = updates.assignedTo?.trim()
+      payload.assigned_to =
+        submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null
     }
 
     const { data, error } = await supabase

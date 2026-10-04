@@ -59,6 +59,7 @@ export interface Task {
   name: string;
   description: string | null;
   dueDate: string | null; // Format: YYYY-MM-DD
+  assignedTo?: string | null;
   subjectId?: string | null;
   subjectName?: string | null;
   integrationType: string | null;
@@ -86,6 +87,7 @@ export interface CreateTaskInput {
   description?: string | null;
   dueDate?: string | null;
   subjectId?: string | null;
+  assignedTo?: string | null;
 }
 
 export interface TaskOverviewStats {

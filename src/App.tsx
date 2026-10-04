@@ -8,6 +8,7 @@ import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { AdminPage } from './pages/AdminPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { StudentDashboardPage } from './pages/StudentDashboardPage'
+import { TaskDashboardPage } from './pages/TaskDashboardPage'
 import { studentDashboardService } from './services/studentDashboardService'
 import { Loader2 } from 'lucide-react'
 
@@ -62,6 +63,9 @@ export const AppRoutes: React.FC = () => {
 
       {/* Dynamic Student Academic Portal Dashboard */}
       <Route path="/student-dashboard" element={<StudentDashboardPage />} />
+
+      {/* Dedicated Task Dashboard */}
+      <Route path="/task/:taskId" element={<TaskDashboardPage />} />
 
       {/* Forced / Voluntary Password Change */}
       <Route

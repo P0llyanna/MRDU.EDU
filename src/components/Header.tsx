@@ -1,6 +1,7 @@
 import React from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { GraduationCap, LogOut, User, Menu } from 'lucide-react'
+import { LogOut, User, Menu } from 'lucide-react'
+import mrLogo from '../assets/MRlogo.png'
 import { useAuth } from '../contexts/AuthContext'
 
 interface HeaderProps {
@@ -41,9 +42,11 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity"
             title="Return to Landing Page"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-600/20">
-              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
-            </div>
+            <img
+              src={mrLogo}
+              alt="Malla Reddy University Logo"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-xs shrink-0"
+            />
             <div>
               <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
                 CR Task Tracker

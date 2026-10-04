@@ -16,8 +16,9 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
       className="bg-white p-3.5 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs select-none"
       data-purpose="task-filter-bar"
     >
-      {/* Filter Tabs */}
-      <div className="flex items-center space-x-1 sm:space-x-2">
+      {/* Filter Tabs - Order: [ All ] [ Pending ] [ Due Soon ] [ Overdue ] [ Submitted ] */}
+      <div className="flex items-center flex-wrap gap-1.5 sm:gap-2">
+        {/* 1. All */}
         <button
           type="button"
           onClick={() => onFilterChange('all')}
@@ -30,6 +31,7 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
           All
         </button>
 
+        {/* 2. Pending */}
         <button
           type="button"
           onClick={() => onFilterChange('pending')}
@@ -42,6 +44,7 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
           Pending
         </button>
 
+        {/* 3. Due Soon */}
         <button
           type="button"
           onClick={() => onFilterChange('due-soon')}
@@ -54,6 +57,20 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
           Due Soon
         </button>
 
+        {/* 4. Overdue - Highlighted in red/rose to distinguish from other filters */}
+        <button
+          type="button"
+          onClick={() => onFilterChange('overdue')}
+          className={`px-3.5 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
+            activeFilter === 'overdue'
+              ? 'bg-rose-600 text-white font-bold shadow-xs ring-2 ring-rose-300 ring-offset-1'
+              : 'text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100'
+          }`}
+        >
+          Overdue
+        </button>
+
+        {/* 5. Submitted */}
         <button
           type="button"
           onClick={() => onFilterChange('submitted')}
@@ -82,11 +99,11 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
         </span>
         <span className="inline-flex items-center space-x-1.5">
           <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-          <span>Deadline Passed</span>
+          <span>Overdue</span>
         </span>
         <span className="inline-flex items-center space-x-1.5">
           <span className="w-2.5 h-2.5 rounded-sm bg-slate-300" />
-          <span>Not submitted</span>
+          <span>Pending</span>
         </span>
       </div>
     </section>

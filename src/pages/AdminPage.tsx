@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import mrLogo from '../assets/MRlogo.png'
 import { authService } from '../services/authService'
 import { departmentService, generateClassNames } from '../services/departmentService'
 import { subjectService } from '../services/subjectService'
@@ -1086,9 +1087,11 @@ export const AdminPage: React.FC = () => {
       <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-emerald-500 selection:text-white">
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
           <Link to="/" className="flex items-center justify-center gap-3 group">
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-lg shadow-slate-900/25 group-hover:scale-105 transition-transform">
-              <Shield className="w-7 h-7 text-emerald-400" />
-            </div>
+            <img
+              src={mrLogo}
+              alt="Malla Reddy University Logo"
+              className="w-14 h-14 object-contain rounded-2xl shadow-md group-hover:scale-105 transition-transform"
+            />
             <div>
               <span className="font-extrabold text-xl tracking-tight text-slate-900 block">
                 CR Tracker Admin
@@ -1211,9 +1214,11 @@ export const AdminPage: React.FC = () => {
       <header className="border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-20">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shadow-md">
-              <Shield className="w-6 h-6 text-emerald-400" />
-            </div>
+            <img
+              src={mrLogo}
+              alt="Malla Reddy University Logo"
+              className="w-10 h-10 object-contain rounded-xl shadow-xs shrink-0"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold text-slate-900 tracking-tight">

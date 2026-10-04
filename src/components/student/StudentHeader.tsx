@@ -1,5 +1,6 @@
 import React from 'react'
-import { GraduationCap, Search, LogOut, User } from 'lucide-react'
+import { Search, LogOut, User } from 'lucide-react'
+import mrLogo from '../../assets/MRlogo.png'
 import type { StudentInfo } from '../../types/student'
 
 interface StudentHeaderProps {
@@ -22,9 +23,11 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
     >
       {/* Brand / Title Section */}
       <div className="flex items-center space-x-3.5">
-        <div className="w-10 h-10 rounded-xl bg-emerald-600 flex items-center justify-center text-white shadow-sm ring-2 ring-emerald-100 shrink-0">
-          <GraduationCap className="w-6 h-6" />
-        </div>
+        <img
+          src={mrLogo}
+          alt="Malla Reddy University Logo"
+          className="w-10 h-10 object-contain rounded-xl shadow-xs shrink-0"
+        />
         <div>
           <div className="flex items-center space-x-2">
             <h1 className="text-base font-bold text-slate-900 leading-tight">

@@ -318,6 +318,7 @@ export type Database = {
       }
       tasks: {
         Row: {
+          assigned_to: string | null
           cr_id: string
           created_at: string
           description: string | null
@@ -333,6 +334,7 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          assigned_to?: string | null
           cr_id: string
           created_at?: string
           description?: string | null
@@ -348,6 +350,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          assigned_to?: string | null
           cr_id?: string
           created_at?: string
           description?: string | null

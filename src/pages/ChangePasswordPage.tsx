@@ -3,7 +3,8 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/authService'
 import { supabase } from '../services/supabase'
-import { KeyRound, Lock, ShieldCheck, AlertCircle, Loader2, CheckCircle2, ArrowRight } from 'lucide-react'
+import { Lock, ShieldCheck, AlertCircle, Loader2, CheckCircle2, ArrowRight } from 'lucide-react'
+import mrLogo from '../assets/MRlogo.png'
 
 export const ChangePasswordPage: React.FC = () => {
   const navigate = useNavigate()
@@ -103,10 +104,12 @@ export const ChangePasswordPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-emerald-500 selection:text-white">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="flex items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/25">
-            <KeyRound className="w-6 h-6" />
-          </div>
+        <Link to="/" className="flex items-center justify-center gap-3 group">
+          <img
+            src={mrLogo}
+            alt="Malla Reddy University Logo"
+            className="w-14 h-14 object-contain rounded-2xl shadow-md group-hover:scale-105 transition-transform"
+          />
           <div>
             <span className="font-extrabold text-xl tracking-tight text-slate-900 block">
               Password Security
@@ -115,7 +118,7 @@ export const ChangePasswordPage: React.FC = () => {
               {isForced ? 'First-Login Password Setup' : 'Account Settings'}
             </span>
           </div>
-        </div>
+        </Link>
         <h2 className="mt-6 text-center text-2xl font-extrabold text-slate-900">
           {isForced ? 'Set Your Personal Password' : 'Change Your Password'}
         </h2>
