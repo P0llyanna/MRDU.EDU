@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { UserProfile } from '../types/auth'
+import { padRollNumber } from '../utils/rollNumber'
 
 interface UserProfileViewProps {
   profile: UserProfile | null
@@ -21,9 +22,13 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
   profile,
   onBackToDashboard,
 }) => {
-  const startRoll = profile?.starting_roll_no ?? 91
-  const endRoll = profile?.ending_roll_no ?? 180
-  const classStrength = Math.max(0, endRoll - startRoll + 1)
+  const startNum = parseInt(String(profile?.starting_roll_no ?? '91'), 10)
+  const endNum = parseInt(String(profile?.ending_roll_no ?? '180'), 10)
+  const regularStrength = !isNaN(startNum) && !isNaN(endNum) ? Math.max(0, endNum - startNum + 1) : 0
+  const leStartNum = profile?.le_starting_roll_no != null ? parseInt(String(profile.le_starting_roll_no), 10) : NaN
+  const leEndNum = profile?.le_ending_roll_no != null ? parseInt(String(profile.le_ending_roll_no), 10) : NaN
+  const leStrength = !isNaN(leStartNum) && !isNaN(leEndNum) ? Math.max(0, leEndNum - leStartNum + 1) : 0
+  const classStrength = regularStrength + leStrength
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -116,6 +121,18 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
           </div>
 
           <div className="space-y-3.5 text-xs">
+            {profile?.department_name && (
+              <div>
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
+                  Department
+                </span>
+                <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                  <GraduationCap className="w-4 h-4 text-emerald-600" />
+                  {profile.department_name}
+                </span>
+              </div>
+            )}
+
             <div>
               <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
                 Class / Section
@@ -132,7 +149,14 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               </span>
               <span className="font-mono text-sm font-bold text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-2">
                 <Hash className="w-3.5 h-3.5 text-slate-400" />
-                {startRoll} → {endRoll}
+                {profile?.dept_code
+                  ? `${profile.dept_code}${padRollNumber(profile.starting_roll_no ?? '', 3)} → ${padRollNumber(profile.ending_roll_no ?? '', 3)}`
+                  : `${profile?.starting_roll_no ?? 91} → ${profile?.ending_roll_no ?? 180}`}
+                {profile?.le_dept_code && profile.le_starting_roll_no && profile.le_ending_roll_no && (
+                  <span className="text-emerald-700 text-xs font-semibold ml-1">
+                    (Lateral Entry: {profile.le_dept_code}{padRollNumber(profile.le_starting_roll_no, 3)} → {padRollNumber(profile.le_ending_roll_no, 3)})
+                  </span>
+                )}
               </span>
             </div>
 

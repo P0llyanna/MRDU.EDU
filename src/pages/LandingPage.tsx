@@ -10,20 +10,37 @@ import {
   AccordionContent,
 } from '../components/ui/accordion'
 
+import { studentDashboardService } from '../services/studentDashboardService'
+
 export const LandingPage: React.FC = () => {
   const { user, profile, role, isAdminDev, signOut } = useAuth()
+  const [studentSession, setStudentSession] = React.useState(() =>
+    studentDashboardService.getStudentSession()
+  )
 
   // Target dashboard for authenticated users
   // If CR still must change password, route to /change-password
   const dashboardLink = isAdminDev || role === 'admin'
     ? '/admin'
+    : studentSession?.rollNumber
+    ? `/student-dashboard?roll=${encodeURIComponent(studentSession.rollNumber)}`
     : profile?.must_change_password
     ? '/change-password'
     : '/cr-dashboard'
 
   const handleLogout = async () => {
+    if (studentSession) {
+      studentDashboardService.clearStudentSession()
+      setStudentSession(null)
+    }
     await signOut()
   }
+
+  const activeDisplayName = isAdminDev
+    ? 'Admin'
+    : studentSession
+    ? studentSession.name
+    : profile?.name || user?.email?.split('@')[0]
 
   return (
     <div className="min-h-screen bg-white text-slate-800 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">
@@ -41,7 +58,7 @@ export const LandingPage: React.FC = () => {
 
           {/* Authentication Actions */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {!user && !isAdminDev ? (
+            {!user && !isAdminDev && !studentSession ? (
               /* Unauthenticated users ONLY see [ Sign In ] */
               <Link
                 to="/sign-in"
@@ -54,7 +71,7 @@ export const LandingPage: React.FC = () => {
               /* Authenticated users see account info, [ Go to Dashboard ], and Sign Out */
               <>
                 <span className="hidden sm:inline-flex items-center text-xs text-slate-600 mr-1">
-                  Hello, <strong className="ml-1 text-slate-900">{isAdminDev ? 'Admin' : (profile?.name || user?.email?.split('@')[0])}</strong>
+                  Hello, <strong className="ml-1 text-slate-900">{activeDisplayName}</strong>
                 </span>
 
                 <Link

@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Loader2, Check } from 'lucide-react'
 import type { Student } from '../types'
 import { formatDisplayDate } from '../utils/date'
+import { getGridRollNumber } from '../utils/rollNumber'
 
 interface StudentCircleButtonProps {
   student: Student
@@ -33,6 +34,7 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   }
 
   const formattedDate = formatDisplayDate(student.submissionDate)
+  const gridRoll = getGridRollNumber(student.rollNumber)
 
   return (
     <div
@@ -44,7 +46,7 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
         type="button"
         onClick={handleClick}
         disabled={isUpdating}
-        aria-label={`Roll number ${student.rollNumber}, ${student.submitted ? 'Submitted' : 'Not submitted'}${isReadOnly ? ' (View Mode: Read-only)' : ''}`}
+        aria-label={`Roll number ${gridRoll} (${student.rollNumber}), ${student.submitted ? 'Submitted' : 'Not submitted'}${isReadOnly ? ' (View Mode: Read-only)' : ''}`}
         className={`
           w-16 h-16 sm:w-20 sm:h-20 rounded-full font-bold transition-all duration-200
           flex flex-col items-center justify-center text-center select-none
@@ -68,7 +70,7 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
         ) : (
           <>
             <span className="text-base sm:text-lg font-black tracking-tight leading-none">
-              {student.rollNumber}
+              {gridRoll}
             </span>
             {student.submitted && (
               <span className="mt-1 flex items-center justify-center">
@@ -83,10 +85,10 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
       {showTooltip && (
         <div
           role="tooltip"
-          className="absolute bottom-full mb-2.5 z-30 pointer-events-none w-48 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800 animate-in fade-in zoom-in-95 duration-150"
+          className="absolute bottom-full mb-2.5 z-30 pointer-events-none w-52 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800 animate-in fade-in zoom-in-95 duration-150"
         >
           <div className="font-bold text-slate-100 flex items-center justify-between pb-1 border-b border-slate-800 mb-1.5">
-            <span>Roll #{student.rollNumber}</span>
+            <span>Roll #{gridRoll}</span>
             <span
               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase ${
                 student.submitted
@@ -98,6 +100,10 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
             </span>
           </div>
           <div className="text-[11px] text-slate-300 space-y-0.5">
+            <div className="flex justify-between font-mono text-[10px] text-slate-400 pb-0.5">
+              <span>Full ID:</span>
+              <span className="text-slate-200 font-semibold">{student.rollNumber}</span>
+            </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Date:</span>
               <span className="font-medium text-slate-200">{formattedDate}</span>
@@ -119,3 +125,4 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
     </div>
   )
 })
+

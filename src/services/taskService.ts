@@ -4,16 +4,17 @@ import type { Database } from '../types/database'
 import { getCurrentDateFormatted } from '../utils/date'
 import { formatRollNumber, parseRollNumberToDb } from '../utils/rollNumber'
 
-type TaskRow = Database['public']['Tables']['tasks']['Row']
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
 
-export function mapRowToTask(row: TaskRow): Task {
+export function mapRowToTask(row: any): Task {
   return {
     id: row.id,
     crId: row.cr_id,
     name: row.name,
     description: row.description,
     dueDate: row.due_date,
+    subjectId: row.subject_id || null,
+    subjectName: row.subjects?.name || null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -44,7 +45,7 @@ export const taskService = {
   async getTasks(crId?: string): Promise<Task[]> {
     let query = supabase
       .from('tasks')
-      .select('*')
+      .select('*, subjects(name)')
       .order('created_at', { ascending: false })
 
     if (crId) {
@@ -74,10 +75,11 @@ export const taskService = {
       .insert({
         cr_id: crId,
         name: input.name.trim(),
-        description: input.description?.trim() || null,
+        description: input.description && input.description.trim() ? input.description : null,
         due_date: input.dueDate || null,
+        subject_id: input.subjectId || null,
       })
-      .select()
+      .select('*, subjects(name)')
       .single()
 
     if (error || !data) {
@@ -148,7 +150,8 @@ export const taskService = {
       payload.name = updates.name.trim()
     }
     if (updates.description !== undefined) {
-      payload.description = updates.description?.trim() || null
+      payload.description =
+        updates.description && updates.description.trim() ? updates.description : null
     }
     if (updates.dueDate !== undefined) {
       payload.due_date = updates.dueDate || null
@@ -158,7 +161,7 @@ export const taskService = {
       .from('tasks')
       .update(payload)
       .eq('id', taskId)
-      .select()
+      .select('*, subjects(name)')
       .single()
 
     if (error || !data) {
@@ -279,5 +282,63 @@ export const taskService = {
     } else {
       return this.recordSubmission(taskId, rollNumber)
     }
+  },
+
+  /**
+   * Updates or sets an exact submission date for a student on a specific task.
+   * If submissionDate is null or empty string, removes the submission (unmarks).
+   * Otherwise, upserts status='completed', submitted=true with the specified date.
+   */
+  async updateSubmissionDate(
+    taskId: string,
+    rollNumber: number | string,
+    submissionDate: string | null
+  ): Promise<{ submitted: boolean; submissionDate: string | null }> {
+    const dbRollNumber = parseRollNumberToDb(rollNumber)
+
+    if (!submissionDate || submissionDate.trim() === '' || submissionDate === '—') {
+      const { error } = await supabase
+        .from('task_submissions')
+        .delete()
+        .eq('task_id', taskId)
+        .eq('roll_number', dbRollNumber)
+
+      if (error) {
+        console.error('Error removing task submission:', error)
+        throw new Error(`Failed to remove submission: ${error.message}`)
+      }
+
+      return { submitted: false, submissionDate: null }
+    }
+
+    let dateToUse = submissionDate.trim()
+    const ddmmyyyyMatch = dateToUse.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/)
+    if (ddmmyyyyMatch) {
+      const day = ddmmyyyyMatch[1].padStart(2, '0')
+      const month = ddmmyyyyMatch[2].padStart(2, '0')
+      const year = ddmmyyyyMatch[3]
+      dateToUse = `${year}-${month}-${day}`
+    }
+
+    const { error } = await supabase
+      .from('task_submissions')
+      .upsert(
+        {
+          task_id: taskId,
+          roll_number: dbRollNumber,
+          status: 'completed',
+          submitted: true,
+          submission_date: dateToUse,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'task_id,roll_number' }
+      )
+
+    if (error) {
+      console.error('Error updating task submission date:', error)
+      throw new Error(`Failed to update submission date: ${error.message}`)
+    }
+
+    return { submitted: true, submissionDate: dateToUse }
   },
 }

@@ -76,23 +76,30 @@ export const authService = {
       // Check cr_profiles
       const { data: crProfile, error: crError } = await supabase
         .from('cr_profiles')
-        .select('*')
+        .select('*, departments(name)')
         .eq('id', userId)
         .maybeSingle()
 
       if (!crError && crProfile) {
+        const p = crProfile as any
+        const deptName = p.departments?.name || null
         return {
-          id: crProfile.id,
-          name: crProfile.name,
-          username: crProfile.username,
-          role: crProfile.role === 'admin' ? 'admin' : 'cr',
-          class_name: crProfile.class_name,
-          starting_roll_no: crProfile.starting_roll_no ?? 91,
-          ending_roll_no: crProfile.ending_roll_no ?? 180,
-          le_starting_roll_no: crProfile.le_starting_roll_no ?? null,
-          le_ending_roll_no: crProfile.le_ending_roll_no ?? null,
-          must_change_password: crProfile.must_change_password,
-          created_at: crProfile.created_at,
+          id: p.id,
+          name: p.name,
+          username: p.username,
+          role: p.role === 'admin' ? 'admin' : 'cr',
+          class_name: p.class_name,
+          department_id: p.department_id,
+          section_id: p.section_id,
+          department_name: deptName,
+          dept_code: p.dept_code || null,
+          starting_roll_no: p.starting_roll_no ?? '091',
+          ending_roll_no: p.ending_roll_no ?? '180',
+          le_dept_code: p.le_dept_code || null,
+          le_starting_roll_no: p.le_starting_roll_no ?? null,
+          le_ending_roll_no: p.le_ending_roll_no ?? null,
+          must_change_password: p.must_change_password,
+          created_at: p.created_at,
         }
       }
 
@@ -106,10 +113,15 @@ export const authService = {
           username: metadata.username || user.email?.split('@')[0] || 'user',
           role: (metadata.role as 'admin' | 'cr') || 'cr',
           class_name: metadata.class_name || null,
-          starting_roll_no: 91,
-          ending_roll_no: 180,
-          le_starting_roll_no: null,
-          le_ending_roll_no: null,
+          department_id: metadata.department_id || null,
+          section_id: metadata.section_id || null,
+          department_name: metadata.department_name || null,
+          dept_code: metadata.dept_code || null,
+          starting_roll_no: metadata.starting_roll_no || '091',
+          ending_roll_no: metadata.ending_roll_no || '180',
+          le_dept_code: metadata.le_dept_code || null,
+          le_starting_roll_no: metadata.le_starting_roll_no || null,
+          le_ending_roll_no: metadata.le_ending_roll_no || null,
           must_change_password: false,
         }
       }
@@ -132,34 +144,17 @@ export const authService = {
     if (!input.class_name?.trim()) {
       throw new Error('Class name cannot be empty.')
     }
-    const start = Number(input.starting_roll_no)
-    const end = Number(input.ending_roll_no)
-    if (!Number.isInteger(start) || start <= 0) {
-      throw new Error('Starting Roll No. must be a positive integer.')
-    }
-    if (!Number.isInteger(end) || end <= 0) {
-      throw new Error('Ending Roll No. must be a positive integer.')
-    }
-    if (start > end) {
-      throw new Error('Starting Roll No. must be less than or equal to Ending Roll No.')
-    }
-    if (end - start + 1 > 1000) {
-      throw new Error('Class strength cannot exceed 1000 students.')
-    }
 
     const payload: Partial<Database['public']['Tables']['cr_profiles']['Update']> = {
       name: input.name.trim(),
       class_name: input.class_name.trim(),
-      starting_roll_no: start,
-      ending_roll_no: end,
+      dept_code: input.dept_code?.trim() || null,
+      starting_roll_no: String(input.starting_roll_no).trim(),
+      ending_roll_no: String(input.ending_roll_no).trim(),
+      le_dept_code: input.le_dept_code?.trim() || null,
+      le_starting_roll_no: input.le_starting_roll_no != null ? String(input.le_starting_roll_no).trim() : null,
+      le_ending_roll_no: input.le_ending_roll_no != null ? String(input.le_ending_roll_no).trim() : null,
       updated_at: new Date().toISOString(),
-    }
-
-    if (input.le_starting_roll_no !== undefined) {
-      payload.le_starting_roll_no = input.le_starting_roll_no
-    }
-    if (input.le_ending_roll_no !== undefined) {
-      payload.le_ending_roll_no = input.le_ending_roll_no
     }
 
     const { data, error } = await supabase
@@ -180,10 +175,12 @@ export const authService = {
       username: data.username,
       role: data.role === 'admin' ? 'admin' : 'cr',
       class_name: data.class_name,
-      starting_roll_no: data.starting_roll_no ?? start,
-      ending_roll_no: data.ending_roll_no ?? end,
-      le_starting_roll_no: data.le_starting_roll_no ?? null,
-      le_ending_roll_no: data.le_ending_roll_no ?? null,
+      dept_code: data.dept_code,
+      starting_roll_no: data.starting_roll_no,
+      ending_roll_no: data.ending_roll_no,
+      le_dept_code: data.le_dept_code,
+      le_starting_roll_no: data.le_starting_roll_no,
+      le_ending_roll_no: data.le_ending_roll_no,
       must_change_password: data.must_change_password,
       created_at: data.created_at,
     }
@@ -242,7 +239,7 @@ export const authService = {
   async getCRProfiles(): Promise<CRProfile[]> {
     const { data, error } = await supabase
       .from('cr_profiles')
-      .select('*')
+      .select('*, departments(name)')
       .order('created_at', { ascending: false })
 
     if (error) {
@@ -250,7 +247,54 @@ export const authService = {
       throw new Error(`Failed to load CR accounts: ${error.message}`)
     }
 
-    return (data || []) as CRProfile[]
+    return (data || []).map((row: any) => ({
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      role: row.role,
+      class_name: row.class_name,
+      department_id: row.department_id,
+      section_id: row.section_id,
+      department_name: row.departments?.name || null,
+      dept_code: row.dept_code || null,
+      starting_roll_no: row.starting_roll_no,
+      ending_roll_no: row.ending_roll_no,
+      le_dept_code: row.le_dept_code || null,
+      le_starting_roll_no: row.le_starting_roll_no,
+      le_ending_roll_no: row.le_ending_roll_no,
+      must_change_password: row.must_change_password,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }))
+  },
+
+  /**
+   * Resets all submission records for all tasks owned by a CR.
+   * Tasks remain intact; only their submission records are deleted.
+   */
+  async resetClassRollSubmissions(crId: string): Promise<void> {
+    const { data: crTasks, error: taskError } = await supabase
+      .from('tasks')
+      .select('id')
+      .eq('cr_id', crId)
+
+    if (taskError) {
+      console.error('Error finding tasks for CR submission reset:', taskError)
+      return
+    }
+
+    if (crTasks && crTasks.length > 0) {
+      const taskIds = crTasks.map((t) => t.id)
+      const { error: delError } = await supabase
+        .from('task_submissions')
+        .delete()
+        .in('task_id', taskIds)
+
+      if (delError) {
+        console.error('Error clearing task submissions:', delError)
+        throw new Error(`Failed to reset old submissions: ${delError.message}`)
+      }
+    }
   },
 
   /**
@@ -273,8 +317,12 @@ export const authService = {
         username: input.username,
         password: input.password,
         class_name: input.class_name,
+        department_id: input.department_id || null,
+        section_id: input.section_id || null,
+        dept_code: input.dept_code || null,
         starting_roll_no: input.starting_roll_no,
         ending_roll_no: input.ending_roll_no,
+        le_dept_code: input.le_dept_code || null,
         le_starting_roll_no: input.le_starting_roll_no ?? null,
         le_ending_roll_no: input.le_ending_roll_no ?? null,
         role: input.role || 'cr',
@@ -285,6 +333,21 @@ export const authService = {
 
     if (!response.ok || !result.success) {
       throw new Error(result.error || `Server returned ${response.status}: Failed to create CR user.`)
+    }
+
+    // Ensure dept_code and le_dept_code are persisted directly in cr_profiles
+    if (result.user?.id) {
+      await supabase
+        .from('cr_profiles')
+        .update({
+          dept_code: input.dept_code || null,
+          le_dept_code: input.le_dept_code || null,
+          starting_roll_no: String(input.starting_roll_no),
+          ending_roll_no: String(input.ending_roll_no),
+          le_starting_roll_no: input.le_starting_roll_no != null ? String(input.le_starting_roll_no) : null,
+          le_ending_roll_no: input.le_ending_roll_no != null ? String(input.le_ending_roll_no) : null,
+        })
+        .eq('id', result.user.id)
     }
 
     return result.user as CRProfile
@@ -309,10 +372,15 @@ export const authService = {
         name: input.name,
         username: input.username,
         class_name: input.class_name,
+        department_id: input.department_id || null,
+        section_id: input.section_id || null,
+        dept_code: input.dept_code || null,
         starting_roll_no: input.starting_roll_no,
         ending_roll_no: input.ending_roll_no,
+        le_dept_code: input.le_dept_code || null,
         le_starting_roll_no: input.le_starting_roll_no ?? null,
         le_ending_roll_no: input.le_ending_roll_no ?? null,
+        resetSubmissions: input.resetSubmissions,
       }),
     })
 
@@ -320,6 +388,29 @@ export const authService = {
 
     if (!response.ok || !result.success) {
       throw new Error(result.error || `Server returned ${response.status}: Failed to update CR user.`)
+    }
+
+    // Direct update to cr_profiles to ensure all columns match
+    await supabase
+      .from('cr_profiles')
+      .update({
+        name: input.name.trim(),
+        username: input.username.trim(),
+        class_name: input.class_name?.trim() || null,
+        department_id: input.department_id || null,
+        section_id: input.section_id || null,
+        dept_code: input.dept_code || null,
+        starting_roll_no: String(input.starting_roll_no),
+        ending_roll_no: String(input.ending_roll_no),
+        le_dept_code: input.le_dept_code || null,
+        le_starting_roll_no: input.le_starting_roll_no != null ? String(input.le_starting_roll_no) : null,
+        le_ending_roll_no: input.le_ending_roll_no != null ? String(input.le_ending_roll_no) : null,
+      })
+      .eq('id', input.userId)
+
+    // Reset submissions if requested / roll config changed
+    if (input.resetSubmissions) {
+      await this.resetClassRollSubmissions(input.userId)
     }
 
     return result.user as CRProfile

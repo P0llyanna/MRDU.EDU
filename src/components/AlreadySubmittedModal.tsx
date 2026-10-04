@@ -2,6 +2,7 @@ import React from 'react'
 import { Calendar, X, RotateCcw } from 'lucide-react'
 import type { Student, Task } from '../types'
 import { formatDateDDMMYYYY } from '../utils/date'
+import { getGridRollNumber } from '../utils/rollNumber'
 
 interface AlreadySubmittedModalProps {
   isOpen: boolean
@@ -23,6 +24,7 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
   if (!isOpen || !student || !task) return null
 
   const formattedDate = formatDateDDMMYYYY(student.submissionDate)
+  const gridRoll = getGridRollNumber(student.rollNumber)
 
   return (
     <div
@@ -49,8 +51,8 @@ export const AlreadySubmittedModal: React.FC<AlreadySubmittedModalProps> = ({
               >
                 Are you sure you want to uncheck this?
               </h3>
-              <p className="text-xs text-slate-500">
-                Roll #{student.rollNumber} • {task.name}
+              <p className="text-xs text-slate-500 font-mono">
+                Roll #{gridRoll} ({student.rollNumber}) • {task.name}
               </p>
             </div>
           </div>

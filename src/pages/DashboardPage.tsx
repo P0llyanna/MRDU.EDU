@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import type {
   Student,
@@ -8,8 +8,10 @@ import type {
   TaskSubmission,
   CreateTaskInput,
   TaskOverviewStats,
+  Subject,
 } from '../types'
 import { taskService, mapRowToTask, mapRowToSubmission } from '../services/taskService'
+import { subjectService } from '../services/subjectService'
 import { supabase } from '../services/supabase'
 import type { Database } from '../types/database'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
@@ -22,52 +24,69 @@ import { ErrorMessage } from '../components/ErrorMessage'
 import { CRSidebar } from '../components/CRSidebar'
 import { AddTaskModal } from '../components/AddTaskModal'
 import { OverviewDashboard } from '../components/OverviewDashboard'
+import { SubjectDetailView } from '../components/SubjectDetailView'
+import { SubjectExcelSheet } from '../components/SubjectExcelSheet'
 import { UserProfileView } from '../components/UserProfileView'
 import { TaskExcelSheet } from '../components/TaskExcelSheet'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
-import { formatRollNumber } from '../utils/rollNumber'
+import { formatRollNumber, generateRollNumbersList } from '../utils/rollNumber'
+
 import {
   Loader2,
   Calendar,
   ArrowLeft,
   Trash2,
   ClipboardList,
-  LayoutGrid,
-  FileSpreadsheet,
   CheckCircle2,
+  BookOpen,
   AlertCircle,
   X,
   Pencil,
   Check,
+  FolderKanban,
+  AlignLeft,
+  Plus,
 } from 'lucide-react'
-import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
+import { formatDisplayDate, getCurrentDateFormatted, formatDateDDMMYYYY } from '../utils/date'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
 type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
 
-type DashboardView = 'dashboard' | 'profile' | 'task'
+type DashboardView = 'dashboard' | 'profile' | 'task' | 'subject' | 'general'
 type TaskViewMode = 'grid' | 'excel'
 
 export const DashboardPage: React.FC = () => {
   const { user, profile, refreshProfile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
+  const { subjectId: routeSubjectId } = useParams<{ subjectId?: string }>()
 
   const urlTaskId = searchParams.get('task')
   const urlMode = searchParams.get('mode') as TaskViewMode | null
   const urlView = searchParams.get('view') as DashboardView | null
+  const urlSubjectId = routeSubjectId || searchParams.get('subject')
+  const urlSheet = searchParams.get('sheet')
+
+  // Subject Navigation State
+  const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(() => urlSubjectId || null)
+  const [activeModalSubjectId, setActiveModalSubjectId] = useState<string | null>(null)
+  const [subjectViewMode, setSubjectViewMode] = useState<'dashboard' | 'excel'>(() => {
+    return urlSheet === 'excel' ? 'excel' : 'dashboard'
+  })
+  const [generalViewMode, setGeneralViewMode] = useState<'dashboard' | 'excel'>(() => {
+    return urlSheet === 'excel' ? 'excel' : 'dashboard'
+  })
 
   // Navigation State derived from URL for reload persistence across multiple sessions
   const [currentView, setCurrentView] = useState<DashboardView>(() => {
     if (urlView === 'profile') return 'profile'
+    if (urlView === 'general') return 'general'
     if (urlTaskId) return 'task'
+    if (urlSubjectId) return 'subject'
     return 'dashboard'
   })
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => urlTaskId || null)
   const [taskViewMode, setTaskViewMode] = useState<TaskViewMode>(() => (urlMode === 'excel' ? 'excel' : 'grid'))
-
-  // Realtime Connection State
-  const [isRealtimeConnected, setIsRealtimeConnected] = useState<boolean>(true)
 
   // Keep a ref to selectedTaskId so Realtime handlers never re-subscribe when selectedTaskId changes
   const selectedTaskIdRef = useRef<string | null>(selectedTaskId)
@@ -79,6 +98,7 @@ export const DashboardPage: React.FC = () => {
   const [tasks, setTasks] = useState<Task[]>([])
   const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
   const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([])
+  const [subjects, setSubjects] = useState<Subject[]>([])
 
   // Submission Date Selector (defaults to today's date, persists during session)
   const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentDateFormatted())
@@ -126,32 +146,62 @@ export const DashboardPage: React.FC = () => {
   const [isEditingDescription, setIsEditingDescription] = useState<boolean>(false)
   const [editDescriptionValue, setEditDescriptionValue] = useState<string>('')
   const [isSavingDescription, setIsSavingDescription] = useState<boolean>(false)
+  const descriptionTextareaRef = useRef<HTMLTextAreaElement>(null)
+
+  // Auto-resize description textarea dynamically as lines are entered
+  useEffect(() => {
+    if (isEditingDescription && descriptionTextareaRef.current) {
+      descriptionTextareaRef.current.style.height = 'auto'
+      descriptionTextareaRef.current.style.height = `${Math.max(
+        160,
+        descriptionTextareaRef.current.scrollHeight
+      )}px`
+    }
+  }, [editDescriptionValue, isEditingDescription])
 
   // Master Roll Number Range derived from CR Profile
-  const startRoll = profile?.starting_roll_no ?? 91
-  const endRoll = profile?.ending_roll_no ?? 180
-  const leStartRoll = profile?.le_starting_roll_no ?? null
-  const leEndRoll = profile?.le_ending_roll_no ?? null
-
-  // Dynamically generate the roll numbers list:
-  // Normal roll-number range first, followed by LE roll numbers appended at the bottom
   const rollNumbers = useMemo<(number | string)[]>(() => {
-    const list: (number | string)[] = []
-    if (startRoll <= endRoll) {
-      for (let r = startRoll; r <= endRoll; r++) {
-        list.push(r)
+    if (profile?.dept_code) {
+      return generateRollNumbersList({
+        deptCode: profile.dept_code,
+        startingRollNo: profile.starting_roll_no ?? '091',
+        endingRollNo: profile.ending_roll_no ?? '180',
+        leDeptCode: profile.le_dept_code ?? null,
+        leStartingRollNo: profile.le_starting_roll_no ?? null,
+        leEndingRollNo: profile.le_ending_roll_no ?? null,
+      })
+    }
+
+    // Fallback for legacy CR profiles without dept_code
+    const list: string[] = []
+    const start = Number(profile?.starting_roll_no ?? 91)
+    const end = Number(profile?.ending_roll_no ?? 180)
+    if (!isNaN(start) && !isNaN(end) && start <= end) {
+      for (let r = start; r <= end; r++) {
+        list.push(String(r))
       }
     }
-    if (leStartRoll !== null && leEndRoll !== null && leStartRoll <= leEndRoll) {
-      for (let le = leStartRoll; le <= leEndRoll; le++) {
-        const leStr = `LE${le}`
-        if (!list.includes(leStr)) {
-          list.push(leStr)
+    if (profile?.le_starting_roll_no != null && profile?.le_ending_roll_no != null) {
+      const leStart = Number(profile.le_starting_roll_no)
+      const leEnd = Number(profile.le_ending_roll_no)
+      if (!isNaN(leStart) && !isNaN(leEnd) && leStart <= leEnd) {
+        for (let le = leStart; le <= leEnd; le++) {
+          const leStr = `LE${le}`
+          if (!list.includes(leStr)) {
+            list.push(leStr)
+          }
         }
       }
     }
     return list
-  }, [startRoll, endRoll, leStartRoll, leEndRoll])
+  }, [
+    profile?.dept_code,
+    profile?.starting_roll_no,
+    profile?.ending_roll_no,
+    profile?.le_dept_code,
+    profile?.le_starting_roll_no,
+    profile?.le_ending_roll_no,
+  ])
 
   const classStrength = rollNumbers.length
 
@@ -161,19 +211,43 @@ export const DashboardPage: React.FC = () => {
     return tasks.find((t) => t.id === selectedTaskId) || null
   }, [tasks, selectedTaskId])
 
-  // Load all authoritative dashboard data (tasks and all CR task submissions)
+  // Currently selected Subject object
+  const selectedSubject = useMemo(() => {
+    if (!selectedSubjectId) return null
+    return subjects.find((s) => s.id === selectedSubjectId) || null
+  }, [subjects, selectedSubjectId])
+
+  // Load all authoritative dashboard data (tasks, submissions, and subjects)
   const loadDashboardData = useCallback(async () => {
     try {
       setIsInitialLoading(true)
       setErrorMessage(null)
 
       if (user?.id) {
-        const [loadedTasks, loadedSubmissions] = await Promise.all([
+        if (import.meta.env.DEV) {
+          console.log('[CR Dashboard Debug] Loading data for CR User:', {
+            userId: user.id,
+            email: user.email,
+            profileDepartmentId: profile?.department_id,
+            profileDepartmentName: profile?.department_name,
+            profileClassName: profile?.class_name,
+          })
+        }
+
+        const [loadedTasks, loadedSubmissions, loadedSubjects] = await Promise.all([
           taskService.getTasks(user.id),
           taskService.getAllSubmissionsForCR(),
+          subjectService.getSubjects(profile?.department_id || undefined),
         ])
+
+        if (import.meta.env.DEV) {
+          console.log('[CR Dashboard Debug] Loaded subjects count:', loadedSubjects.length, loadedSubjects.map(s => s.name))
+          console.log('[CR Dashboard Debug] Loaded tasks count:', loadedTasks.length)
+        }
+
         setTasks(loadedTasks)
         setAllSubmissions(loadedSubmissions)
+        setSubjects(loadedSubjects)
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to connect to Supabase.'
@@ -182,21 +256,29 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setIsInitialLoading(false)
     }
-  }, [user])
+  }, [user, profile?.department_id])
 
-  // Initial Authoritative Load on Mount
+  // Initial Authoritative Load on Mount / Profile Change
   useEffect(() => {
     let isCancelled = false
     async function init() {
       try {
         if (user?.id) {
-          const [loadedTasks, loadedSubmissions] = await Promise.all([
+          if (import.meta.env.DEV) {
+            console.log('[CR Dashboard Debug] Initial mount data fetch:', {
+              userId: user.id,
+              profileDepartmentId: profile?.department_id,
+            })
+          }
+          const [loadedTasks, loadedSubmissions, loadedSubjects] = await Promise.all([
             taskService.getTasks(user.id),
             taskService.getAllSubmissionsForCR(),
+            subjectService.getSubjects(profile?.department_id || undefined),
           ])
           if (isCancelled) return
           setTasks(loadedTasks)
           setAllSubmissions(loadedSubmissions)
+          setSubjects(loadedSubjects)
         }
       } catch (err: unknown) {
         if (isCancelled) return
@@ -214,7 +296,24 @@ export const DashboardPage: React.FC = () => {
     return () => {
       isCancelled = true
     }
-  }, [user])
+  }, [user?.id, profile?.department_id])
+
+  // Synchronize route and query parameter changes with selectedSubjectId
+  useEffect(() => {
+    const activeSubjectId = routeSubjectId || searchParams.get('subject')
+    if (activeSubjectId) {
+      setSelectedSubjectId(activeSubjectId)
+      if (!urlTaskId && currentView !== 'profile') {
+        setCurrentView('subject')
+        const sheetParam = searchParams.get('sheet')
+        if (sheetParam === 'excel') {
+          setSubjectViewMode('excel')
+        } else {
+          setSubjectViewMode('dashboard')
+        }
+      }
+    }
+  }, [routeSubjectId, searchParams, urlTaskId, currentView])
 
   // Synchronize URL task param once tasks finish loading
   useEffect(() => {
@@ -228,15 +327,52 @@ export const DashboardPage: React.FC = () => {
         } else if (tasks.length > 0) {
           // Task not found in active task list: clean up URL and show dashboard overview
           setSelectedTaskId(null)
-          setCurrentView('dashboard')
-          setSearchParams({}, { replace: true })
+          if (selectedSubjectId) {
+            setCurrentView('subject')
+            const params: Record<string, string> = { subject: selectedSubjectId }
+            if (subjectViewMode === 'excel') params.sheet = 'excel'
+            setSearchParams(params, { replace: true })
+          } else if (urlView === 'general') {
+            setCurrentView('general')
+            const params: Record<string, string> = { view: 'general' }
+            if (generalViewMode === 'excel') params.sheet = 'excel'
+            setSearchParams(params, { replace: true })
+          } else {
+            setCurrentView('dashboard')
+            setSearchParams({}, { replace: true })
+          }
         }
       } else if (urlView === 'profile') {
         setCurrentView('profile')
         setSelectedTaskId(null)
+      } else if (urlView === 'general') {
+        setCurrentView('general')
+        setSelectedTaskId(null)
+        setSelectedSubjectId(null)
+        if (searchParams.get('sheet') === 'excel') {
+          setGeneralViewMode('excel')
+        } else {
+          setGeneralViewMode('dashboard')
+        }
+      } else if (urlSubjectId) {
+        if (searchParams.get('sheet') === 'excel') {
+          setSubjectViewMode('excel')
+        }
       }
     }
-  }, [isInitialLoading, urlTaskId, urlMode, urlView, tasks, setSearchParams])
+  }, [
+    isInitialLoading,
+    urlTaskId,
+    urlMode,
+    urlView,
+    urlSubjectId,
+    tasks,
+    selectedSubjectId,
+    subjectViewMode,
+    generalViewMode,
+    setSearchParams,
+    searchParams,
+  ])
 
   // When selectedTaskId changes, fetch that task's submissions and reset to View Mode
   useEffect(() => {
@@ -443,21 +579,9 @@ export const DashboardPage: React.FC = () => {
           refreshProfile()
         }
       )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          setIsRealtimeConnected(true)
-        } else if (
-          status === 'CLOSED' ||
-          status === 'CHANNEL_ERROR' ||
-          status === 'TIMED_OUT'
-        ) {
-          setIsRealtimeConnected(false)
-        }
-      })
-
+      .subscribe()
     // Network online/offline event handlers to catch up authoritative state on reconnect
     const handleOnline = async () => {
-      setIsRealtimeConnected(true)
       try {
         if (user?.id) {
           const [freshTasks, freshAllSubs] = await Promise.all([
@@ -483,7 +607,6 @@ export const DashboardPage: React.FC = () => {
     }
 
     const handleOffline = () => {
-      setIsRealtimeConnected(false)
     }
 
     window.addEventListener('online', handleOnline)
@@ -606,10 +729,11 @@ export const DashboardPage: React.FC = () => {
     if (!selectedTask) return
     try {
       setIsSavingDescription(true)
+      const descToSave = editDescriptionValue.trim() ? editDescriptionValue : null
       const updated = await taskService.updateTask(selectedTask.id, {
-        description: editDescriptionValue.trim() || null,
+        description: descToSave,
       })
-      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)))
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)))
       setIsEditingDescription(false)
       setToastMessage({
         type: 'success',
@@ -623,6 +747,16 @@ export const DashboardPage: React.FC = () => {
     }
   }
 
+  // Handle opening Add Task modal with optional preset subject
+  const handleOpenAddTask = (defaultSubjectId?: string | null) => {
+    if (defaultSubjectId === 'general' || (defaultSubjectId === undefined && currentView === 'general')) {
+      setActiveModalSubjectId('general')
+    } else {
+      setActiveModalSubjectId(defaultSubjectId || selectedSubjectId || null)
+    }
+    setIsAddTaskModalOpen(true)
+  }
+
   // Handle creating a new task
   const handleCreateTask = async (input: CreateTaskInput) => {
     if (!user?.id) {
@@ -631,14 +765,38 @@ export const DashboardPage: React.FC = () => {
 
     try {
       setIsCreatingTask(true)
-      const newTask = await taskService.createTask(input, user.id)
+      const isGeneral =
+        activeModalSubjectId === 'general' ||
+        (currentView === 'general' && !activeModalSubjectId && !input.subjectId)
+      const targetSubjectId = isGeneral
+        ? null
+        : (activeModalSubjectId || selectedSubjectId || input.subjectId || null)
+
+      const taskInput: CreateTaskInput = {
+        ...input,
+        subjectId: targetSubjectId,
+      }
+      const newTask = await taskService.createTask(taskInput, user.id)
 
       // Add to tasks immediately
       setTasks((prev) => [newTask, ...prev])
 
-      // Automatically switch to the newly created task's grid view
+      // Automatically switch to the newly created task's grid view with subject context
       setSelectedTaskId(newTask.id)
       setCurrentView('task')
+      const params: Record<string, string> = { task: newTask.id }
+      if (newTask.subjectId) {
+        params.subject = newTask.subjectId
+      } else {
+        setSelectedSubjectId(null)
+      }
+      setSearchParams(params, { replace: true })
+      setIsAddTaskModalOpen(false)
+      setActiveModalSubjectId(null)
+      setToastMessage({
+        type: 'success',
+        text: `Task "${newTask.name}" created successfully.`,
+      })
     } finally {
       setIsCreatingTask(false)
     }
@@ -665,7 +823,16 @@ export const DashboardPage: React.FC = () => {
 
       if (selectedTaskId === deletedId) {
         setSelectedTaskId(null)
-        setCurrentView('dashboard')
+        if (selectedSubjectId) {
+          setCurrentView('subject')
+          setSearchParams({ subject: selectedSubjectId }, { replace: true })
+        } else if (currentView === 'general') {
+          setCurrentView('general')
+          setSearchParams({ view: 'general' }, { replace: true })
+        } else {
+          setCurrentView('dashboard')
+          setSearchParams({}, { replace: true })
+        }
       }
 
       setTaskToDelete(null)
@@ -823,22 +990,171 @@ export const DashboardPage: React.FC = () => {
   // Navigation handlers synchronized with URL
   const handleNavigateToDashboard = () => {
     setSelectedTaskId(null)
+    setSelectedSubjectId(null)
+    setSubjectViewMode('dashboard')
     setCurrentView('dashboard')
     setSearchParams({}, { replace: true })
   }
 
+  const handleSelectSubject = (
+    subjectId: string | null,
+    mode: 'dashboard' | 'excel' = 'dashboard'
+  ) => {
+    setSelectedTaskId(null)
+    setSelectedSubjectId(subjectId)
+    setSubjectViewMode(mode)
+    if (subjectId) {
+      setCurrentView('subject')
+      const params: Record<string, string> = { subject: subjectId }
+      if (mode === 'excel') {
+        params.sheet = 'excel'
+      }
+      setSearchParams(params, { replace: true })
+    } else {
+      setCurrentView('dashboard')
+      setSearchParams({}, { replace: true })
+    }
+  }
+
+  const handleSelectGeneral = (mode: 'dashboard' | 'excel' = 'dashboard') => {
+    setSelectedTaskId(null)
+    setSelectedSubjectId(null)
+    setGeneralViewMode(mode)
+    setCurrentView('general')
+    const params: Record<string, string> = { view: 'general' }
+    if (mode === 'excel') {
+      params.sheet = 'excel'
+    }
+    setSearchParams(params, { replace: true })
+  }
+
+  const handleViewSubjectExcelSheet = () => {
+    setSubjectViewMode('excel')
+    const params: Record<string, string> = {}
+    if (selectedSubjectId) {
+      params.subject = selectedSubjectId
+    }
+    params.sheet = 'excel'
+    setSearchParams(params, { replace: true })
+  }
+
+  const handleBackToSubjectDashboard = () => {
+    setSubjectViewMode('dashboard')
+    if (selectedSubjectId) {
+      setSearchParams({ subject: selectedSubjectId }, { replace: true })
+    } else {
+      setCurrentView('dashboard')
+      setSearchParams({}, { replace: true })
+    }
+  }
+
+  // Handle editing/setting/clearing a submission date directly from the Subject Excel Sheet
+  const handleUpdateSubjectCellDate = async (
+    taskId: string,
+    rollNumber: number | string,
+    newDate: string | null
+  ) => {
+    try {
+      setErrorMessage(null)
+      const result = await taskService.updateSubmissionDate(taskId, rollNumber, newDate)
+
+      // Atomically update allSubmissions so overview, tasks, and spreadsheet stay strictly synchronized
+      setAllSubmissions((prev) => {
+        const filtered = prev.filter(
+          (s) => !(s.taskId === taskId && s.rollNumber.toString() === rollNumber.toString())
+        )
+        if (result.submitted && result.submissionDate) {
+          filtered.push({
+            id: `sub-${Date.now()}-${taskId}-${rollNumber}`,
+            taskId,
+            rollNumber,
+            status: 'completed',
+            submitted: true,
+            submissionDate: result.submissionDate,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          })
+        }
+        return filtered
+      })
+
+      // Atomically update taskSubmissions if currently loaded for this task
+      if (selectedTaskIdRef.current === taskId) {
+        setTaskSubmissions((prev) => {
+          const filtered = prev.filter(
+            (s) => s.rollNumber.toString() !== rollNumber.toString()
+          )
+          if (result.submitted && result.submissionDate) {
+            filtered.push({
+              id: `sub-${Date.now()}-${taskId}-${rollNumber}`,
+              taskId,
+              rollNumber,
+              status: 'completed',
+              submitted: true,
+              submissionDate: result.submissionDate,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            })
+          }
+          return filtered
+        })
+      }
+
+      const formattedDisplay = result.submissionDate
+        ? formatDateDDMMYYYY(result.submissionDate)
+        : null
+
+      setToastMessage({
+        type: 'success',
+        text: formattedDisplay
+          ? `Roll #${rollNumber}: Recorded submission date ${formattedDisplay}.`
+          : `Roll #${rollNumber}: Submission removed.`,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update submission date.'
+      console.error('Error updating submission date:', err)
+      setErrorMessage(msg)
+      throw err
+    }
+  }
+
   const handleSelectTask = (taskId: string | null, mode: TaskViewMode = 'grid') => {
     if (taskId) {
+      const taskObj = tasks.find((t) => t.id === taskId)
+      if (taskObj?.subjectId) {
+        if (!selectedSubjectId) {
+          setSelectedSubjectId(taskObj.subjectId)
+        }
+      } else {
+        setSelectedSubjectId(null)
+      }
+
       setSelectedTaskId(taskId)
       setTaskViewMode(mode)
       setGridMode('view')
       setUncheckWithoutConfirmation(false)
       setCurrentView('task')
-      setSearchParams({ task: taskId, mode }, { replace: true })
+      const params: Record<string, string> = { task: taskId, mode }
+      if (taskObj?.subjectId) {
+        params.subject = taskObj.subjectId
+      }
+      setSearchParams(params, { replace: true })
     } else {
       setSelectedTaskId(null)
-      setCurrentView('dashboard')
-      setSearchParams({}, { replace: true })
+      if (selectedSubjectId) {
+        setCurrentView('subject')
+        const params: Record<string, string> = { subject: selectedSubjectId }
+        if (subjectViewMode === 'excel') params.sheet = 'excel'
+        setSearchParams(params, { replace: true })
+      } else if (currentView === 'general') {
+        setCurrentView('general')
+        const params: Record<string, string> = { view: 'general' }
+        if (generalViewMode === 'excel') params.sheet = 'excel'
+        setSearchParams(params, { replace: true })
+      } else {
+        setCurrentView('dashboard')
+        setSearchParams({}, { replace: true })
+      }
     }
   }
 
@@ -853,9 +1169,14 @@ export const DashboardPage: React.FC = () => {
       {/* 1. Left Full-Height Structural Navigation Sidebar (Flush with top, left, bottom) */}
       <CRSidebar
         tasks={tasks}
+        subjects={subjects}
         selectedTaskId={selectedTaskId}
+        selectedSubjectId={selectedSubjectId}
+        isGeneralSelected={currentView === 'general'}
+        onSelectGeneral={handleSelectGeneral}
         onSelectTask={handleSelectTask}
-        onOpenAddTask={() => setIsAddTaskModalOpen(true)}
+        onSelectSubject={handleSelectSubject}
+        onOpenAddTask={handleOpenAddTask}
         onDeleteTask={handleDeleteTask}
         taskStatsMap={taskStatsMap}
         isMobileOpen={isMobileSidebarOpen}
@@ -868,7 +1189,6 @@ export const DashboardPage: React.FC = () => {
         <Header
           onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
           onOpenProfile={handleOpenProfile}
-          isRealtimeConnected={isRealtimeConnected}
         />
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -894,22 +1214,13 @@ export const DashboardPage: React.FC = () => {
               profile={profile}
               onBackToDashboard={handleNavigateToDashboard}
             />
-          ) : currentView === 'dashboard' || selectedTaskId === null || !selectedTask ? (
-            /* Overview Dashboard View */
-            <OverviewDashboard
-              taskStats={taskStats}
-              className={profile?.class_name}
-              classStrength={classStrength}
-              onSelectTask={handleSelectTask}
-              onOpenAddTask={() => setIsAddTaskModalOpen(true)}
-            />
-          ) : (
+          ) : selectedTaskId && selectedTask ? (
             /* Task Specific Roll Number Grid View */
             <div className="space-y-6 animate-in fade-in duration-200">
               {/* Task Header Navigation & Details */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1.5 flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={handleNavigateToDashboard}
@@ -918,6 +1229,31 @@ export const DashboardPage: React.FC = () => {
                       <ArrowLeft className="w-3.5 h-3.5" />
                       Dashboard
                     </button>
+                    {selectedTask.subjectId && selectedTask.subjectName ? (
+                      <>
+                        <span className="text-xs text-slate-300">/</span>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSubject(selectedTask.subjectId || null)}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200 transition-colors cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          {selectedTask.subjectName}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-xs text-slate-300">/</span>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectGeneral('dashboard')}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 transition-colors cursor-pointer"
+                        >
+                          <FolderKanban className="w-3 h-3" />
+                          General
+                        </button>
+                      </>
+                    )}
                     <span className="text-xs text-slate-300">/</span>
                     <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
                       <ClipboardList className="w-3 h-3" />
@@ -928,95 +1264,9 @@ export const DashboardPage: React.FC = () => {
                   <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
                     {selectedTask.name}
                   </h2>
-
-                  {/* Task Description with Edit Control */}
-                  {isEditingDescription ? (
-                    <div className="space-y-2 pt-1 max-w-xl">
-                      <textarea
-                        value={editDescriptionValue}
-                        onChange={(e) => setEditDescriptionValue(e.target.value)}
-                        placeholder="Add task description or instructions..."
-                        rows={2}
-                        className="w-full px-3.5 py-2 text-xs text-slate-800 bg-slate-50 border border-emerald-400 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all resize-y"
-                        autoFocus
-                      />
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleSaveDescription}
-                          disabled={isSavingDescription}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-                        >
-                          {isSavingDescription ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                          )}
-                          <span>Save</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setIsEditingDescription(false)}
-                          disabled={isSavingDescription}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 group">
-                      {selectedTask.description ? (
-                        <p className="text-xs text-slate-600 max-w-2xl leading-relaxed">
-                          {selectedTask.description}
-                        </p>
-                      ) : (
-                        <span className="text-xs text-slate-400 italic">No description provided</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditDescriptionValue(selectedTask.description || '')
-                          setIsEditingDescription(true)
-                        }}
-                        className="p-1 rounded-md text-slate-400 hover:text-emerald-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-                        title="Edit description"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-center">
-                  {/* View Mode Toggle: [ Grid View ] [ UN Excel ] */}
-                  <div className="flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setTaskViewMode('grid')}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                        taskViewMode === 'grid'
-                          ? 'bg-white text-slate-900 shadow-xs font-bold'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <LayoutGrid className="w-3.5 h-3.5" />
-                      Grid View
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTaskViewMode('excel')}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
-                        taskViewMode === 'excel'
-                          ? 'bg-emerald-600 text-white shadow-xs font-bold'
-                          : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      UN Excel
-                    </button>
-                  </div>
-
                   {/* Due Date with Edit Control */}
                   {isEditingDueDate ? (
                     <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400 ring-2 ring-emerald-500/20 text-xs font-semibold shadow-2xs">
@@ -1080,6 +1330,123 @@ export const DashboardPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Large Task Description Display & Professional Document Editor */}
+              <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 transition-all w-full">
+                {isEditingDescription ? (
+                  <div className="space-y-3 w-full">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                      <div className="flex items-center gap-2">
+                        <AlignLeft className="w-4 h-4 text-emerald-600" />
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          Task Description & Instructions
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-slate-400 font-medium">
+                        Plain-text formatting preserved
+                      </span>
+                    </div>
+
+                    <div className="w-full">
+                      <textarea
+                        ref={descriptionTextareaRef}
+                        value={editDescriptionValue}
+                        onChange={(e) => {
+                          setEditDescriptionValue(e.target.value)
+                          if (descriptionTextareaRef.current) {
+                            descriptionTextareaRef.current.style.height = 'auto'
+                            descriptionTextareaRef.current.style.height = `${Math.max(
+                              160,
+                              descriptionTextareaRef.current.scrollHeight
+                            )}px`
+                          }
+                        }}
+                        placeholder="Enter detailed task instructions, questions, marking scheme, guidelines, or submission links...&#10;&#10;Example:&#10;Q1. 5 marks&#10;Q2. 5 marks&#10;Q3. 5 marks"
+                        rows={6}
+                        className="w-full min-h-[160px] p-4 text-sm text-slate-900 bg-slate-50/70 border border-emerald-400/90 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 leading-relaxed font-normal transition-all resize-y overflow-y-auto break-words [overflow-wrap:anywhere]"
+                        autoFocus
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                      <p className="text-[11px] text-slate-500">
+                        Line breaks, blank lines, and spaces are preserved exactly as entered.
+                      </p>
+                      <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingDescription(false)}
+                          disabled={isSavingDescription}
+                          className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveDescription}
+                          disabled={isSavingDescription}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-xs hover:shadow transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          {isSavingDescription ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          )}
+                          <span>Save Description</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3 w-full">
+                    {/* Header bar of the description area */}
+                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100">
+                      <div className="flex items-center gap-2">
+                        <AlignLeft className="w-4 h-4 text-slate-500" />
+                        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                          Task Description
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditDescriptionValue(selectedTask.description || '')
+                          setIsEditingDescription(true)
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-all cursor-pointer"
+                        title="Edit task description"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Edit Description</span>
+                      </button>
+                    </div>
+
+                    {/* Description Content */}
+                    {selectedTask.description ? (
+                      <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-1 select-text">
+                        {selectedTask.description}
+                      </div>
+                    ) : (
+                      <div className="py-4 text-center sm:text-left flex flex-col sm:flex-row items-center justify-between gap-3 bg-slate-50/70 border border-dashed border-slate-200 rounded-xl p-4">
+                        <p className="text-xs text-slate-500 italic">
+                          No description or instructions provided for this task yet.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditDescriptionValue('')
+                            setIsEditingDescription(true)
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Description</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               {/* Submission Status Legend Bar (with Date Selector & Enable Uncheck Toggle) */}
               <StatusLegend
                 selectedDate={selectedDate}
@@ -1088,8 +1455,10 @@ export const DashboardPage: React.FC = () => {
                 onToggleUncheck={(enabled) => setIsUncheckEnabled(enabled)}
               />
 
-              {/* View / Edit Mode Bar (Remains visible in both Grid Mode and Excel Mode) */}
+              {/* Roll Number Grid Header (Unified Layout & Mode Controls) */}
               <ViewEditModeBar
+                taskViewMode={taskViewMode}
+                onTaskViewModeChange={(mode) => setTaskViewMode(mode)}
                 gridMode={gridMode}
                 onModeChange={(mode) => setGridMode(mode)}
                 uncheckWithoutConfirmation={uncheckWithoutConfirmation}
@@ -1151,6 +1520,78 @@ export const DashboardPage: React.FC = () => {
                 </>
               )}
             </div>
+          ) : currentView === 'subject' && selectedSubject ? (
+            /* Subject View: Consolidated Excel Sheet or Subject Detail Dashboard */
+            subjectViewMode === 'excel' ? (
+              <SubjectExcelSheet
+                subject={selectedSubject}
+                className={profile?.class_name}
+                departmentName={profile?.department_name}
+                tasks={tasks}
+                submissions={allSubmissions}
+                rollNumbers={rollNumbers}
+                onBack={handleBackToSubjectDashboard}
+                onOpenAddTask={() => handleOpenAddTask(selectedSubject.id)}
+                onUpdateSubmissionDate={handleUpdateSubjectCellDate}
+                onSelectTask={(taskId) => handleSelectTask(taskId, 'grid')}
+              />
+            ) : (
+              <SubjectDetailView
+                subject={selectedSubject}
+                tasks={tasks}
+                taskStatsMap={taskStatsMap}
+                onBack={handleNavigateToDashboard}
+                onOpenAddTask={() => handleOpenAddTask(selectedSubject.id)}
+                onSelectTask={handleSelectTask}
+                onDeleteTask={handleDeleteTask}
+                onViewExcelSheet={handleViewSubjectExcelSheet}
+                classStrength={classStrength}
+              />
+            )
+          ) : currentView === 'general' ? (
+            /* General View: Consolidated Excel Sheet or General Detail Dashboard */
+            generalViewMode === 'excel' ? (
+              <SubjectExcelSheet
+                isGeneral={true}
+                subject={null}
+                className={profile?.class_name}
+                departmentName={profile?.department_name}
+                tasks={tasks}
+                submissions={allSubmissions}
+                rollNumbers={rollNumbers}
+                onBack={() => handleSelectGeneral('dashboard')}
+                onOpenAddTask={() => handleOpenAddTask('general')}
+                onUpdateSubmissionDate={handleUpdateSubjectCellDate}
+                onSelectTask={(taskId) => handleSelectTask(taskId, 'grid')}
+              />
+            ) : (
+              <SubjectDetailView
+                isGeneral={true}
+                subject={null}
+                tasks={tasks}
+                taskStatsMap={taskStatsMap}
+                onBack={handleNavigateToDashboard}
+                onOpenAddTask={() => handleOpenAddTask('general')}
+                onSelectTask={handleSelectTask}
+                onDeleteTask={handleDeleteTask}
+                onViewExcelSheet={() => handleSelectGeneral('excel')}
+                classStrength={classStrength}
+              />
+            )
+          ) : (
+            /* Overview Dashboard View with Subject Cards and General Section */
+            <OverviewDashboard
+              taskStats={taskStats}
+              subjects={subjects}
+              className={profile?.class_name}
+              departmentName={profile?.department_name}
+              classStrength={classStrength}
+              onSelectSubject={handleSelectSubject}
+              onSelectGeneral={handleSelectGeneral}
+              onSelectTask={handleSelectTask}
+              onOpenAddTask={handleOpenAddTask}
+              isLoadingSubjects={isInitialLoading}
+            />
           )}
         </main>
 
@@ -1204,9 +1645,15 @@ export const DashboardPage: React.FC = () => {
       {/* Add Task Modal Dialog */}
       <AddTaskModal
         isOpen={isAddTaskModalOpen}
-        onClose={() => setIsAddTaskModalOpen(false)}
+        onClose={() => {
+          setIsAddTaskModalOpen(false)
+          setActiveModalSubjectId(null)
+        }}
         onSubmit={handleCreateTask}
         isLoading={isCreatingTask}
+        subjects={subjects}
+        defaultSubjectId={activeModalSubjectId || selectedSubjectId || null}
+        isGeneral={activeModalSubjectId === 'general' || (currentView === 'general' && !activeModalSubjectId)}
       />
 
       {/* Delete Task Confirmation Modal */}

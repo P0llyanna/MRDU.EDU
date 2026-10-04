@@ -7,11 +7,14 @@ import { SignInPage } from './pages/SignInPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { AdminPage } from './pages/AdminPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
+import { StudentDashboardPage } from './pages/StudentDashboardPage'
+import { studentDashboardService } from './services/studentDashboardService'
 import { Loader2 } from 'lucide-react'
 
-// Smart router for /dashboard to route authenticated CRs to /cr-dashboard or /change-password
+// Smart router for /dashboard to route authenticated users
 const DashboardRedirect: React.FC = () => {
   const { user, profile, role, isLoading, isAdminDev } = useAuth()
+  const studentSession = studentDashboardService.getStudentSession()
 
   if (isLoading) {
     return (
@@ -23,6 +26,15 @@ const DashboardRedirect: React.FC = () => {
 
   if (isAdminDev || role === 'admin') {
     return <Navigate to="/admin" replace />
+  }
+
+  if (studentSession?.rollNumber) {
+    return (
+      <Navigate
+        to={`/student-dashboard?roll=${encodeURIComponent(studentSession.rollNumber)}`}
+        replace
+      />
+    )
   }
 
   if (!user) {
@@ -45,8 +57,11 @@ export const AppRoutes: React.FC = () => {
       {/* Public Landing Page */}
       <Route path="/" element={<LandingPage />} />
 
-      {/* CR Authentication - Sign In Only */}
+      {/* Role-based Authentication (Student or CR) */}
       <Route path="/sign-in" element={<SignInPage />} />
+
+      {/* Dynamic Student Academic Portal Dashboard */}
+      <Route path="/student-dashboard" element={<StudentDashboardPage />} />
 
       {/* Forced / Voluntary Password Change */}
       <Route
@@ -64,6 +79,14 @@ export const AppRoutes: React.FC = () => {
       {/* Protected CR Dashboard */}
       <Route
         path="/cr-dashboard"
+        element={
+          <ProtectedRoute allowedRoles={['cr']} requirePasswordChangeCheck={true}>
+            <DashboardPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/cr/subjects/:subjectId"
         element={
           <ProtectedRoute allowedRoles={['cr']} requirePasswordChangeCheck={true}>
             <DashboardPage />

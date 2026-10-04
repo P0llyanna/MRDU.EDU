@@ -28,12 +28,39 @@ export interface CreateClassInput {
   endingRollNumber: number;
 }
 
+export interface Department {
+  id: string
+  name: string
+  sectionCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DepartmentSection {
+  id: string
+  departmentId: string
+  sectionName: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Subject {
+  id: string
+  departmentId: string
+  name: string
+  code: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Task {
   id: string;
   crId: string;
   name: string;
   description: string | null;
   dueDate: string | null; // Format: YYYY-MM-DD
+  subjectId?: string | null;
+  subjectName?: string | null;
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;
@@ -58,6 +85,7 @@ export interface CreateTaskInput {
   name: string;
   description?: string | null;
   dueDate?: string | null;
+  subjectId?: string | null;
 }
 
 export interface TaskOverviewStats {
@@ -68,3 +96,4 @@ export interface TaskOverviewStats {
   completionPercentage: number;
   latestSubmissionDate: string | null;
 }
+

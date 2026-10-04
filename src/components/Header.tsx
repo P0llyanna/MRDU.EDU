@@ -6,13 +6,11 @@ import { useAuth } from '../contexts/AuthContext'
 interface HeaderProps {
   onToggleMobileSidebar?: () => void
   onOpenProfile?: () => void
-  isRealtimeConnected?: boolean
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onToggleMobileSidebar,
   onOpenProfile,
-  isRealtimeConnected,
 }) => {
   const navigate = useNavigate()
   const { user, profile, signOut } = useAuth()
@@ -59,29 +57,6 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Right Navigation Controls */}
         <div className="flex items-center gap-2.5">
-          {isRealtimeConnected !== undefined && (
-            <div
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${
-                isRealtimeConnected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 border-amber-200'
-              }`}
-              title={
-                isRealtimeConnected
-                  ? 'Realtime sync active: Changes are broadcast instantly across all connected sessions'
-                  : 'Reconnecting to Realtime...'
-              }
-            >
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  isRealtimeConnected
-                    ? 'bg-emerald-500 animate-pulse'
-                    : 'bg-amber-500 animate-ping'
-                }`}
-              />
-              <span>{isRealtimeConnected ? 'Live Sync' : 'Reconnecting...'}</span>
-            </div>
-          )}
 
           {user && (
             <>
@@ -98,6 +73,11 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="font-bold text-slate-800 group-hover:text-emerald-700 transition-colors">
                   {profile?.name || user.email?.split('@')[0]}
                 </span>
+                {profile?.class_name && (
+                  <span className="text-[10px] font-bold text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-md border border-slate-300/60">
+                    {profile.department_name ? `${profile.department_name} • ${profile.class_name}` : profile.class_name}
+                  </span>
+                )}
                 <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
                   {profile?.role || 'CR'}
                 </span>

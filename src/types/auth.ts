@@ -6,10 +6,15 @@ export interface UserProfile {
   username: string
   role: UserRole
   class_name?: string | null
-  starting_roll_no?: number | null
-  ending_roll_no?: number | null
-  le_starting_roll_no?: number | null
-  le_ending_roll_no?: number | null
+  department_id?: string | null
+  section_id?: string | null
+  department_name?: string | null
+  dept_code?: string | null
+  starting_roll_no?: string | number | null
+  ending_roll_no?: string | number | null
+  le_dept_code?: string | null
+  le_starting_roll_no?: string | number | null
+  le_ending_roll_no?: string | number | null
   must_change_password?: boolean
   created_at?: string
 }
@@ -20,10 +25,15 @@ export interface CRProfile {
   username: string
   role: string
   class_name: string | null
-  starting_roll_no: number | null
-  ending_roll_no: number | null
-  le_starting_roll_no?: number | null
-  le_ending_roll_no?: number | null
+  department_id?: string | null
+  section_id?: string | null
+  department_name?: string | null
+  dept_code?: string | null
+  starting_roll_no: string | number | null
+  ending_roll_no: string | number | null
+  le_dept_code?: string | null
+  le_starting_roll_no?: string | number | null
+  le_ending_roll_no?: string | number | null
   must_change_password: boolean
   created_at: string
   updated_at: string
@@ -32,10 +42,12 @@ export interface CRProfile {
 export interface UpdateCRProfileInput {
   name: string
   class_name: string
-  starting_roll_no: number
-  ending_roll_no: number
-  le_starting_roll_no?: number | null
-  le_ending_roll_no?: number | null
+  dept_code?: string | null
+  starting_roll_no: string | number
+  ending_roll_no: string | number
+  le_dept_code?: string | null
+  le_starting_roll_no?: string | number | null
+  le_ending_roll_no?: string | number | null
 }
 
 export interface AdminUpdateCRInput {
@@ -43,10 +55,15 @@ export interface AdminUpdateCRInput {
   name: string
   username: string
   class_name?: string | null
-  starting_roll_no: number
-  ending_roll_no: number
-  le_starting_roll_no?: number | null
-  le_ending_roll_no?: number | null
+  department_id?: string | null
+  section_id?: string | null
+  dept_code?: string | null
+  starting_roll_no: string | number
+  ending_roll_no: string | number
+  le_dept_code?: string | null
+  le_starting_roll_no?: string | number | null
+  le_ending_roll_no?: string | number | null
+  resetSubmissions?: boolean
 }
 
 export interface AdminSession {
@@ -61,9 +78,15 @@ export interface CreateCRInput {
   username: string
   password: string
   class_name?: string
-  starting_roll_no?: number
-  ending_roll_no?: number
-  le_starting_roll_no?: number | null
-  le_ending_roll_no?: number | null
+  department_id?: string | null
+  section_id?: string | null
+  dept_code?: string | null
+  starting_roll_no?: string | number
+  ending_roll_no?: string | number
+  le_dept_code?: string | null
+  le_starting_roll_no?: string | number | null
+  le_ending_roll_no?: string | number | null
   role?: 'cr' | 'admin'
 }
+
+

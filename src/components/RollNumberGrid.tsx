@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import type { Student } from '../types'
 import { StudentCircleButton } from './StudentCircleButton'
 import { Search, Filter, Eye, Pencil } from 'lucide-react'
+import { matchesRollNumberSearch } from '../utils/rollNumber'
 
 interface RollNumberGridProps {
   students: Student[]
@@ -34,9 +35,9 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   const [statusFilter, setStatusFilter] = useState<FilterType>('all')
 
   const filteredStudents = students.filter((student) => {
-    // Filter by search query
+    // Filter by search query (supports both canonical full roll number and shortened grid representation)
     if (searchQuery.trim() !== '') {
-      const match = student.rollNumber.toString().includes(searchQuery.trim())
+      const match = matchesRollNumberSearch(student.rollNumber, searchQuery)
       if (!match) return false
     }
 

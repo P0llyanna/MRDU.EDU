@@ -2,6 +2,7 @@ import React from 'react'
 import { Calendar, UserCheck, UserX, X } from 'lucide-react'
 import type { Student } from '../types'
 import { formatDisplayDate } from '../utils/date'
+import { getGridRollNumber } from '../utils/rollNumber'
 
 interface StudentDetailPanelProps {
   student: Student | null
@@ -24,6 +25,7 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
   if (!student) return null
 
   const formattedDate = formatDisplayDate(student.submissionDate)
+  const gridRoll = getGridRollNumber(student.rollNumber)
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5 relative transition-all">
@@ -32,8 +34,8 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Student Inspector
           </span>
-          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-            Roll #{student.rollNumber}
+          <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono">
+            Roll #{gridRoll}
           </span>
         </div>
         <button
@@ -48,10 +50,17 @@ export const StudentDetailPanel: React.FC<StudentDetailPanelProps> = ({
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-center">
         <div>
-          <p className="text-xs text-slate-500">Roll Number</p>
-          <p className="text-xl font-black text-slate-900 mt-0.5">
-            {student.rollNumber}
-          </p>
+          <p className="text-xs text-slate-500 font-medium">Roll Number</p>
+          <div className="flex items-baseline gap-2 mt-0.5">
+            <span className="text-xl font-black text-slate-900 font-mono">
+              {student.rollNumber}
+            </span>
+            {gridRoll !== String(student.rollNumber) && (
+              <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                Grid: {gridRoll}
+              </span>
+            )}
+          </div>
         </div>
 
         <div>

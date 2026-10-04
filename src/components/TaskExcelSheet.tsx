@@ -102,9 +102,9 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
             {task.name}
           </h3>
           {task.description && (
-            <p className="text-xs text-slate-500 max-w-xl truncate">
+            <div className="text-xs text-slate-600 max-w-2xl whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed mt-1 select-text">
               {task.description}
-            </p>
+            </div>
           )}
         </div>
 
@@ -231,9 +231,9 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
               {/* Column A: Roll Number */}
               <th
                 scope="col"
-                className="px-4 sm:px-6 py-2.5 text-xs font-bold text-slate-700 border-r border-slate-300 min-w-[140px]"
+                className="px-4 sm:px-6 py-2.5 text-xs font-bold text-slate-700 border-r border-slate-300 min-w-[140px] text-right"
               >
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between">
                   <span className="text-[10px] font-mono text-slate-400 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
                     A
                   </span>
@@ -316,14 +316,14 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
                     </td>
 
                     {/* Column A: Roll Number */}
-                    <td className="px-4 sm:px-6 py-2.5 border-r border-slate-200 font-bold text-slate-900 font-mono tracking-tight text-sm">
-                      <div className="flex items-center gap-2">
+                    <td className="px-4 sm:px-6 py-2.5 border-r border-slate-200 font-bold text-slate-900 font-mono tracking-tight text-sm text-right">
+                      <div className="flex items-center justify-between gap-2">
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${
                             isSubmitted ? 'bg-emerald-500' : 'bg-slate-300'
                           }`}
                         />
-                        <span>{student.rollNumber}</span>
+                        <span className="w-full text-right">{student.rollNumber}</span>
                       </div>
                     </td>
 

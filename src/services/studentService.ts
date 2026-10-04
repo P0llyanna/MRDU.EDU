@@ -49,7 +49,7 @@ export const studentService = {
     for (let r = startingRollNumber; r <= endingRollNumber; r++) {
       recordsToInsert.push({
         class_id: classId,
-        roll_number: r,
+        roll_number: String(r),
         submitted: false,
         submission_date: null,
       })
@@ -77,7 +77,7 @@ export const studentService = {
     }
 
     // Return sorted by roll number
-    insertedRows.sort((a, b) => a.roll_number - b.roll_number)
+    insertedRows.sort((a, b) => a.roll_number.localeCompare(b.roll_number, undefined, { numeric: true }))
     return insertedRows.map(mapRowToStudent)
   },
 
