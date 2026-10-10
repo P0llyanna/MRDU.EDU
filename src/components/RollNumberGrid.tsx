@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import type { Student } from '../types'
 import { StudentCircleButton } from './StudentCircleButton'
 import { Search, Filter, Eye, Pencil } from 'lucide-react'
-import { matchesRollNumberSearch } from '../utils/rollNumber'
+import { matchesRollNumberSearch, sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
 
 interface RollNumberGridProps {
   students: Student[]
@@ -34,19 +34,21 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<FilterType>('all')
 
-  const filteredStudents = students.filter((student) => {
-    // Filter by search query (supports both canonical full roll number and shortened grid representation)
-    if (searchQuery.trim() !== '') {
-      const match = matchesRollNumberSearch(student.rollNumber, searchQuery)
-      if (!match) return false
-    }
+  const filteredStudents = sortStudentsByRollNumberGridOrder(
+    students.filter((student) => {
+      // Filter by search query (supports both canonical full roll number and shortened grid representation)
+      if (searchQuery.trim() !== '') {
+        const match = matchesRollNumberSearch(student.rollNumber, searchQuery)
+        if (!match) return false
+      }
 
-    // Filter by submission status
-    if (statusFilter === 'submitted') return student.submitted
-    if (statusFilter === 'pending') return !student.submitted
+      // Filter by submission status
+      if (statusFilter === 'submitted') return student.submitted
+      if (statusFilter === 'pending') return !student.submitted
 
-    return true
-  })
+      return true
+    })
+  )
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden space-y-0">

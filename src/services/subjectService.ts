@@ -4,12 +4,23 @@ import type { Subject } from '../types'
 const DEV_ADMIN_TOKEN = 'seer_admin_session_auth_dev_token'
 
 function getSupabaseUrl(): string {
-  return import.meta.env.VITE_SUPABASE_URL || ''
+  if (typeof import.meta !== 'undefined' && (import.meta as any)?.env?.VITE_SUPABASE_URL) {
+    return (import.meta as any).env.VITE_SUPABASE_URL
+  }
+  const proc = typeof globalThis !== 'undefined' ? (globalThis as any).process : undefined
+  if (proc?.env?.VITE_SUPABASE_URL) {
+    return proc.env.VITE_SUPABASE_URL
+  }
+  return 'https://uswfeftbeshraeguqogx.supabase.co'
 }
 
 export const subjectService = {
   /**
-   * Fetches subjects, optionally filtered by department.
+   * Fetches subjects strictly scoped to the class's department.
+   * If departmentId is provided, returns subjects for that department.
+   * If not provided and user is CR, resolves CR's department.
+   * If user is Admin or no department constraint is set, returns all database subjects.
+   * Never merges mock, seed, or localStorage data.
    */
   async getSubjects(departmentId?: string): Promise<Subject[]> {
     let targetDeptId = departmentId
@@ -30,30 +41,35 @@ export const subjectService = {
       }
     }
 
-    let query = supabase
-      .from('subjects')
-      .select('*')
-      .order('name', { ascending: true })
+    try {
+      let query = supabase
+        .from('subjects')
+        .select('*')
+        .order('name', { ascending: true })
 
-    if (targetDeptId && targetDeptId !== 'all') {
-      query = query.eq('department_id', targetDeptId)
+      if (targetDeptId && targetDeptId !== 'all') {
+        query = query.eq('department_id', targetDeptId)
+      }
+
+      const { data, error } = await query
+
+      if (error) {
+        console.error('[Subjects] Database subjects error:', error.message)
+        throw new Error(`Failed to load subjects from database: ${error.message}`)
+      }
+
+      return (data || []).map((row: any) => ({
+        id: row.id,
+        departmentId: row.department_id,
+        name: row.name,
+        code: row.code,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }))
+    } catch (err) {
+      console.error('[Subjects] Error fetching subjects:', err)
+      throw err
     }
-
-    const { data, error } = await query
-
-    if (error) {
-      console.error('[Subjects] Error fetching subjects from Supabase for department:', targetDeptId, error)
-      throw new Error(`Failed to load subjects: ${error.message}`)
-    }
-
-    return (data || []).map((row: any) => ({
-      id: row.id,
-      departmentId: row.department_id,
-      name: row.name,
-      code: row.code,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }))
   },
 
   /**

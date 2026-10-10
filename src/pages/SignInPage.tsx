@@ -12,19 +12,21 @@ import {
   Loader2,
   ShieldCheck,
   BookOpen,
+  GraduationCap,
 } from 'lucide-react'
 
-type AuthMode = 'select' | 'student' | 'cr'
+type AuthMode = 'select' | 'student' | 'cr' | 'faculty'
 
 export const SignInPage: React.FC = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { signIn, signOut, user, profile, role, isAdminDev, isLoading: isAuthLoading } = useAuth()
+  const { signIn, facultySignIn, signOut, user, profile, role, isAdminDev, isLoading: isAuthLoading } = useAuth()
 
   // Initialize mode from URL param or default to role selection
   const roleParam = searchParams.get('role')
   const [authMode, setAuthMode] = useState<AuthMode>(() => {
     if (roleParam === 'student') return 'student'
+    if (roleParam === 'faculty') return 'faculty'
     if (roleParam === 'cr') return 'cr'
     return 'select'
   })
@@ -35,22 +37,26 @@ export const SignInPage: React.FC = () => {
   const [isCrLoading, setIsCrLoading] = useState(false)
   const [crErrorMessage, setCrErrorMessage] = useState<string | null>(null)
 
+  // Faculty Login Form State
+  const [facultyUsername, setFacultyUsername] = useState('')
+  const [facultyPassword, setFacultyPassword] = useState('')
+  const [isFacultyLoading, setIsFacultyLoading] = useState(false)
+  const [facultyErrorMessage, setFacultyErrorMessage] = useState<string | null>(null)
+
   // Student Login Form State
   const [rollNumber, setRollNumber] = useState('')
   const [isStudentLoading, setIsStudentLoading] = useState(false)
   const [studentErrorMessage, setStudentErrorMessage] = useState<string | null>(null)
 
-  // Redirect if CR/Admin is already authenticated
+  // Redirect if CR/Admin/Faculty is already authenticated
   useEffect(() => {
     if (!isAuthLoading) {
       if (isAdminDev || role === 'admin') {
         navigate('/admin', { replace: true })
+      } else if (role === 'faculty') {
+        navigate('/faculty-dashboard', { replace: true })
       } else if (user && role === 'cr') {
-        if (profile?.must_change_password) {
-          navigate('/change-password', { replace: true })
-        } else {
-          navigate('/cr-dashboard', { replace: true })
-        }
+        navigate('/cr-dashboard', { replace: true })
       }
     }
   }, [user, profile, role, isAdminDev, isAuthLoading, navigate])
@@ -58,6 +64,7 @@ export const SignInPage: React.FC = () => {
   const handleSelectMode = (mode: AuthMode) => {
     setAuthMode(mode)
     setCrErrorMessage(null)
+    setFacultyErrorMessage(null)
     setStudentErrorMessage(null)
     if (mode === 'select') {
       searchParams.delete('role')
@@ -106,6 +113,32 @@ export const SignInPage: React.FC = () => {
     }
   }
 
+  // Handle Faculty Sign In
+  const handleFacultySubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFacultyErrorMessage(null)
+
+    if (!facultyUsername.trim() || !facultyPassword) {
+      setFacultyErrorMessage('Please enter both username and password.')
+      return
+    }
+
+    try {
+      setIsFacultyLoading(true)
+      const fac = await facultySignIn(facultyUsername.trim(), facultyPassword)
+      if (!fac) {
+        throw new Error('Unable to retrieve faculty profile. Please try again.')
+      }
+
+      navigate('/faculty-dashboard', { replace: true })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid username or password.'
+      setFacultyErrorMessage(msg)
+    } finally {
+      setIsFacultyLoading(false)
+    }
+  }
+
   // Handle CR Sign In
   const handleCrSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -131,12 +164,6 @@ export const SignInPage: React.FC = () => {
       if (userProfile.role !== 'cr') {
         await signOut()
         throw new Error('Access denied: This portal is exclusively for Class Representatives.')
-      }
-
-      // Check must_change_password
-      if (userProfile.must_change_password) {
-        navigate('/change-password', { replace: true })
-        return
       }
 
       navigate('/cr-dashboard', { replace: true })
@@ -207,7 +234,31 @@ export const SignInPage: React.FC = () => {
                 </div>
               </button>
 
-              {/* Option 2: CR Sign In */}
+              {/* Option 2: Faculty Sign In */}
+              <button
+                type="button"
+                onClick={() => handleSelectMode('faculty')}
+                className="w-full group text-left p-4 rounded-2xl border-2 border-slate-200 hover:border-emerald-500 bg-white hover:bg-emerald-50/30 transition-all duration-200 cursor-pointer shadow-xs"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-11 h-11 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center group-hover:scale-105 transition-transform">
+                      <GraduationCap className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 group-hover:text-emerald-700">
+                        Sign In as Faculty
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+                        Faculty credentials to access assigned coursework &amp; classes
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-5 h-5 text-slate-400 group-hover:text-emerald-600 transition-colors mt-2" />
+                </div>
+              </button>
+
+              {/* Option 3: CR Sign In */}
               <button
                 type="button"
                 onClick={() => handleSelectMode('cr')}
@@ -317,7 +368,13 @@ export const SignInPage: React.FC = () => {
             </form>
 
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-500">Are you a Class Representative?</span>
+              <button
+                type="button"
+                onClick={() => handleSelectMode('faculty')}
+                className="font-semibold text-teal-600 hover:text-teal-700 transition-colors cursor-pointer"
+              >
+                Sign In as Faculty →
+              </button>
               <button
                 type="button"
                 onClick={() => handleSelectMode('cr')}
@@ -330,7 +387,131 @@ export const SignInPage: React.FC = () => {
         )}
 
         {/* ============================================================== */}
-        {/* MODE 3: CR SIGN IN (Username + Password)                       */}
+        {/* MODE 3: FACULTY SIGN IN (Username + Password)                  */}
+        {/* ============================================================== */}
+        {authMode === 'faculty' && (
+          <div className="bg-white py-8 px-6 sm:px-8 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleSelectMode('select')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Change Role</span>
+              </button>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-700 bg-teal-50 px-2.5 py-0.5 rounded-full border border-teal-200">
+                Faculty Portal
+              </span>
+            </div>
+
+            <div className="text-center space-y-1">
+              <h2 className="text-xl font-extrabold text-slate-900">
+                Faculty Sign In
+              </h2>
+              <p className="text-xs text-slate-500">
+                Enter your credentials to access assigned coursework &amp; classes.
+              </p>
+            </div>
+
+            {facultyErrorMessage && (
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{facultyErrorMessage}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleFacultySubmit} className="space-y-5">
+              <div>
+                <label
+                  htmlFor="facultyUsername"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
+                >
+                  Faculty Username
+                </label>
+                <div className="relative rounded-xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="facultyUsername"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    value={facultyUsername}
+                    onChange={(e) => setFacultyUsername(e.target.value)}
+                    placeholder="e.g. prof_sharma"
+                    className="block w-full pl-10 pr-3 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-all"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label
+                    htmlFor="facultyPassword"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-700"
+                  >
+                    Password
+                  </label>
+                </div>
+                <div className="relative rounded-xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="facultyPassword"
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={facultyPassword}
+                    onChange={(e) => setFacultyPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="block w-full pl-10 pr-3 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent transition-all"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isFacultyLoading}
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-semibold text-white bg-teal-600 hover:bg-teal-700 active:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-teal-500 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isFacultyLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Signing In...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Sign In as Faculty</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => handleSelectMode('student')}
+                className="font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
+              >
+                ← Student Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode('cr')}
+                className="font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
+              >
+                CR Sign In →
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* MODE 4: CR SIGN IN (Username + Password)                       */}
         {/* ============================================================== */}
         {authMode === 'cr' && (
           <div className="bg-white py-8 px-6 sm:px-8 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
@@ -435,13 +616,19 @@ export const SignInPage: React.FC = () => {
             </form>
 
             <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-              <span className="text-slate-500">Are you a Student?</span>
               <button
                 type="button"
                 onClick={() => handleSelectMode('student')}
-                className="font-semibold text-emerald-600 hover:text-emerald-700 transition-colors cursor-pointer"
+                className="font-semibold text-slate-600 hover:text-emerald-700 transition-colors cursor-pointer"
               >
-                Sign In as Student →
+                ← Student Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectMode('faculty')}
+                className="font-semibold text-teal-600 hover:text-teal-700 transition-colors cursor-pointer"
+              >
+                Sign In as Faculty →
               </button>
             </div>
           </div>

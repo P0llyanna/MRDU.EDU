@@ -11,6 +11,9 @@ import type {
   TaskDashboardData,
 } from '../types/student'
 import { getSubmitTo } from '../utils/submitTo'
+import { taskService, mapRowToTask } from './taskService'
+import { departmentClassService } from './departmentClassService'
+import { departmentStudentService } from './departmentStudentService'
 
 const STUDENT_SESSION_KEY = 'seer_student_session'
 
@@ -133,18 +136,168 @@ export const studentDashboardService = {
       throw new Error('Please enter a valid roll number.')
     }
 
-    const { data, error } = await supabase.rpc('get_student_dashboard_data' as any, {
-      p_roll_number: cleanRoll,
-    } as any)
+    let res: any = null
 
-    if (error) {
-      console.error('Error executing get_student_dashboard_data RPC:', error)
-      throw new Error('Unable to connect to academic database. Please try again.')
+    // Try RPC first
+    try {
+      const { data, error } = await supabase.rpc('get_student_dashboard_data' as any, {
+        p_roll_number: cleanRoll,
+      } as any)
+
+      if (!error && data && data.found) {
+        res = data
+      }
+    } catch {
+      // Fall through to direct database queries
     }
 
-    const res = data as any
-    if (!res || !res.found) {
-      throw new Error(res?.error || 'Student not found. Please check your roll number and try again.')
+    // Direct Database Query fallback (Single source of truth)
+    if (!res) {
+      const cleanRollUpper = cleanRoll.toUpperCase()
+      const { data: crList, error: crError } = await supabase
+        .from('cr_profiles')
+        .select('*, departments(id, name)')
+
+      if (crError) {
+        console.error('Error querying cr_profiles for student matching:', crError)
+        throw new Error('Unable to connect to academic database. Please try again.')
+      }
+
+      const matchedCr = (crList || []).find((cr: any) => {
+        // 1. Regular match
+        if (cr.dept_code && cleanRollUpper.startsWith(cr.dept_code.toUpperCase())) {
+          const suffix = parseInt(cleanRollUpper.slice(cr.dept_code.length), 10)
+          const start = parseInt(cr.starting_roll_no, 10)
+          const end = parseInt(cr.ending_roll_no, 10)
+          if (!isNaN(suffix) && !isNaN(start) && !isNaN(end) && suffix >= start && suffix <= end) {
+            return true
+          }
+        }
+        // 2. Lateral match
+        if (cr.le_dept_code && cleanRollUpper.startsWith(cr.le_dept_code.toUpperCase())) {
+          const suffix = parseInt(cleanRollUpper.slice(cr.le_dept_code.length), 10)
+          const start = parseInt(cr.le_starting_roll_no, 10)
+          const end = parseInt(cr.le_ending_roll_no, 10)
+          if (!isNaN(suffix) && !isNaN(start) && !isNaN(end) && suffix >= start && suffix <= end) {
+            return true
+          }
+        }
+        // 3. Numeric match
+        if (/^\d+$'/.test(cleanRoll) || /^\d+$/.test(cleanRoll)) {
+          const num = parseInt(cleanRoll, 10)
+          const start = parseInt(cr.starting_roll_no, 10)
+          const end = parseInt(cr.ending_roll_no, 10)
+          if (!isNaN(num) && !isNaN(start) && !isNaN(end) && num >= start && num <= end) {
+            return true
+          }
+        }
+        return false
+      })
+
+      if (!matchedCr) {
+        throw new Error('Student not found. Please check your roll number and try again.')
+      }
+
+      const departmentId = matchedCr.department_id
+      const crId = matchedCr.id
+
+      // Resolve student's class ID
+      let studentClassId: string | null = matchedCr.section_id || null
+      if (departmentId && matchedCr.class_name) {
+        try {
+          const cls = await departmentClassService.getClassByName(departmentId, matchedCr.class_name)
+          if (cls) {
+            studentClassId = cls.id
+          }
+        } catch {
+          // ignore
+        }
+      }
+      if (!studentClassId && departmentId) {
+        try {
+          const allDeptStudents = await departmentStudentService.getStudentsByDepartment(departmentId)
+          const found = allDeptStudents.find((s) => s.rollNumber.toUpperCase() === cleanRollUpper)
+          if (found?.classId) {
+            studentClassId = found.classId
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      const [subjectsRes, subsRes] = await Promise.all([
+        departmentId
+          ? supabase.from('subjects').select('*').eq('department_id', departmentId).order('name', { ascending: true })
+          : Promise.resolve({ data: [], error: null }),
+        supabase.from('task_submissions').select('*').eq('roll_number', cleanRollUpper),
+      ])
+
+      const rawSubjects = (subjectsRes.data || []).map((s: any) => ({
+        id: s.id,
+        departmentId: s.department_id,
+        name: s.name,
+        code: s.code || null,
+      }))
+      const subjectIds = rawSubjects.map((s: any) => s.id)
+
+      // Fetch tasks for this student's subjects and CR, scoped strictly to their class
+      const loadedTasks = await taskService.getTasksForSubjects(subjectIds, crId, studentClassId)
+
+      const rawTasks = loadedTasks.map((t) => ({
+        id: t.id,
+        crId: t.crId,
+        name: t.name,
+        description: t.description,
+        dueDate: t.dueDate,
+        assignedTo: t.assignedTo,
+        subjectId: t.subjectId,
+        subjectName: t.subjectName,
+        classId: t.classId,
+        classIds: t.classIds,
+      }))
+
+      // Merge database submissions and local shared store submissions
+      const dbSubs = (subsRes.data || []).map((sub: any) => ({
+        id: sub.id,
+        taskId: sub.task_id,
+        rollNumber: sub.roll_number,
+        submitted: sub.submitted,
+        submissionDate: sub.submission_date,
+        status: sub.status,
+      }))
+      const subTaskIds = new Set(dbSubs.map((s: any) => s.taskId))
+      const allSubmissions = await taskService.getAllSubmissionsForTasks(rawTasks.map((t) => t.id))
+      const matchingLocalSubs = allSubmissions
+        .filter((s) => String(s.rollNumber).toUpperCase() === cleanRollUpper && !subTaskIds.has(s.taskId))
+        .map((s) => ({
+          id: s.id,
+          taskId: s.taskId,
+          rollNumber: s.rollNumber,
+          submitted: s.submitted,
+          submissionDate: s.submissionDate,
+          status: s.status,
+        }))
+
+      const rawSubmissions = [...dbSubs, ...matchingLocalSubs]
+
+      res = {
+        found: true,
+        student: {
+          rollNumber: cleanRollUpper,
+          name: `Student ${cleanRollUpper}`,
+          departmentId,
+          departmentName: matchedCr.departments?.name || '',
+          sectionId: matchedCr.section_id || null,
+          sectionName: matchedCr.class_name || matchedCr.name || '',
+          className: matchedCr.class_name || matchedCr.name || '',
+          semester: null,
+          batch: null,
+          academicYear: null,
+        },
+        subjects: rawSubjects,
+        tasks: rawTasks,
+        submissions: rawSubmissions,
+      }
     }
 
     const rawStudent = res.student
@@ -319,27 +472,108 @@ export const studentDashboardService = {
       throw new Error('Task ID is required.')
     }
 
-    const { data, error } = await supabase.rpc('get_student_task_details' as any, {
-      p_task_id: cleanTaskId,
-      p_roll_number: rollNumber ? rollNumber.trim() : null,
-    } as any)
+    let res: any = null
 
-    if (error) {
-      console.error('[TaskDetails] Failed to fetch task', {
-        code: error.code,
-        message: error.message,
-        details: error.details,
-        hint: error.hint,
-      })
-      const dbErr = new Error('Unable to connect to academic database. Please try again.')
-      ;(dbErr as any).type = 'database_error'
-      ;(dbErr as any).code = error.code
-      ;(dbErr as any).details = error.details
-      ;(dbErr as any).hint = error.hint
-      throw dbErr
+    try {
+      const { data, error } = await supabase.rpc('get_student_task_details' as any, {
+        p_task_id: cleanTaskId,
+        p_roll_number: rollNumber ? rollNumber.trim() : null,
+      } as any)
+
+      if (!error && data) {
+        res = data
+      }
+    } catch {
+      // Fall through to direct query
     }
 
-    const res = data as any
+    if (!res) {
+      const { data: task, error: taskErr } = await supabase
+        .from('tasks')
+        .select('*, subjects(name, code)')
+        .eq('id', cleanTaskId)
+        .maybeSingle()
+
+      if (taskErr) {
+        console.error('[TaskDetails] Failed to fetch task from database', taskErr)
+        const dbErr = new Error('Unable to connect to academic database. Please try again.')
+        ;(dbErr as any).type = 'database_error'
+        throw dbErr
+      }
+
+      let taskObj = task ? mapRowToTask(task) : await taskService.getTaskById(cleanTaskId)
+
+      if (!taskObj) {
+        const notFoundErr = new Error('Task not found.')
+        ;(notFoundErr as any).type = 'not_found'
+        throw notFoundErr
+      }
+
+      const { data: cr } = await supabase
+        .from('cr_profiles')
+        .select('*')
+        .eq('id', taskObj.crId)
+        .maybeSingle()
+
+      const { data: submissions = [] } = await supabase
+        .from('task_submissions')
+        .select('*')
+        .eq('task_id', cleanTaskId)
+
+      const cleanRoll = rollNumber ? rollNumber.trim().toUpperCase() : null
+      const studentSub = cleanRoll
+        ? (submissions || []).find((s: any) => s.roll_number?.toUpperCase() === cleanRoll)
+        : null
+
+      // Compute class size
+      let classSize = 0
+      if (cr) {
+        if (cr.starting_roll_no && cr.ending_roll_no) {
+          const start = parseInt(String(cr.starting_roll_no), 10)
+          const end = parseInt(String(cr.ending_roll_no), 10)
+          if (!isNaN(start) && !isNaN(end) && end >= start) {
+            classSize += end - start + 1
+          }
+        }
+        if (cr.le_starting_roll_no && cr.le_ending_roll_no) {
+          const leStart = parseInt(String(cr.le_starting_roll_no), 10)
+          const leEnd = parseInt(String(cr.le_ending_roll_no), 10)
+          if (!isNaN(leStart) && !isNaN(leEnd) && leEnd >= leStart) {
+            classSize += leEnd - leStart + 1
+          }
+        }
+      }
+
+      const submittedCount = (submissions || []).filter((s: any) => s.submitted).length
+
+      res = {
+        found: true,
+        task: {
+          id: taskObj.id,
+          crId: taskObj.crId,
+          name: taskObj.name,
+          description: taskObj.description,
+          dueDate: taskObj.dueDate,
+          assignedTo: taskObj.assignedTo,
+          subjectId: taskObj.subjectId,
+          subjectName: taskObj.subjectName || (task as any)?.subjects?.name || null,
+          subjectCode: (task as any)?.subjects?.code || null,
+          className: cr?.class_name || null,
+          createdAt: taskObj.createdAt,
+          updatedAt: taskObj.updatedAt,
+        },
+        studentStatus: {
+          isSubmitted: !!studentSub?.submitted,
+          submissionDate: studentSub?.submission_date || null,
+        },
+        stats: {
+          totalStudents: classSize,
+          submittedCount,
+          pendingCount: Math.max(0, classSize - submittedCount),
+        },
+      }
+    }
+
     if (!res || !res.found) {
       const notFoundErr = new Error(res?.error || 'Task not found.')
       ;(notFoundErr as any).type = 'not_found'

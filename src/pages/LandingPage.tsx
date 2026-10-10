@@ -23,6 +23,8 @@ export const LandingPage: React.FC = () => {
   // If CR still must change password, route to /change-password
   const dashboardLink = isAdminDev || role === 'admin'
     ? '/admin'
+    : role === 'faculty'
+    ? '/faculty-dashboard'
     : studentSession?.rollNumber
     ? `/student-dashboard?roll=${encodeURIComponent(studentSession.rollNumber)}`
     : profile?.must_change_password
@@ -61,7 +63,7 @@ export const LandingPage: React.FC = () => {
 
           {/* Authentication Actions */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {!user && !isAdminDev && !studentSession ? (
+            {!user && !isAdminDev && !studentSession && role !== 'faculty' ? (
               /* Unauthenticated users ONLY see [ Sign In ] */
               <Link
                 to="/sign-in"

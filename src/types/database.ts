@@ -211,6 +211,11 @@ export type Database = {
           submission_date: string | null
           submitted: boolean
           updated_at: string
+          department_id: string | null
+          year_id: string | null
+          entry_type: string | null
+          name: string | null
+          contact: string | null
         }
         Insert: {
           class_id?: string | null
@@ -220,6 +225,11 @@ export type Database = {
           submission_date?: string | null
           submitted?: boolean
           updated_at?: string
+          department_id?: string | null
+          year_id?: string | null
+          entry_type?: string | null
+          name?: string | null
+          contact?: string | null
         }
         Update: {
           class_id?: string | null
@@ -229,6 +239,11 @@ export type Database = {
           submission_date?: string | null
           submitted?: boolean
           updated_at?: string
+          department_id?: string | null
+          year_id?: string | null
+          entry_type?: string | null
+          name?: string | null
+          contact?: string | null
         }
         Relationships: [
           {
@@ -319,6 +334,8 @@ export type Database = {
       tasks: {
         Row: {
           assigned_to: string | null
+          class_id?: string | null
+          class_ids?: string[] | null
           cr_id: string
           created_at: string
           description: string | null
@@ -335,6 +352,8 @@ export type Database = {
         }
         Insert: {
           assigned_to?: string | null
+          class_id?: string | null
+          class_ids?: string[] | null
           cr_id: string
           created_at?: string
           description?: string | null
@@ -351,6 +370,8 @@ export type Database = {
         }
         Update: {
           assigned_to?: string | null
+          class_id?: string | null
+          class_ids?: string[] | null
           cr_id?: string
           created_at?: string
           description?: string | null

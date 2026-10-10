@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'cr'
+export type UserRole = 'admin' | 'cr' | 'faculty'
 
 export interface UserProfile {
   id: string
@@ -17,6 +17,11 @@ export interface UserProfile {
   le_ending_roll_no?: string | number | null
   must_change_password?: boolean
   created_at?: string
+  is_active?: boolean
+  department_ids?: string[]
+  year_ids?: string[]
+  subject_ids?: string[]
+  class_ids?: string[]
 }
 
 export interface CRProfile {

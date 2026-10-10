@@ -19,6 +19,7 @@ import type { Subject, Task, TaskSubmission } from '../types'
 import { formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
 import { downloadSubjectCSV } from '../utils/csvExport'
 import { getSubmitTo } from '../utils/submitTo'
+import { sortRollNumbersByGridOrder } from '../utils/rollNumber'
 
 interface SubjectExcelSheetProps {
   subject?: Subject | null
@@ -115,9 +116,10 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
 
   // Filtered roll numbers based on search query
   const filteredRollNumbers = useMemo(() => {
-    if (!searchQuery.trim()) return rollNumbers
-    const query = searchQuery.trim().toLowerCase()
-    return rollNumbers.filter((roll) => roll.toString().toLowerCase().includes(query))
+    const list = !searchQuery.trim()
+      ? rollNumbers
+      : rollNumbers.filter((roll) => roll.toString().toLowerCase().includes(searchQuery.trim().toLowerCase()))
+    return sortRollNumbersByGridOrder(list)
   }, [rollNumbers, searchQuery])
 
   // Statistics across the subject's tasks

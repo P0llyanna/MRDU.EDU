@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
-import { useSearchParams, useParams } from 'react-router-dom'
+import { useSearchParams, useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import type {
   Student,
@@ -9,9 +9,11 @@ import type {
   CreateTaskInput,
   TaskOverviewStats,
   Subject,
+  DepartmentStudent,
 } from '../types'
 import { taskService, mapRowToTask, mapRowToSubmission } from '../services/taskService'
 import { subjectService } from '../services/subjectService'
+import { departmentClassService } from '../services/departmentClassService'
 import { supabase } from '../services/supabase'
 import type { Database } from '../types/database'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
@@ -30,7 +32,12 @@ import { UserProfileView } from '../components/UserProfileView'
 import { TaskExcelSheet } from '../components/TaskExcelSheet'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
-import { formatRollNumber, generateRollNumbersList } from '../utils/rollNumber'
+import {
+  formatRollNumber,
+  generateRollNumbersList,
+  sortStudentsByRollNumberGridOrder,
+  sortRollNumbersByGridOrder,
+} from '../utils/rollNumber'
 
 import {
   Loader2,
@@ -48,6 +55,8 @@ import {
   AlignLeft,
   Plus,
   UserCheck,
+  KeyRound,
+  ShieldAlert,
 } from 'lucide-react'
 import { formatDisplayDate, getCurrentDateFormatted, formatDateDDMMYYYY } from '../utils/date'
 import { getSubmitTo } from '../utils/submitTo'
@@ -59,9 +68,31 @@ type DashboardView = 'dashboard' | 'profile' | 'task' | 'subject' | 'general'
 type TaskViewMode = 'grid' | 'excel'
 
 export const DashboardPage: React.FC = () => {
+  const navigate = useNavigate()
   const { user, profile, refreshProfile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const { subjectId: routeSubjectId } = useParams<{ subjectId?: string }>()
+
+  // Dismissible Password Prompt State (persisted per session)
+  const [isPasswordPromptDismissed, setIsPasswordPromptDismissed] = useState<boolean>(() => {
+    if (!user?.id) return false
+    try {
+      return sessionStorage.getItem(`seer_cr_pwd_dismissed_${user.id}`) === 'true'
+    } catch {
+      return false
+    }
+  })
+
+  const handleDismissPasswordPrompt = () => {
+    if (user?.id) {
+      try {
+        sessionStorage.setItem(`seer_cr_pwd_dismissed_${user.id}`, 'true')
+      } catch {
+        // Ignore sessionStorage errors
+      }
+    }
+    setIsPasswordPromptDismissed(true)
+  }
 
   const urlTaskId = searchParams.get('task')
   const urlMode = searchParams.get('mode') as TaskViewMode | null
@@ -101,6 +132,7 @@ export const DashboardPage: React.FC = () => {
   const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
   const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
+  const [classSavedStudents, setClassSavedStudents] = useState<DepartmentStudent[]>([])
 
   // Submission Date Selector (defaults to today's date, persists during session)
   const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentDateFormatted())
@@ -164,10 +196,14 @@ export const DashboardPage: React.FC = () => {
     }
   }, [editDescriptionValue, isEditingDescription])
 
-  // Master Roll Number Range derived from CR Profile
+  // Master Roll Number Range derived from configured class saved student records or CR Profile fallback
   const rollNumbers = useMemo<(number | string)[]>(() => {
+    if (classSavedStudents.length > 0) {
+      return sortStudentsByRollNumberGridOrder(classSavedStudents).map((s) => s.rollNumber)
+    }
+
     if (profile?.dept_code) {
-      return generateRollNumbersList({
+      const generated = generateRollNumbersList({
         deptCode: profile.dept_code,
         startingRollNo: profile.starting_roll_no ?? '091',
         endingRollNo: profile.ending_roll_no ?? '180',
@@ -175,6 +211,7 @@ export const DashboardPage: React.FC = () => {
         leStartingRollNo: profile.le_starting_roll_no ?? null,
         leEndingRollNo: profile.le_ending_roll_no ?? null,
       })
+      return sortRollNumbersByGridOrder(generated)
     }
 
     // Fallback for legacy CR profiles without dept_code
@@ -198,15 +235,8 @@ export const DashboardPage: React.FC = () => {
         }
       }
     }
-    return list
-  }, [
-    profile?.dept_code,
-    profile?.starting_roll_no,
-    profile?.ending_roll_no,
-    profile?.le_dept_code,
-    profile?.le_starting_roll_no,
-    profile?.le_ending_roll_no,
-  ])
+    return sortRollNumbersByGridOrder(list)
+  }, [profile, classSavedStudents])
 
   const classStrength = rollNumbers.length
 
@@ -222,7 +252,7 @@ export const DashboardPage: React.FC = () => {
     return subjects.find((s) => s.id === selectedSubjectId) || null
   }, [subjects, selectedSubjectId])
 
-  // Load all authoritative dashboard data (tasks, submissions, and subjects)
+  // Load all authoritative dashboard data (shared tasks, submissions, saved class students, and subjects)
   const loadDashboardData = useCallback(async () => {
     try {
       setIsInitialLoading(true)
@@ -239,20 +269,42 @@ export const DashboardPage: React.FC = () => {
           })
         }
 
-        const [loadedTasks, loadedSubmissions, loadedSubjects] = await Promise.all([
-          taskService.getTasks(user.id),
-          taskService.getAllSubmissionsForCR(),
-          subjectService.getSubjects(profile?.department_id || undefined),
-        ])
+        // 1. Load authoritative subjects for this department
+        const loadedSubjects = await subjectService.getSubjects(profile?.department_id || undefined)
+        const subjectIds = loadedSubjects.map((s) => s.id)
+
+        // 2. Load saved student records and identify CR's class
+        let crClassId: string | null = profile?.section_id || null
+        let savedClassStudents: DepartmentStudent[] = []
+        if (profile?.department_id && profile?.class_name) {
+          try {
+            const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
+            if (cls) {
+              crClassId = cls.id
+              savedClassStudents = await departmentClassService.getStudentsForClass(profile.department_id, cls.id)
+            }
+          } catch (err) {
+            console.warn('[CR Dashboard] Could not load saved class students:', err)
+          }
+        }
+
+        // 3. Load shared tasks for all CR's subjects + any tasks created by CR user (scoped to CR's class)
+        const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+        const taskIds = loadedTasks.map((t) => t.id)
+
+        // 4. Load all submissions across these shared tasks
+        const loadedSubmissions = await taskService.getAllSubmissionsForTasks(taskIds)
 
         if (import.meta.env.DEV) {
-          console.log('[CR Dashboard Debug] Loaded subjects count:', loadedSubjects.length, loadedSubjects.map(s => s.name))
-          console.log('[CR Dashboard Debug] Loaded tasks count:', loadedTasks.length)
+          console.log('[CR Dashboard Debug] Loaded subjects count:', loadedSubjects.length)
+          console.log('[CR Dashboard Debug] Loaded shared tasks count:', loadedTasks.length)
+          console.log('[CR Dashboard Debug] Loaded saved class students count:', savedClassStudents.length)
         }
 
         setTasks(loadedTasks)
         setAllSubmissions(loadedSubmissions)
         setSubjects(loadedSubjects)
+        setClassSavedStudents(savedClassStudents)
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to connect to Supabase.'
@@ -261,7 +313,7 @@ export const DashboardPage: React.FC = () => {
     } finally {
       setIsInitialLoading(false)
     }
-  }, [user, profile?.department_id])
+  }, [user, profile?.department_id, profile?.class_name])
 
   // Initial Authoritative Load on Mount / Profile Change
   useEffect(() => {
@@ -275,15 +327,33 @@ export const DashboardPage: React.FC = () => {
               profileDepartmentId: profile?.department_id,
             })
           }
-          const [loadedTasks, loadedSubmissions, loadedSubjects] = await Promise.all([
-            taskService.getTasks(user.id),
-            taskService.getAllSubmissionsForCR(),
-            subjectService.getSubjects(profile?.department_id || undefined),
-          ])
+
+          const loadedSubjects = await subjectService.getSubjects(profile?.department_id || undefined)
+          const subjectIds = loadedSubjects.map((s) => s.id)
+
+          let crClassId: string | null = profile?.section_id || null
+          let savedClassStudents: DepartmentStudent[] = []
+          if (profile?.department_id && profile?.class_name) {
+            try {
+              const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
+              if (cls) {
+                crClassId = cls.id
+                savedClassStudents = await departmentClassService.getStudentsForClass(profile.department_id, cls.id)
+              }
+            } catch (err) {
+              console.warn('[CR Dashboard] Could not load saved class students:', err)
+            }
+          }
+
+          const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+          const taskIds = loadedTasks.map((t) => t.id)
+          const loadedSubmissions = await taskService.getAllSubmissionsForTasks(taskIds)
+
           if (isCancelled) return
           setTasks(loadedTasks)
           setAllSubmissions(loadedSubmissions)
           setSubjects(loadedSubjects)
+          setClassSavedStudents(savedClassStudents)
         }
       } catch (err: unknown) {
         if (isCancelled) return
@@ -301,7 +371,7 @@ export const DashboardPage: React.FC = () => {
     return () => {
       isCancelled = true
     }
-  }, [user?.id, profile?.department_id])
+  }, [user?.id, profile?.department_id, profile?.class_name])
 
   // Synchronize route and query parameter changes with selectedSubjectId
   useEffect(() => {
@@ -590,10 +660,19 @@ export const DashboardPage: React.FC = () => {
     const handleOnline = async () => {
       try {
         if (user?.id) {
-          const [freshTasks, freshAllSubs] = await Promise.all([
-            taskService.getTasks(user.id),
-            taskService.getAllSubmissionsForCR(),
-          ])
+          const subjectIds = subjects.map((s) => s.id)
+          let crClassId: string | null = profile?.section_id || null
+          if (profile?.department_id && profile?.class_name) {
+            try {
+              const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
+              if (cls) crClassId = cls.id
+            } catch {
+              // ignore
+            }
+          }
+          const freshTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+          const taskIds = freshTasks.map((t) => t.id)
+          const freshAllSubs = await taskService.getAllSubmissionsForTasks(taskIds)
           if (isSubscribed) {
             setTasks(freshTasks)
             setAllSubmissions(freshAllSubs)
@@ -676,24 +755,36 @@ export const DashboardPage: React.FC = () => {
 
     const submissionsMap = new Map<string, TaskSubmission>()
     taskSubmissions.forEach((sub) => {
-      submissionsMap.set(sub.rollNumber.toString(), sub)
+      submissionsMap.set(sub.rollNumber.toString().toUpperCase(), sub)
     })
 
-    return rollNumbers.map((roll) => {
-      const sub = submissionsMap.get(roll.toString())
+    const studentsByRoll = new Map<string, DepartmentStudent>()
+    classSavedStudents.forEach((std) => {
+      studentsByRoll.set(std.rollNumber.toString().toUpperCase(), std)
+    })
+
+    const mapped = rollNumbers.map((roll) => {
+      const rollStr = roll.toString()
+      const sub = submissionsMap.get(rollStr.toUpperCase())
       const isSubmitted = !!(sub && sub.submitted && sub.status === 'completed')
+      const studentMeta = studentsByRoll.get(rollStr.toUpperCase())
 
       return {
-        id: sub?.id || `student-roll-${roll}`,
-        classId: null,
+        id: sub?.id || studentMeta?.id || `student-roll-${roll}`,
+        classId: studentMeta?.classId || null,
         rollNumber: roll,
+        entryType: studentMeta?.entryType,
+        name: studentMeta?.name,
+        contact: studentMeta?.contact,
         submitted: isSubmitted,
         submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
         createdAt: sub?.createdAt || '',
         updatedAt: sub?.updatedAt || '',
       }
     })
-  }, [selectedTask, rollNumbers, taskSubmissions])
+
+    return sortStudentsByRollNumberGridOrder(mapped)
+  }, [selectedTask, rollNumbers, taskSubmissions, classSavedStudents])
 
   // Summary calculation for the currently selected task
   const currentTaskSummary: DashboardSummaryType = useMemo(() => {
@@ -803,9 +894,21 @@ export const DashboardPage: React.FC = () => {
         ? null
         : (activeModalSubjectId || selectedSubjectId || input.subjectId || null)
 
+      let taskClassId: string | null = profile?.section_id || null
+      if (profile?.department_id && profile?.class_name) {
+        try {
+          const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
+          if (cls) taskClassId = cls.id
+        } catch {
+          // ignore
+        }
+      }
+
       const taskInput: CreateTaskInput = {
         ...input,
         subjectId: targetSubjectId,
+        classId: taskClassId,
+        classIds: taskClassId ? [taskClassId] : [],
       }
       const newTask = await taskService.createTask(taskInput, user.id)
 
@@ -1223,6 +1326,55 @@ export const DashboardPage: React.FC = () => {
         />
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+          {/* Dismissible First-Login Password Change Prompt */}
+          {profile?.must_change_password && !isPasswordPromptDismissed && (
+            <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 rounded-2xl p-4 sm:p-5 shadow-xs relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in duration-200">
+              <div className="flex items-start gap-3.5 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 shadow-2xs">
+                  <ShieldAlert className="w-5 h-5 text-amber-700" />
+                </div>
+                <div className="space-y-1 min-w-0 flex-1">
+                  <h3 className="text-sm font-bold text-amber-950 flex items-center gap-2">
+                    <span>Set Your Personal Password</span>
+                    <span className="text-[10px] uppercase font-bold tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded-full">
+                      Recommended
+                    </span>
+                  </h3>
+                  <p className="text-xs text-amber-800/90 leading-relaxed">
+                    You are signed in with an admin-assigned temporary password. For your account security, please update it to a secure personal password.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-amber-200/60">
+                <button
+                  type="button"
+                  onClick={handleDismissPasswordPrompt}
+                  className="px-3.5 py-2 text-xs font-semibold text-amber-800 hover:text-amber-950 hover:bg-amber-100/70 rounded-xl transition-all cursor-pointer"
+                >
+                  Maybe later
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/change-password')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>Change password</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDismissPasswordPrompt}
+                  className="p-1.5 text-amber-700 hover:text-amber-900 hover:bg-amber-100/80 rounded-lg transition-colors cursor-pointer"
+                  title="Close prompt"
+                  aria-label="Close prompt"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
           {errorMessage && (
             <ErrorMessage
               message={errorMessage}

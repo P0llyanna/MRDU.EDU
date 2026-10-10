@@ -1,12 +1,23 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import mrLogo from '../assets/MRlogo.png'
 import { authService } from '../services/authService'
-import { departmentService, generateClassNames } from '../services/departmentService'
-import { subjectService } from '../services/subjectService'
+import { departmentService } from '../services/departmentService'
 import type { CRProfile } from '../types/auth'
-import type { Department, DepartmentSection, Subject } from '../types'
+import type {
+  Department,
+  DepartmentSection,
+  Subject,
+  FacultyProfile,
+  FacultyAssignment,
+  AcademicYear,
+  DepartmentClass,
+} from '../types'
+import { facultyService } from '../services/facultyService'
+import { academicYearService } from '../services/academicYearService'
+import { departmentSubjectService } from '../services/departmentSubjectService'
+import { departmentClassService } from '../services/departmentClassService'
 import {
   Shield,
   UserPlus,
@@ -29,7 +40,14 @@ import {
   Trash2,
   Building2,
   Plus,
-  Check,
+  ChevronRight,
+  GraduationCap,
+  UserCheck,
+  UserX,
+  Layers,
+  Calendar,
+  Eye,
+  EyeOff,
 } from 'lucide-react'
 
 import {
@@ -38,7 +56,7 @@ import {
   padRollNumber,
 } from '../utils/rollNumber'
 
-type AdminTab = 'crs' | 'departments' | 'subjects'
+type AdminTab = 'crs' | 'departments' | 'faculty'
 
 interface RollNumbersPreviewProps {
   deptCode: string
@@ -184,6 +202,7 @@ const RollNumbersPreview: React.FC<RollNumbersPreviewProps> = ({
 }
 
 export const AdminPage: React.FC = () => {
+  const navigate = useNavigate()
   const { user, profile, role, isAdminDev, adminLogin, adminLogout, signOut, isLoading: authLoading } = useAuth()
 
   // Navigation tab
@@ -206,11 +225,14 @@ export const AdminPage: React.FC = () => {
   const [isLoadingDepts, setIsLoadingDepts] = useState(false)
   const [deptError, setDeptError] = useState<string | null>(null)
 
-  // Subjects State
-  const [subjects, setSubjects] = useState<Subject[]>([])
-  const [isLoadingSubjects, setIsLoadingSubjects] = useState(false)
-  const [subjectError, setSubjectError] = useState<string | null>(null)
-  const [selectedDeptFilter, setSelectedDeptFilter] = useState<string>('all')
+  // Faculty Accounts State
+  const [facultyList, setFacultyList] = useState<FacultyProfile[]>([])
+  const [isLoadingFaculty, setIsLoadingFaculty] = useState(false)
+  const [facultyError, setFacultyError] = useState<string | null>(null)
+  const [facultySearchQuery, setFacultySearchQuery] = useState('')
+  const [facultyDeptFilter, setFacultyDeptFilter] = useState<string>('all')
+  const [facultyStatusFilter, setFacultyStatusFilter] = useState<'all' | 'active' | 'deactivated'>('all')
+  const [togglingFacultyId, setTogglingFacultyId] = useState<string | null>(null)
 
   // Toast / Alert banner
   const [dashboardAlert, setDashboardAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
@@ -290,14 +312,14 @@ export const AdminPage: React.FC = () => {
   // 5. Create Department Modal
   const [isCreateDeptModalOpen, setIsCreateDeptModalOpen] = useState(false)
   const [newDeptName, setNewDeptName] = useState('')
-  const [newDeptSectionCount, setNewDeptSectionCount] = useState('4')
+  const [newDeptCode, setNewDeptCode] = useState('')
   const [isSubmittingDept, setIsSubmittingDept] = useState(false)
   const [createDeptError, setCreateDeptError] = useState<string | null>(null)
 
   // 6. Edit Department Modal
   const [editTargetDept, setEditTargetDept] = useState<Department | null>(null)
   const [editDeptName, setEditDeptName] = useState('')
-  const [editDeptSectionCount, setEditDeptSectionCount] = useState('4')
+  const [editDeptCode, setEditDeptCode] = useState('')
   const [isSubmittingEditDept, setIsSubmittingEditDept] = useState(false)
   const [editDeptError, setEditDeptError] = useState<string | null>(null)
 
@@ -306,25 +328,39 @@ export const AdminPage: React.FC = () => {
   const [isDeletingDept, setIsDeletingDept] = useState(false)
   const [deleteDeptError, setDeleteDeptError] = useState<string | null>(null)
 
-  // 8. Create Subject Modal
-  const [isCreateSubModalOpen, setIsCreateSubModalOpen] = useState(false)
-  const [newSubDeptId, setNewSubDeptId] = useState('')
-  const [newSubName, setNewSubName] = useState('')
-  const [newSubCode, setNewSubCode] = useState('')
-  const [isSubmittingSub, setIsSubmittingSub] = useState(false)
-  const [createSubError, setCreateSubError] = useState<string | null>(null)
+  // 8. Faculty Account Management State
+  const [isAddFacultyModalOpen, setIsAddFacultyModalOpen] = useState(false)
+  const [editTargetFaculty, setEditTargetFaculty] = useState<FacultyProfile | null>(null)
+  const [isSubmittingFaculty, setIsSubmittingFaculty] = useState(false)
+  const [facultyFormError, setFacultyFormError] = useState<string | null>(null)
 
-  // 9. Edit Subject Modal
-  const [editTargetSub, setEditTargetSub] = useState<Subject | null>(null)
-  const [editSubName, setEditSubName] = useState('')
-  const [editSubCode, setEditSubCode] = useState('')
-  const [isSubmittingEditSub, setIsSubmittingEditSub] = useState(false)
-  const [editSubError, setEditSubError] = useState<string | null>(null)
+  // Faculty Form Inputs
+  const [facultyFormName, setFacultyFormName] = useState('')
+  const [facultyFormUsername, setFacultyFormUsername] = useState('')
+  const [facultyFormPassword, setFacultyFormPassword] = useState('')
+  const [facultyFormShowPassword, setFacultyFormShowPassword] = useState(false)
+  const [selectedDeptIds, setSelectedDeptIds] = useState<string[]>([])
+  const [selectedYearIds, setSelectedYearIds] = useState<{ deptId: string; yearId: string }[]>([])
+  const [selectedSubjIds, setSelectedSubjIds] = useState<{ deptId: string; yearId: string; subjectId: string }[]>([])
+  const [selectedClassIds, setSelectedClassIds] = useState<{ deptId: string; yearId: string; classId: string }[]>([])
 
-  // 10. Delete Subject Modal
-  const [deleteTargetSub, setDeleteTargetSub] = useState<Subject | null>(null)
-  const [isDeletingSub, setIsDeletingSub] = useState(false)
-  const [deleteSubError, setDeleteSubError] = useState<string | null>(null)
+  // Dependent Options Caches
+  const [academicYearsMap, setAcademicYearsMap] = useState<Record<string, AcademicYear[]>>({})
+  const [subjectsMap, setSubjectsMap] = useState<Record<string, Subject[]>>({})
+  const [classesMap, setClassesMap] = useState<Record<string, DepartmentClass[]>>({})
+  const [loadingDeptYears, setLoadingDeptYears] = useState<Record<string, boolean>>({})
+  const [loadingYearDetails, setLoadingYearDetails] = useState<Record<string, boolean>>({})
+
+  // 9. Reset Faculty Password Modal
+  const [resetTargetFaculty, setResetTargetFaculty] = useState<FacultyProfile | null>(null)
+  const [resetFacultyPasswordInput, setResetFacultyPasswordInput] = useState('')
+  const [isResettingFacultyPassword, setIsResettingFacultyPassword] = useState(false)
+  const [resetFacultyPasswordError, setResetFacultyPasswordError] = useState<string | null>(null)
+
+  // 10. Delete Faculty Confirmation Modal
+  const [deleteTargetFaculty, setDeleteTargetFaculty] = useState<FacultyProfile | null>(null)
+  const [isDeletingFaculty, setIsDeletingFaculty] = useState(false)
+  const [deleteFacultyError, setDeleteFacultyError] = useState<string | null>(null)
 
   // ----------------------------------------------------
   // Data Fetching
@@ -362,23 +398,23 @@ export const AdminPage: React.FC = () => {
     }
   }, [])
 
-  const loadSubjects = useCallback(async () => {
+  const loadFaculty = useCallback(async () => {
     try {
-      setIsLoadingSubjects(true)
-      setSubjectError(null)
-      const subData = await subjectService.getSubjects()
-      setSubjects(subData)
+      setIsLoadingFaculty(true)
+      setFacultyError(null)
+      const data = await facultyService.getFacultyList()
+      setFacultyList(data)
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to fetch subjects.'
-      setSubjectError(msg)
+      const msg = err instanceof Error ? err.message : 'Failed to fetch faculty accounts.'
+      setFacultyError(msg)
     } finally {
-      setIsLoadingSubjects(false)
+      setIsLoadingFaculty(false)
     }
   }, [])
 
   const loadAllData = useCallback(async () => {
-    await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadSubjects()])
-  }, [loadCRUsers, loadDepartmentsAndSections, loadSubjects])
+    await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty()])
+  }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty])
 
   useEffect(() => {
     if (isAdminDev) {
@@ -402,7 +438,7 @@ export const AdminPage: React.FC = () => {
 
   const handleOpenCreateDept = () => {
     setNewDeptName('')
-    setNewDeptSectionCount('4')
+    setNewDeptCode('')
     setCreateDeptError(null)
     setIsCreateDeptModalOpen(true)
   }
@@ -411,27 +447,45 @@ export const AdminPage: React.FC = () => {
     e.preventDefault()
     setCreateDeptError(null)
 
-    const cleanName = newDeptName.trim().toUpperCase()
+    const cleanName = newDeptName.trim()
     if (!cleanName) {
-      setCreateDeptError('Department Name cannot be empty.')
+      setCreateDeptError('Department name is required.')
       return
     }
 
-    const count = parseInt(newDeptSectionCount, 10)
-    if (isNaN(count) || count <= 0) {
-      setCreateDeptError('Number of Sections must be a positive integer.')
+    // Prevent duplicate department name (case-insensitive)
+    const duplicateName = departments.some(
+      (d) => d.name.trim().toLowerCase() === cleanName.toLowerCase()
+    )
+    if (duplicateName) {
+      setCreateDeptError(`A department with the name "${cleanName}" already exists.`)
       return
+    }
+
+    // Prevent duplicate department code (case-insensitive) if provided
+    const cleanCode = newDeptCode.trim().toUpperCase() || null
+    if (cleanCode) {
+      const duplicateCode = departments.some(
+        (d) => (d.code && d.code.trim().toUpperCase() === cleanCode) ||
+               (d.name.trim().toUpperCase() === cleanCode)
+      )
+      if (duplicateCode) {
+        setCreateDeptError(`A department with the short code "${cleanCode}" already exists.`)
+        return
+      }
     }
 
     try {
       setIsSubmittingDept(true)
-      const res = await departmentService.createDepartment(cleanName, count)
+      const res = await departmentService.createDepartment(cleanName, cleanCode)
       setDepartments((prev) => [...prev, res.department].sort((a, b) => a.name.localeCompare(b.name)))
-      setSections((prev) => [...prev, ...res.sections])
+      if (res.sections && res.sections.length > 0) {
+        setSections((prev) => [...prev, ...res.sections])
+      }
       setIsCreateDeptModalOpen(false)
       setDashboardAlert({
         type: 'success',
-        message: `Department "${res.department.name}" with ${res.department.sectionCount} sections created successfully.`,
+        message: `Department "${res.department.name}" created successfully.`,
       })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create department.'
@@ -444,7 +498,7 @@ export const AdminPage: React.FC = () => {
   const handleOpenEditDept = (dept: Department) => {
     setEditTargetDept(dept)
     setEditDeptName(dept.name)
-    setEditDeptSectionCount(dept.sectionCount.toString())
+    setEditDeptCode(dept.code || '')
     setEditDeptError(null)
   }
 
@@ -453,24 +507,45 @@ export const AdminPage: React.FC = () => {
     if (!editTargetDept) return
     setEditDeptError(null)
 
-    const cleanName = editDeptName.trim().toUpperCase()
+    const cleanName = editDeptName.trim()
     if (!cleanName) {
-      setEditDeptError('Department Name cannot be empty.')
+      setEditDeptError('Department name is required.')
       return
     }
 
-    const count = parseInt(editDeptSectionCount, 10)
-    if (isNaN(count) || count <= 0) {
-      setEditDeptError('Number of Sections must be a positive integer.')
+    // Prevent duplicate department name against other departments (case-insensitive)
+    const duplicateName = departments.some(
+      (d) => d.id !== editTargetDept.id && d.name.trim().toLowerCase() === cleanName.toLowerCase()
+    )
+    if (duplicateName) {
+      setEditDeptError(`A department with the name "${cleanName}" already exists.`)
       return
+    }
+
+    // Prevent duplicate short code against other departments (case-insensitive) if provided
+    const cleanCode = editDeptCode.trim().toUpperCase() || null
+    if (cleanCode) {
+      const duplicateCode = departments.some(
+        (d) => d.id !== editTargetDept.id && (
+          (d.code && d.code.trim().toUpperCase() === cleanCode) ||
+          (d.name.trim().toUpperCase() === cleanCode)
+        )
+      )
+      if (duplicateCode) {
+        setEditDeptError(`A department with the short code "${cleanCode}" already exists.`)
+        return
+      }
     }
 
     try {
       setIsSubmittingEditDept(true)
       const res = await departmentService.updateDepartment(
         editTargetDept.id,
-        count,
-        cleanName !== editTargetDept.name ? cleanName : undefined
+        {
+          name: cleanName,
+          code: cleanCode,
+          sectionCount: editTargetDept.sectionCount,
+        }
       )
       setDepartments((prev) =>
         prev.map((d) => (d.id === editTargetDept.id ? res.department : d)).sort((a, b) => a.name.localeCompare(b.name))
@@ -498,7 +573,6 @@ export const AdminPage: React.FC = () => {
       await departmentService.deleteDepartment(deleteTargetDept.id)
       setDepartments((prev) => prev.filter((d) => d.id !== deleteTargetDept.id))
       setSections((prev) => prev.filter((s) => s.departmentId !== deleteTargetDept.id))
-      setSubjects((prev) => prev.filter((s) => s.departmentId !== deleteTargetDept.id))
       const deptName = deleteTargetDept.name
       setDeleteTargetDept(null)
       setDashboardAlert({
@@ -514,103 +588,362 @@ export const AdminPage: React.FC = () => {
   }
 
   // ----------------------------------------------------
-  // Subject Actions
+  // Faculty Actions & Dependent Options
   // ----------------------------------------------------
 
-  const handleOpenCreateSubject = (deptId?: string) => {
-    const defaultDeptId = deptId || (selectedDeptFilter !== 'all' ? selectedDeptFilter : (departments[0]?.id ?? ''))
-    setNewSubDeptId(defaultDeptId)
-    setNewSubName('')
-    setNewSubCode('')
-    setCreateSubError(null)
-    setIsCreateSubModalOpen(true)
-  }
-
-  const handleCreateSubject = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setCreateSubError(null)
-
-    if (!newSubDeptId) {
-      setCreateSubError('Please select a department.')
-      return
-    }
-    if (!newSubName.trim()) {
-      setCreateSubError('Subject name cannot be empty.')
-      return
-    }
-
+  const loadOptionsForDept = useCallback(async (deptId: string) => {
+    if (!deptId) return
+    setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
     try {
-      setIsSubmittingSub(true)
-      const newSub = await subjectService.createSubject(newSubDeptId, newSubName.trim(), newSubCode.trim() || null)
-      setSubjects((prev) => [...prev, newSub].sort((a, b) => a.name.localeCompare(b.name)))
-      if (selectedDeptFilter !== 'all' && selectedDeptFilter !== newSubDeptId) {
-        setSelectedDeptFilter(newSubDeptId)
+      const years = await academicYearService.getYearsByDepartment(deptId)
+      setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
+    } catch (err) {
+      console.error(`Failed to load academic years for department ${deptId}:`, err)
+    } finally {
+      setLoadingDeptYears((prev) => ({ ...prev, [deptId]: false }))
+    }
+  }, [])
+
+  const loadOptionsForYear = useCallback(async (deptId: string, yearId: string) => {
+    if (!deptId || !yearId) return
+    const key = `${deptId}:${yearId}`
+    setLoadingYearDetails((prev) => ({ ...prev, [key]: true }))
+    try {
+      const [subjs, cls] = await Promise.all([
+        departmentSubjectService.getSubjects(deptId, yearId),
+        departmentClassService.getClasses(deptId, yearId),
+      ])
+      setSubjectsMap((prev) => ({ ...prev, [key]: subjs }))
+      setClassesMap((prev) => ({ ...prev, [key]: cls }))
+    } catch (err) {
+      console.error(`Failed to load subjects and classes for ${key}:`, err)
+    } finally {
+      setLoadingYearDetails((prev) => ({ ...prev, [key]: false }))
+    }
+  }, [])
+
+  const handleOpenAddFaculty = useCallback(() => {
+    setFacultyFormName('')
+    setFacultyFormUsername('')
+    setFacultyFormPassword('')
+    setFacultyFormShowPassword(false)
+    setSelectedDeptIds([])
+    setSelectedYearIds([])
+    setSelectedSubjIds([])
+    setSelectedClassIds([])
+    setFacultyFormError(null)
+    setEditTargetFaculty(null)
+    setIsAddFacultyModalOpen(true)
+  }, [])
+
+  const handleOpenEditFaculty = useCallback(
+    (faculty: FacultyProfile) => {
+      setEditTargetFaculty(faculty)
+      setFacultyFormName(faculty.name)
+      setFacultyFormUsername(faculty.username)
+      setFacultyFormPassword('')
+      setFacultyFormShowPassword(false)
+      setSelectedDeptIds([...faculty.departmentIds])
+
+      const yList: { deptId: string; yearId: string }[] = []
+      const sList: { deptId: string; yearId: string; subjectId: string }[] = []
+      const cList: { deptId: string; yearId: string; classId: string }[] = []
+
+      for (const a of faculty.assignments) {
+        if (a.yearId) {
+          if (!yList.some((y) => y.deptId === a.departmentId && y.yearId === a.yearId)) {
+            yList.push({ deptId: a.departmentId, yearId: a.yearId })
+          }
+          if (a.subjectId) {
+            if (!sList.some((s) => s.deptId === a.departmentId && s.yearId === a.yearId && s.subjectId === a.subjectId)) {
+              sList.push({ deptId: a.departmentId, yearId: a.yearId, subjectId: a.subjectId })
+            }
+          }
+          if (a.classId) {
+            if (!cList.some((c) => c.deptId === a.departmentId && c.yearId === a.yearId && c.classId === a.classId)) {
+              cList.push({ deptId: a.departmentId, yearId: a.yearId, classId: a.classId })
+            }
+          }
+        }
       }
-      setIsCreateSubModalOpen(false)
-      setDashboardAlert({
-        type: 'success',
-        message: `Subject "${newSub.name}" created successfully.`,
-      })
+
+      setSelectedYearIds(yList)
+      setSelectedSubjIds(sList)
+      setSelectedClassIds(cList)
+      setFacultyFormError(null)
+      setIsAddFacultyModalOpen(true)
+
+      // Preload options
+      for (const deptId of faculty.departmentIds) {
+        loadOptionsForDept(deptId)
+        const deptYears = yList.filter((y) => y.deptId === deptId)
+        for (const y of deptYears) {
+          loadOptionsForYear(deptId, y.yearId)
+        }
+      }
+    },
+    [loadOptionsForDept, loadOptionsForYear]
+  )
+
+  const handleToggleDept = (deptId: string) => {
+    setSelectedDeptIds((prev) => {
+      const isSelected = prev.includes(deptId)
+      if (isSelected) {
+        setSelectedYearIds((yPrev) => yPrev.filter((y) => y.deptId !== deptId))
+        setSelectedSubjIds((sPrev) => sPrev.filter((s) => s.deptId !== deptId))
+        setSelectedClassIds((cPrev) => cPrev.filter((c) => c.deptId !== deptId))
+        return prev.filter((id) => id !== deptId)
+      } else {
+        loadOptionsForDept(deptId)
+        return [...prev, deptId]
+      }
+    })
+  }
+
+  const handleToggleYear = (deptId: string, yearId: string) => {
+    setSelectedYearIds((prev) => {
+      const exists = prev.some((y) => y.deptId === deptId && y.yearId === yearId)
+      if (exists) {
+        setSelectedSubjIds((sPrev) => sPrev.filter((s) => !(s.deptId === deptId && s.yearId === yearId)))
+        setSelectedClassIds((cPrev) => cPrev.filter((c) => !(c.deptId === deptId && c.yearId === yearId)))
+        return prev.filter((y) => !(y.deptId === deptId && y.yearId === yearId))
+      } else {
+        loadOptionsForYear(deptId, yearId)
+        return [...prev, { deptId, yearId }]
+      }
+    })
+  }
+
+  const handleToggleSubject = (deptId: string, yearId: string, subjectId: string) => {
+    setSelectedSubjIds((prev) => {
+      const exists = prev.some((s) => s.deptId === deptId && s.yearId === yearId && s.subjectId === subjectId)
+      if (exists) {
+        return prev.filter((s) => !(s.deptId === deptId && s.yearId === yearId && s.subjectId === subjectId))
+      } else {
+        return [...prev, { deptId, yearId, subjectId }]
+      }
+    })
+  }
+
+  const handleToggleClass = (deptId: string, yearId: string, classId: string) => {
+    setSelectedClassIds((prev) => {
+      const exists = prev.some((c) => c.deptId === deptId && c.yearId === yearId && c.classId === classId)
+      if (exists) {
+        return prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId && c.classId === classId))
+      } else {
+        return [...prev, { deptId, yearId, classId }]
+      }
+    })
+  }
+
+  const handleSelectAllSubjects = (deptId: string, yearId: string, subjs: Subject[]) => {
+    setSelectedSubjIds((prev) => {
+      const existing = prev.filter((s) => !(s.deptId === deptId && s.yearId === yearId))
+      const toAdd = subjs.map((s) => ({ deptId, yearId, subjectId: s.id }))
+      return [...existing, ...toAdd]
+    })
+  }
+
+  const handleClearSubjects = (deptId: string, yearId: string) => {
+    setSelectedSubjIds((prev) => prev.filter((s) => !(s.deptId === deptId && s.yearId === yearId)))
+  }
+
+  const handleSelectAllClasses = (deptId: string, yearId: string, classes: DepartmentClass[]) => {
+    setSelectedClassIds((prev) => {
+      const existing = prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId))
+      const toAdd = classes.map((c) => ({ deptId, yearId, classId: c.id }))
+      return [...existing, ...toAdd]
+    })
+  }
+
+  const handleClearClasses = (deptId: string, yearId: string) => {
+    setSelectedClassIds((prev) => prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId)))
+  }
+
+  const handleSaveFaculty = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setFacultyFormError(null)
+
+    const cleanName = facultyFormName.trim()
+    const cleanUsername = facultyFormUsername.trim().toLowerCase()
+    const password = facultyFormPassword
+
+    if (!cleanName) {
+      setFacultyFormError('Faculty name cannot be empty.')
+      return
+    }
+    if (!cleanUsername) {
+      setFacultyFormError('Username cannot be empty.')
+      return
+    }
+    if (!/^[a-z0-9_.-]{2,50}$/.test(cleanUsername)) {
+      setFacultyFormError(
+        'Username must be 2-50 characters with only lowercase letters, numbers, underscores, hyphens, or dots.'
+      )
+      return
+    }
+
+    if (!editTargetFaculty) {
+      if (!password || password.length < 6) {
+        setFacultyFormError('Initial password must be at least 6 characters long.')
+        return
+      }
+    } else {
+      if (password && password.length < 6) {
+        setFacultyFormError('New password must be at least 6 characters long.')
+        return
+      }
+    }
+
+    if (selectedDeptIds.length === 0) {
+      setFacultyFormError('Please assign at least one department to the faculty member.')
+      return
+    }
+
+    // Build unified assignments array
+    const assignments: FacultyAssignment[] = []
+
+    for (const deptId of selectedDeptIds) {
+      const deptYears = selectedYearIds.filter((y) => y.deptId === deptId)
+      if (deptYears.length === 0) {
+        assignments.push({ departmentId: deptId, yearId: '' })
+        continue
+      }
+
+      for (const y of deptYears) {
+        const ySubjs = selectedSubjIds.filter((s) => s.deptId === deptId && s.yearId === y.yearId)
+        const yClasses = selectedClassIds.filter((c) => c.deptId === deptId && c.yearId === y.yearId)
+
+        for (const s of ySubjs) {
+          assignments.push({
+            departmentId: deptId,
+            yearId: y.yearId,
+            subjectId: s.subjectId,
+          })
+        }
+        for (const c of yClasses) {
+          assignments.push({
+            departmentId: deptId,
+            yearId: y.yearId,
+            classId: c.classId,
+          })
+        }
+
+        if (ySubjs.length === 0 && yClasses.length === 0) {
+          assignments.push({
+            departmentId: deptId,
+            yearId: y.yearId,
+          })
+        }
+      }
+    }
+
+    try {
+      setIsSubmittingFaculty(true)
+      if (editTargetFaculty) {
+        const updated = await facultyService.updateFaculty(editTargetFaculty.id, {
+          name: cleanName,
+          username: cleanUsername,
+          password: password ? password : undefined,
+          departmentIds: selectedDeptIds,
+          assignments,
+        })
+        setFacultyList((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
+        setIsAddFacultyModalOpen(false)
+        setEditTargetFaculty(null)
+        setDashboardAlert({
+          type: 'success',
+          message: `Faculty account "@${updated.username}" updated successfully.`,
+        })
+      } else {
+        const created = await facultyService.createFaculty({
+          name: cleanName,
+          username: cleanUsername,
+          password,
+          departmentIds: selectedDeptIds,
+          assignments,
+        })
+        setFacultyList((prev) => [created, ...prev.filter((f) => f.id !== created.id)])
+        setIsAddFacultyModalOpen(false)
+        setDashboardAlert({
+          type: 'success',
+          message: `Faculty account "@${created.username}" created successfully.`,
+        })
+      }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to create subject.'
-      setCreateSubError(msg)
+      const msg = err instanceof Error ? err.message : 'Failed to save faculty account.'
+      setFacultyFormError(msg)
     } finally {
-      setIsSubmittingSub(false)
+      setIsSubmittingFaculty(false)
     }
   }
 
-  const handleOpenEditSubject = (sub: Subject) => {
-    setEditTargetSub(sub)
-    setEditSubName(sub.name)
-    setEditSubCode(sub.code || '')
-    setEditSubError(null)
+  const handleToggleFacultyStatus = async (faculty: FacultyProfile) => {
+    try {
+      setTogglingFacultyId(faculty.id)
+      const updated = await facultyService.toggleFacultyStatus(faculty.id)
+      setFacultyList((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
+      setDashboardAlert({
+        type: 'success',
+        message: `Faculty account "@${updated.username}" is now ${updated.isActive ? 'Active' : 'Deactivated'}.`,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to toggle faculty status.'
+      setDashboardAlert({
+        type: 'error',
+        message: msg,
+      })
+    } finally {
+      setTogglingFacultyId(null)
+    }
   }
 
-  const handleUpdateSubject = async (e: React.FormEvent) => {
+  const handleResetFacultyPassword = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!editTargetSub) return
-    setEditSubError(null)
+    if (!resetTargetFaculty) return
+    setResetFacultyPasswordError(null)
 
-    if (!editSubName.trim()) {
-      setEditSubError('Subject name cannot be empty.')
+    if (!resetFacultyPasswordInput || resetFacultyPasswordInput.length < 6) {
+      setResetFacultyPasswordError('New password must be at least 6 characters long.')
       return
     }
 
     try {
-      setIsSubmittingEditSub(true)
-      const updated = await subjectService.updateSubject(editTargetSub.id, editSubName.trim(), editSubCode.trim() || null)
-      setSubjects((prev) => prev.map((s) => (s.id === editTargetSub.id ? updated : s)))
-      setEditTargetSub(null)
+      setIsResettingFacultyPassword(true)
+      await facultyService.resetFacultyPassword(resetTargetFaculty.id, resetFacultyPasswordInput)
+      const username = resetTargetFaculty.username
+      setResetTargetFaculty(null)
+      setResetFacultyPasswordInput('')
       setDashboardAlert({
         type: 'success',
-        message: `Subject "${updated.name}" updated successfully.`,
+        message: `Password for @${username} has been reset successfully.`,
       })
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update subject.'
-      setEditSubError(msg)
+      const msg = err instanceof Error ? err.message : 'Failed to reset faculty password.'
+      setResetFacultyPasswordError(msg)
     } finally {
-      setIsSubmittingEditSub(false)
+      setIsResettingFacultyPassword(false)
     }
   }
 
-  const handleDeleteSubject = async () => {
-    if (!deleteTargetSub) return
+  const handleDeleteFaculty = async () => {
+    if (!deleteTargetFaculty) return
     try {
-      setIsDeletingSub(true)
-      setDeleteSubError(null)
-      await subjectService.deleteSubject(deleteTargetSub.id)
-      setSubjects((prev) => prev.filter((s) => s.id !== deleteTargetSub.id))
-      const subName = deleteTargetSub.name
-      setDeleteTargetSub(null)
+      setIsDeletingFaculty(true)
+      setDeleteFacultyError(null)
+      await facultyService.deleteFaculty(deleteTargetFaculty.id)
+      setFacultyList((prev) => prev.filter((f) => f.id !== deleteTargetFaculty.id))
+      const username = deleteTargetFaculty.username
+      setDeleteTargetFaculty(null)
       setDashboardAlert({
         type: 'success',
-        message: `Subject "${subName}" deleted successfully.`,
+        message: `Faculty account "@${username}" deleted successfully.`,
       })
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to delete subject.'
-      setDeleteSubError(msg)
+      const msg = err instanceof Error ? err.message : 'Failed to delete faculty account.'
+      setDeleteFacultyError(msg)
     } finally {
-      setIsDeletingSub(false)
+      setIsDeletingFaculty(false)
     }
   }
 
@@ -1031,11 +1364,23 @@ export const AdminPage: React.FC = () => {
     )
   })
 
-  // Filtered Subjects
-  const filteredSubjects = subjects.filter((s) => {
-    if (selectedDeptFilter === 'all') return true
-    return s.departmentId === selectedDeptFilter
-  })
+  // Filtered Faculty
+  const filteredFaculty = useMemo(() => {
+    return facultyList.filter((fac) => {
+      if (facultySearchQuery.trim()) {
+        const q = facultySearchQuery.toLowerCase()
+        const matchesName = fac.name.toLowerCase().includes(q)
+        const matchesUser = fac.username.toLowerCase().includes(q)
+        if (!matchesName && !matchesUser) return false
+      }
+      if (facultyDeptFilter !== 'all') {
+        if (!fac.departmentIds.includes(facultyDeptFilter)) return false
+      }
+      if (facultyStatusFilter === 'active' && !fac.isActive) return false
+      if (facultyStatusFilter === 'deactivated' && fac.isActive) return false
+      return true
+    })
+  }, [facultyList, facultySearchQuery, facultyDeptFilter, facultyStatusFilter])
 
   // Auth Loading
   if (authLoading) {
@@ -1081,6 +1426,40 @@ export const AdminPage: React.FC = () => {
     )
   }
 
+  // Faculty trying to view Admin Portal
+  if (user && role === 'faculty') {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4 font-sans selection:bg-emerald-500 selection:text-white">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+          <div className="w-14 h-14 bg-rose-50 text-rose-600 rounded-2xl flex items-center justify-center mx-auto shadow-sm">
+            <ShieldAlert className="w-8 h-8" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900">Access Restricted</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            You are currently authenticated as a Faculty member (<strong className="text-slate-800">@{profile?.username || 'user'}</strong>). The Administrator Portal is strictly restricted to institution administrators.
+          </p>
+          <div className="pt-3 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <Link
+              to="/faculty-dashboard"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition-all"
+            >
+              Go to Faculty Dashboard
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                await signOut()
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition-colors cursor-pointer"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   // Admin Login Screen
   if (!isAdminDev) {
     return (
@@ -1103,7 +1482,7 @@ export const AdminPage: React.FC = () => {
             Administrator Authentication
           </h2>
           <p className="mt-2 text-center text-xs text-slate-500">
-            Sign in to manage Departments, Classes, Subjects, and Class Representatives.
+            Sign in to manage Departments, Classes, Faculty, and Class Representatives.
           </p>
         </div>
 
@@ -1196,18 +1575,6 @@ export const AdminPage: React.FC = () => {
   // Logged In Admin Dashboard
   const pendingPasswordCount = crList.filter((cr) => cr.must_change_password).length
 
-  // Live Section Preview for Create Department Form
-  const previewCreatedSections = generateClassNames(
-    newDeptName,
-    parseInt(newDeptSectionCount, 10) || 0
-  )
-
-  // Live Section Preview for Edit Department Form
-  const previewEditSections = generateClassNames(
-    editDeptName,
-    parseInt(editDeptSectionCount, 10) || 0
-  )
-
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">
       {/* Admin Header */}
@@ -1229,7 +1596,7 @@ export const AdminPage: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Department, Class, Subject & CR Management
+                Department, Class, Faculty & CR Management
               </p>
             </div>
           </div>
@@ -1301,21 +1668,21 @@ export const AdminPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setActiveTab('subjects')}
+              onClick={() => setActiveTab('faculty')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'subjects'
+                activeTab === 'faculty'
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
-              <BookOpen className="w-4 h-4" />
-              <span>Subjects</span>
+              <GraduationCap className="w-4 h-4" />
+              <span>Faculty</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] ${
-                  activeTab === 'subjects' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                  activeTab === 'faculty' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
                 }`}
               >
-                {subjects.length}
+                {facultyList.length}
               </span>
             </button>
           </div>
@@ -1343,14 +1710,14 @@ export const AdminPage: React.FC = () => {
               </button>
             )}
 
-            {activeTab === 'subjects' && (
+            {activeTab === 'faculty' && (
               <button
                 type="button"
-                onClick={() => handleOpenCreateSubject()}
+                onClick={handleOpenAddFaculty}
                 className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>+ Add Subject</span>
+                <UserPlus className="w-4 h-4" />
+                <span>+ Add Faculty</span>
               </button>
             )}
           </div>
@@ -1636,10 +2003,10 @@ export const AdminPage: React.FC = () => {
               <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
                 <div>
                   <h2 className="text-base font-bold text-slate-900">
-                    Departments & Configured Sections
+                    Departments & Classes
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Each department automatically generates class options (e.g. CSE-A, CSE-B).
+                    Create and manage academic departments, classes, and associated subjects.
                   </p>
                 </div>
 
@@ -1671,161 +2038,74 @@ export const AdminPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 {isLoadingDepts && departments.length === 0 ? (
-                  <div className="col-span-2 py-12 text-center text-slate-500">
+                  <div className="col-span-full py-12 text-center text-slate-500">
                     <Loader2 className="w-6 h-6 animate-spin text-emerald-600 mx-auto mb-2" />
                     Loading departments...
                   </div>
                 ) : departments.length === 0 ? (
-                  <div className="col-span-2 py-12 text-center text-slate-400">
+                  <div className="col-span-full py-12 text-center text-slate-400">
                     No departments created yet. Click "+ Create Department" to create one.
                   </div>
                 ) : (
-                  departments.map((dept) => {
-                    const deptSecs = sections.filter((s) => s.departmentId === dept.id)
-                    const deptSubs = subjects.filter((s) => s.departmentId === dept.id)
-                    const assignedCount = deptSecs.filter((sec) =>
-                      crList.some((cr) => cr.section_id === sec.id)
-                    ).length
-
-                    return (
-                      <div
-                        key={dept.id}
-                        className="bg-slate-50/70 border border-slate-200 rounded-2xl p-5 space-y-4 hover:border-slate-300 transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-black text-sm">
-                              {dept.name.slice(0, 3)}
-                            </div>
-                            <div>
-                              <h3 className="text-base font-extrabold text-slate-900">{dept.name}</h3>
-                              <p className="text-xs text-slate-500">
-                                {dept.sectionCount} {dept.sectionCount === 1 ? 'Section' : 'Sections'} •{' '}
-                                <span className="font-semibold text-emerald-700">{assignedCount} Assigned</span>
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditDept(dept)}
-                              className="p-1.5 text-slate-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
-                              title="Edit department sections"
-                            >
-                              <Edit3 className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDeleteTargetDept(dept)
-                                setDeleteDeptError(null)
-                              }}
-                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                              title="Delete department"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </div>
+                  departments.map((dept) => (
+                    <div
+                      key={dept.id}
+                      onClick={() => navigate(`/admin/departments/${dept.id}`)}
+                      className="group bg-white border border-slate-200 hover:border-emerald-400 hover:shadow-md rounded-2xl p-4 sm:p-5 shadow-xs transition-all flex items-center justify-between gap-3.5 cursor-pointer"
+                      title={`Open ${dept.name} Dashboard`}
+                    >
+                      {/* Logo / Badge and Department Name / Code */}
+                      <div className="flex items-center gap-3.5 min-w-0 flex-1">
+                        <div className="w-11 h-11 rounded-xl bg-slate-900 group-hover:bg-emerald-950 text-white flex items-center justify-center font-black text-xs sm:text-sm tracking-wide shrink-0 shadow-xs transition-colors">
+                          {dept.code || dept.name.slice(0, 3).toUpperCase()}
                         </div>
-
-                        {/* Generated Classes list */}
-                        <div>
-                          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-                            Generated Classes:
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {deptSecs.map((sec) => {
-                              const crAssigned = crList.find((cr) => cr.section_id === sec.id)
-                              return (
-                                <span
-                                  key={sec.id}
-                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                                    crAssigned
-                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                      : 'bg-white text-slate-700 border-slate-200'
-                                  }`}
-                                  title={
-                                    crAssigned
-                                      ? `Assigned to ${crAssigned.name} (@${crAssigned.username})`
-                                      : 'Unassigned class'
-                                  }
-                                >
-                                  <span>{sec.sectionName}</span>
-                                  {crAssigned ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <span className="w-1.5 h-1.5 rounded-full bg-slate-300" />
-                                  )}
-                                </span>
-                              )
-                            })}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-emerald-950 truncate transition-colors" title={dept.name}>
+                              {dept.name}
+                            </h3>
+                            <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-emerald-600 transition-all group-hover:translate-x-0.5 shrink-0" />
                           </div>
-                        </div>
-
-                        {/* Department Subjects */}
-                        <div className="pt-3 border-t border-slate-200/60 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                              <BookOpen className="w-3 h-3 text-purple-600" />
-                              <span>Department Subjects ({deptSubs.length}):</span>
+                          {dept.code && (
+                            <span className="inline-block mt-0.5 text-[11px] font-mono font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200/80">
+                              {dept.code}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenCreateSubject(dept.id)}
-                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                              <span>Add Subject</span>
-                            </button>
-                          </div>
-
-                          {deptSubs.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic">
-                              No subjects configured yet for {dept.name}.
-                            </p>
-                          ) : (
-                            <div className="flex flex-wrap gap-1.5">
-                              {deptSubs.map((sub) => (
-                                <div
-                                  key={sub.id}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-slate-200 shadow-2xs group hover:border-slate-300 transition-colors"
-                                >
-                                  <span className="text-slate-800">{sub.name}</span>
-                                  {sub.code && (
-                                    <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
-                                      {sub.code}
-                                    </span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditSubject(sub)}
-                                    className="p-0.5 text-slate-400 hover:text-emerald-700 rounded transition-colors cursor-pointer"
-                                    title={`Edit ${sub.name}`}
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setDeleteTargetSub(sub)
-                                      setDeleteSubError(null)
-                                    }}
-                                    className="p-0.5 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
-                                    title={`Delete ${sub.name}`}
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
                           )}
                         </div>
                       </div>
-                    )
-                  })
+
+                      {/* Action buttons: Edit & Delete */}
+                      <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleOpenEditDept(dept)
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
+                          title={`Edit ${dept.name}`}
+                          aria-label={`Edit ${dept.name}`}
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setDeleteTargetDept(dept)
+                            setDeleteDeptError(null)
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                          title={`Delete ${dept.name}`}
+                          aria-label={`Delete ${dept.name}`}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
                 )}
               </div>
             </div>
@@ -1833,58 +2113,98 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ==================================================== */}
-        {/* TAB 3: SUBJECTS */}
+        {/* TAB 3: FACULTY */}
         {/* ==================================================== */}
-        {activeTab === 'subjects' && (
+        {activeTab === 'faculty' && (
           <div className="space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900">Department Subjects</h2>
-                  <p className="text-xs text-slate-500">
-                    Subjects configured for a department are visible to all CRs in that department.
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">Faculty Accounts</h2>
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                      {facultyList.length} Total
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Manage faculty members, credentials, and departmental/subject/class assignments.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {/* Search Bar */}
+                  <div className="relative min-w-[200px] flex-1 sm:flex-initial">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      placeholder="Search name or @username..."
+                      value={facultySearchQuery}
+                      onChange={(e) => setFacultySearchQuery(e.target.value)}
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                    />
+                    {facultySearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setFacultySearchQuery('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
                   {/* Department Filter */}
                   <select
-                    value={selectedDeptFilter}
-                    onChange={(e) => setSelectedDeptFilter(e.target.value)}
+                    value={facultyDeptFilter}
+                    onChange={(e) => setFacultyDeptFilter(e.target.value)}
                     className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                   >
                     <option value="all">All Departments</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
-                        {d.name}
+                        {d.name} {d.code ? `(${d.code})` : ''}
                       </option>
                     ))}
                   </select>
 
+                  {/* Status Filter */}
+                  <select
+                    value={facultyStatusFilter}
+                    onChange={(e) => setFacultyStatusFilter(e.target.value as 'all' | 'active' | 'deactivated')}
+                    className="text-xs bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-slate-700 font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                  >
+                    <option value="all">All Statuses</option>
+                    <option value="active">Active Only</option>
+                    <option value="deactivated">Deactivated Only</option>
+                  </select>
+
+                  {/* Refresh Button */}
                   <button
                     type="button"
-                    onClick={loadSubjects}
-                    disabled={isLoadingSubjects}
+                    onClick={loadFaculty}
+                    disabled={isLoadingFaculty}
                     className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Refresh subjects"
+                    title="Refresh faculty accounts"
                   >
-                    <RotateCcw className={`w-3.5 h-3.5 ${isLoadingSubjects ? 'animate-spin' : ''}`} />
+                    <RotateCcw className={`w-3.5 h-3.5 ${isLoadingFaculty ? 'animate-spin' : ''}`} />
                   </button>
 
+                  {/* Add Faculty Button */}
                   <button
                     type="button"
-                    onClick={() => handleOpenCreateSubject(selectedDeptFilter !== 'all' ? selectedDeptFilter : undefined)}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                    onClick={handleOpenAddFaculty}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
                   >
-                    <Plus className="w-4 h-4" />
-                    <span>Add Subject</span>
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>+ Add Faculty</span>
                   </button>
                 </div>
               </div>
 
-              {subjectError && (
-                <div className="p-4 m-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
-                  {subjectError}
+              {facultyError && (
+                <div className="p-4 m-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>{facultyError}</span>
                 </div>
               )}
 
@@ -1892,65 +2212,196 @@ export const AdminPage: React.FC = () => {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-100 bg-slate-50/75 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                      <th className="py-3 px-4 sm:px-6">Subject Name</th>
-                      <th className="py-3 px-4">Subject Code</th>
-                      <th className="py-3 px-4">Department</th>
+                      <th className="py-3 px-4 sm:px-6">Faculty Member</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Assigned Departments</th>
+                      <th className="py-3 px-4">Assigned Subjects</th>
+                      <th className="py-3 px-4">Assigned Classes</th>
                       <th className="py-3 px-4 sm:px-6 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
-                    {isLoadingSubjects && subjects.length === 0 ? (
+                    {isLoadingFaculty && facultyList.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-12 text-center text-slate-500">
+                        <td colSpan={6} className="py-12 text-center text-slate-500">
                           <Loader2 className="w-6 h-6 animate-spin text-emerald-600 mx-auto mb-2" />
-                          Loading subjects...
+                          Loading faculty accounts...
                         </td>
                       </tr>
-                    ) : filteredSubjects.length === 0 ? (
+                    ) : filteredFaculty.length === 0 ? (
                       <tr>
-                        <td colSpan={4} className="py-12 text-center text-slate-400">
-                          No subjects configured for this selection. Click "+ Add Subject" to create one.
+                        <td colSpan={6} className="py-12 text-center text-slate-400">
+                          <div className="max-w-sm mx-auto space-y-2">
+                            <GraduationCap className="w-8 h-8 text-slate-300 mx-auto" />
+                            <p className="font-semibold text-slate-700">No faculty accounts found</p>
+                            <p className="text-xs text-slate-500">
+                              {facultySearchQuery || facultyDeptFilter !== 'all' || facultyStatusFilter !== 'all'
+                                ? 'No faculty members match your filter criteria.'
+                                : 'Get started by creating your first faculty account.'}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleOpenAddFaculty}
+                              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+                            >
+                              <UserPlus className="w-3.5 h-3.5" />
+                              <span>+ Add Faculty</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ) : (
-                      filteredSubjects.map((sub) => {
-                        const dept = departments.find((d) => d.id === sub.departmentId)
+                      filteredFaculty.map((fac) => {
+                        const assignedDepts = departments.filter((d) => fac.departmentIds.includes(d.id))
+                        const subjectCount = fac.subjectIds.length
+                        const classCount = fac.classIds.length
+
                         return (
-                          <tr key={sub.id} className="hover:bg-slate-50/50 transition-colors">
-                            <td className="py-3 px-4 sm:px-6 font-semibold text-slate-900">
-                              {sub.name}
+                          <tr key={fac.id} className="hover:bg-slate-50/50 transition-colors">
+                            {/* Faculty Name & Username */}
+                            <td className="py-3 px-4 sm:px-6">
+                              <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
+                                  {fac.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-slate-900 truncate">{fac.name}</div>
+                                  <div className="font-mono text-[11px] text-slate-500 truncate flex items-center gap-1">
+                                    <span>@{fac.username}</span>
+                                    {fac.mustChangePassword && (
+                                      <span className="text-[10px] text-amber-600 font-sans font-semibold bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded">
+                                        Must change pwd
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
                             </td>
-                            <td className="py-3 px-4">
-                              {sub.code ? (
-                                <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                                  {sub.code}
+
+                            {/* Status Badge */}
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {fac.isActive ? (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  Active
                                 </span>
                               ) : (
-                                <span className="text-slate-400 italic">—</span>
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                  Deactivated
+                                </span>
                               )}
                             </td>
+
+                            {/* Assigned Departments */}
                             <td className="py-3 px-4">
-                              <span className="font-bold text-slate-800 bg-slate-100 px-2.5 py-0.5 rounded-md text-[11px]">
-                                {dept?.name || 'Department'}
-                              </span>
+                              <div className="flex flex-wrap gap-1 max-w-xs">
+                                {assignedDepts.length > 0 ? (
+                                  assignedDepts.map((d) => (
+                                    <span
+                                      key={d.id}
+                                      className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-800 border border-slate-200"
+                                      title={d.name}
+                                    >
+                                      {d.code || d.name}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-slate-400 italic text-[11px]">No departments</span>
+                                )}
+                              </div>
                             </td>
+
+                            {/* Assigned Subjects */}
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                    subjectCount > 0
+                                      ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                      : 'bg-slate-100 text-slate-500'
+                                  }`}
+                                >
+                                  {subjectCount} {subjectCount === 1 ? 'Subject' : 'Subjects'}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Assigned Classes */}
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
+                                    classCount > 0
+                                      ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                      : 'bg-slate-100 text-slate-500'
+                                  }`}
+                                >
+                                  {classCount} {classCount === 1 ? 'Class' : 'Classes'}
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Row Actions */}
                             <td className="py-3 px-4 sm:px-6 text-right whitespace-nowrap">
-                              <div className="flex items-center justify-end gap-2 flex-nowrap shrink-0">
+                              <div className="flex items-center justify-end gap-1.5 flex-nowrap shrink-0">
+                                {/* Edit */}
                                 <button
                                   type="button"
-                                  onClick={() => handleOpenEditSubject(sub)}
-                                  className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  onClick={() => handleOpenEditFaculty(fac)}
+                                  className="h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  title="Edit Faculty Assignments"
                                 >
                                   <Edit3 className="w-3.5 h-3.5 shrink-0" />
                                   <span>Edit</span>
                                 </button>
+
+                                {/* Deactivate / Activate */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFacultyStatus(fac)}
+                                  disabled={togglingFacultyId === fac.id}
+                                  className={`h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                                    fac.isActive
+                                      ? 'text-amber-700 hover:text-amber-800 bg-amber-50 hover:bg-amber-100 border-amber-200'
+                                      : 'text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                                  }`}
+                                  title={fac.isActive ? 'Deactivate Account' : 'Activate Account'}
+                                >
+                                  {togglingFacultyId === fac.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                  ) : fac.isActive ? (
+                                    <UserX className="w-3.5 h-3.5 shrink-0" />
+                                  ) : (
+                                    <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                                  )}
+                                  <span>{fac.isActive ? 'Deactivate' : 'Activate'}</span>
+                                </button>
+
+                                {/* Reset Password */}
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setDeleteTargetSub(sub)
-                                    setDeleteSubError(null)
+                                    setResetTargetFaculty(fac)
+                                    setResetFacultyPasswordInput('')
+                                    setResetFacultyPasswordError(null)
                                   }}
-                                  className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-semibold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  className="h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  title="Reset Password"
+                                >
+                                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Reset Pwd</span>
+                                </button>
+
+                                {/* Delete */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setDeleteTargetFaculty(fac)
+                                    setDeleteFacultyError(null)
+                                  }}
+                                  className="h-7 inline-flex items-center justify-center gap-1 px-2 text-[11px] font-semibold text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  title="Delete Faculty Account"
                                 >
                                   <Trash2 className="w-3.5 h-3.5 shrink-0" />
                                   <span>Delete</span>
@@ -2191,7 +2642,7 @@ export const AdminPage: React.FC = () => {
                   >
                     {departments.map((dept) => (
                       <option key={dept.id} value={dept.id}>
-                        {dept.name} ({dept.sectionCount} {dept.sectionCount === 1 ? 'Section' : 'Sections'})
+                        {dept.name} {dept.code ? `(${dept.code})` : ''}
                       </option>
                     ))}
                   </select>
@@ -2208,16 +2659,20 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => handleClassChangeInAddUser(e.target.value)}
                     className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all cursor-pointer"
                   >
-                    {sections
-                      .filter((s) => s.departmentId === newUserData.departmentId)
-                      .map((sec) => {
-                        const isAssigned = crList.some((cr) => cr.section_id === sec.id)
-                        return (
-                          <option key={sec.id} value={sec.id}>
-                            {sec.sectionName} {isAssigned ? '• (Already Assigned)' : '• Available'}
-                          </option>
-                        )
-                      })}
+                    {sections.filter((s) => s.departmentId === newUserData.departmentId).length === 0 ? (
+                      <option value="" disabled>No classes configured for this department</option>
+                    ) : (
+                      sections
+                        .filter((s) => s.departmentId === newUserData.departmentId)
+                        .map((sec) => {
+                          const isAssigned = crList.some((cr) => cr.section_id === sec.id)
+                          return (
+                            <option key={sec.id} value={sec.id}>
+                              {sec.sectionName} {isAssigned ? '• (Already Assigned)' : '• Available'}
+                            </option>
+                          )
+                        })
+                    )}
                   </select>
                 </div>
 
@@ -2387,7 +2842,7 @@ export const AdminPage: React.FC = () => {
                   <option value="">Select Department</option>
                   {departments.map((dept) => (
                     <option key={dept.id} value={dept.id}>
-                      {dept.name}
+                      {dept.name} {dept.code ? `(${dept.code})` : ''}
                     </option>
                   ))}
                 </select>
@@ -2404,18 +2859,22 @@ export const AdminPage: React.FC = () => {
                   className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
                   <option value="">Select Class</option>
-                  {sections
-                    .filter((s) => s.departmentId === editUserData.departmentId)
-                    .map((sec) => {
-                      const isAssigned = crList.some(
-                        (cr) => cr.id !== editTargetUser.id && cr.section_id === sec.id
-                      )
-                      return (
-                        <option key={sec.id} value={sec.id}>
-                          {sec.sectionName} {isAssigned ? '• (Assigned to another user)' : '• Available'}
-                        </option>
-                      )
-                    })}
+                  {sections.filter((s) => s.departmentId === editUserData.departmentId).length === 0 ? (
+                    <option value="" disabled>No classes configured for this department</option>
+                  ) : (
+                    sections
+                      .filter((s) => s.departmentId === editUserData.departmentId)
+                      .map((sec) => {
+                        const isAssigned = crList.some(
+                          (cr) => cr.id !== editTargetUser.id && cr.section_id === sec.id
+                        )
+                        return (
+                          <option key={sec.id} value={sec.id}>
+                            {sec.sectionName} {isAssigned ? '• (Assigned to another user)' : '• Available'}
+                          </option>
+                        )
+                      })
+                  )}
                 </select>
               </div>
 
@@ -2836,25 +3295,41 @@ export const AdminPage: React.FC = () => {
       {/* ==================================================== */}
       {/* MODAL 3: CREATE DEPARTMENT (Requirement 1, 2, 3, 20) */}
       {/* ==================================================== */}
+      {/* ==================================================== */}
+      {/* MODAL 3: CREATE DEPARTMENT */}
+      {/* ==================================================== */}
       {isCreateDeptModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setIsCreateDeptModalOpen(false)
+          }}
+        >
+          <div
+            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-dept-title"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
                   <Building2 className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Create Department</h3>
+                  <h3 id="create-dept-title" className="text-base font-bold text-slate-900">
+                    Create Department
+                  </h3>
                   <p className="text-xs text-slate-500">
-                    Sections and classes are generated automatically.
+                    Add a new department to organize classes and subjects.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCreateDeptModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-300"
+                aria-label="Close dialog"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2870,80 +3345,70 @@ export const AdminPage: React.FC = () => {
             <form onSubmit={handleCreateDepartment} className="space-y-4">
               {/* Department Name */}
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Department Name
+                <label
+                  htmlFor="create-dept-name"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                >
+                  Department Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="create-dept-name"
+                  name="departmentName"
                   type="text"
                   required
-                  placeholder="e.g. CSE, CSM, CSD, IT"
+                  autoFocus
+                  placeholder="e.g. CAC, CST, Mechanical, or IT"
                   value={newDeptName}
-                  onChange={(e) => setNewDeptName(e.target.value.toUpperCase())}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-bold uppercase placeholder:normal-case placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  onChange={(e) => setNewDeptName(e.target.value)}
+                  disabled={isSubmittingDept}
+                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold placeholder:font-normal placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
                 />
               </div>
 
-              {/* Number of Sections */}
+              {/* Short Code */}
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Number of Sections
+                <label
+                  htmlFor="create-dept-code"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                >
+                  Short Code <span className="text-slate-400 font-normal text-[11px] lowercase">(optional)</span>
                 </label>
                 <input
-                  type="number"
-                  min={1}
-                  max={26}
-                  required
-                  placeholder="4"
-                  value={newDeptSectionCount}
-                  onChange={(e) => setNewDeptSectionCount(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  id="create-dept-code"
+                  name="departmentCode"
+                  type="text"
+                  placeholder="e.g. CSE or IT"
+                  value={newDeptCode}
+                  onChange={(e) => setNewDeptCode(e.target.value.toUpperCase())}
+                  disabled={isSubmittingDept}
+                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold uppercase placeholder:normal-case placeholder:font-normal placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Optional code for badges and labels (e.g. CSE, IT, MECH).
+                </p>
               </div>
 
-              {/* Live Preview of Sections (Requirement 20) */}
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">
-                  Sections that will be created:
-                </span>
-                {previewCreatedSections.length === 0 ? (
-                  <span className="text-xs text-slate-400 italic">
-                    Enter department name and section count to preview generated classes.
-                  </span>
-                ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {previewCreatedSections.map((secName) => (
-                      <span
-                        key={secName}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold bg-white text-emerald-800 border border-emerald-200 shadow-2xs"
-                      >
-                        <Check className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>{secName}</span>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setIsCreateDeptModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                  disabled={isSubmittingDept}
+                  className="w-full sm:w-auto px-4 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingDept || previewCreatedSections.length === 0}
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                  disabled={isSubmittingDept || !newDeptName.trim()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSubmittingDept ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Creating...</span>
+                      <span>Saving...</span>
                     </>
                   ) : (
-                    <span>Create Department</span>
+                    <span>Save Department</span>
                   )}
                 </button>
               </div>
@@ -2953,27 +3418,40 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* ==================================================== */}
-      {/* MODAL 4: EDIT DEPARTMENT (Requirement 13, 14) */}
+      {/* MODAL 4: EDIT DEPARTMENT */}
       {/* ==================================================== */}
       {editTargetDept && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setEditTargetDept(null)
+          }}
+        >
+          <div
+            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-dept-title"
+          >
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
                   <Edit3 className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Edit Department</h3>
+                  <h3 id="edit-dept-title" className="text-base font-bold text-slate-900">
+                    Edit Department
+                  </h3>
                   <p className="text-xs text-slate-500">
-                    Adjust section count safely without invalidating user assignments.
+                    Update department name and short code.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setEditTargetDept(null)}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+                className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-300"
+                aria-label="Close dialog"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2988,67 +3466,66 @@ export const AdminPage: React.FC = () => {
 
             <form onSubmit={handleUpdateDepartment} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Department Name
+                <label
+                  htmlFor="edit-dept-name"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                >
+                  Department Name <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  id="edit-dept-name"
+                  name="editDepartmentName"
                   type="text"
                   required
+                  autoFocus
+                  placeholder="e.g. CAC, CST, Mechanical, or IT"
                   value={editDeptName}
-                  onChange={(e) => setEditDeptName(e.target.value.toUpperCase())}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-bold uppercase focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  onChange={(e) => setEditDeptName(e.target.value)}
+                  disabled={isSubmittingEditDept}
+                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold placeholder:font-normal placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Number of Sections
+                <label
+                  htmlFor="edit-dept-code"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                >
+                  Short Code <span className="text-slate-400 font-normal text-[11px] lowercase">(optional)</span>
                 </label>
                 <input
-                  type="number"
-                  min={1}
-                  max={26}
-                  required
-                  value={editDeptSectionCount}
-                  onChange={(e) => setEditDeptSectionCount(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  id="edit-dept-code"
+                  name="editDepartmentCode"
+                  type="text"
+                  placeholder="e.g. CSE or IT"
+                  value={editDeptCode}
+                  onChange={(e) => setEditDeptCode(e.target.value.toUpperCase())}
+                  disabled={isSubmittingEditDept}
+                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold uppercase placeholder:normal-case placeholder:font-normal placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all disabled:opacity-60"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Optional code for badges and labels (e.g. CSE, IT, MECH).
+                </p>
               </div>
 
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl space-y-2">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600 block">
-                  Resulting Classes:
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {previewEditSections.map((secName) => (
-                    <span
-                      key={secName}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold bg-white text-emerald-800 border border-emerald-200 shadow-2xs"
-                    >
-                      <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>{secName}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              <div className="flex flex-col-reverse sm:flex-row items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setEditTargetDept(null)}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                  disabled={isSubmittingEditDept}
+                  className="w-full sm:w-auto px-4 py-2.5 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingEditDept}
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                  disabled={isSubmittingEditDept || !editDeptName.trim()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   {isSubmittingEditDept ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Updating...</span>
+                      <span>Saving...</span>
                     </>
                   ) : (
                     <span>Save Changes</span>
@@ -3126,104 +3603,465 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* ==================================================== */}
-      {/* MODAL 6: CREATE SUBJECT */}
+      {/* MODAL 6: ADD / EDIT FACULTY ACCOUNT */}
       {/* ==================================================== */}
-      {isCreateSubModalOpen && (
+      {isAddFacultyModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-3xl w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
+            {/* Modal Header */}
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-                  <BookOpen className="w-5 h-5 text-emerald-400" />
+                  <GraduationCap className="w-5 h-5 text-emerald-400" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Add Subject</h3>
+                  <h3 className="text-base font-bold text-slate-900">
+                    {editTargetFaculty ? 'Edit Faculty Account' : 'Add Faculty Account'}
+                  </h3>
                   <p className="text-xs text-slate-500">
-                    Assign subject to a Department.
+                    {editTargetFaculty
+                      ? 'Update faculty details and department, year, subject, and class assignments.'
+                      : 'Configure credentials and assign authorized departments, years, subjects, and classes.'}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setIsCreateSubModalOpen(false)}
+                onClick={() => {
+                  setIsAddFacultyModalOpen(false)
+                  setEditTargetFaculty(null)
+                }}
                 className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {createSubError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
-                {createSubError}
+            {facultyFormError && (
+              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>{facultyFormError}</span>
               </div>
             )}
 
-            <form onSubmit={handleCreateSubject} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Department
-                </label>
-                <select
-                  required
-                  value={newSubDeptId}
-                  onChange={(e) => setNewSubDeptId(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all cursor-pointer"
-                >
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
+            <form onSubmit={handleSaveFaculty} className="space-y-6">
+              {/* Basic Information */}
+              <div className="space-y-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                  <User className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Account Credentials</span>
+                </h4>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {/* Name */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Faculty Name <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Dr. Jane Smith"
+                      value={facultyFormName}
+                      onChange={(e) => setFacultyFormName(e.target.value)}
+                      className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                    />
+                  </div>
+
+                  {/* Username */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Username <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-mono text-sm">
+                        @
+                      </span>
+                      <input
+                        type="text"
+                        required
+                        placeholder="janesmith"
+                        value={facultyFormUsername}
+                        onChange={(e) => setFacultyFormUsername(e.target.value.toLowerCase().trim())}
+                        className="block w-full pl-8 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                      />
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Lowercase letters, numbers, hyphens, or underscores.
+                    </span>
+                  </div>
+                </div>
+
+                {/* Password Input */}
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {editTargetFaculty ? (
+                      <>
+                        Reset Password <span className="text-slate-400 font-normal">(Leave blank to keep unchanged)</span>
+                      </>
+                    ) : (
+                      <>
+                        Initial Password <span className="text-rose-500">*</span>
+                      </>
+                    )}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={facultyFormShowPassword ? 'text' : 'password'}
+                      required={!editTargetFaculty}
+                      placeholder={editTargetFaculty ? 'Enter new password if changing...' : 'Minimum 6 characters...'}
+                      value={facultyFormPassword}
+                      onChange={(e) => setFacultyFormPassword(e.target.value)}
+                      className="block w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setFacultyFormShowPassword((prev) => !prev)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                    >
+                      {facultyFormShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-slate-400 mt-1 block">
+                    Secured with PBKDF2-SHA256 password hashing. Passwords are never stored in plain text.
+                  </span>
+                </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Subject Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Operating Systems & Files (OSF)"
-                  value={newSubName}
-                  onChange={(e) => setNewSubName(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                />
+              {/* Assignments Hierarchy */}
+              <div className="space-y-4 pt-4 border-t border-slate-100">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Assignments Configuration</span>
+                  </h4>
+                  <span className="text-[11px] text-slate-500">
+                    Choices cascade: Department &rarr; Years &rarr; Subjects &amp; Classes
+                  </span>
+                </div>
+
+                {/* Step 1: Departments Selection */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700">
+                      1. Assign Departments <span className="text-rose-500">*</span>
+                    </label>
+                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      {selectedDeptIds.length} Selected
+                    </span>
+                  </div>
+
+                  {departments.length === 0 ? (
+                    <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 text-xs rounded-xl">
+                      No departments configured. Please create departments first in the Departments tab.
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {departments.map((dept) => {
+                        const isSelected = selectedDeptIds.includes(dept.id)
+                        return (
+                          <button
+                            type="button"
+                            key={dept.id}
+                            onClick={() => handleToggleDept(dept.id)}
+                            className={`px-3 py-2 rounded-xl text-xs font-semibold border transition-all flex items-center gap-2 cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <Building2 className={`w-3.5 h-3.5 ${isSelected ? 'text-white' : 'text-slate-400'}`} />
+                            <span>{dept.name}</span>
+                            {dept.code && (
+                              <span
+                                className={`text-[10px] px-1.5 py-0.5 rounded font-mono ${
+                                  isSelected ? 'bg-emerald-700 text-emerald-100' : 'bg-slate-200 text-slate-600'
+                                }`}
+                              >
+                                {dept.code}
+                              </span>
+                            )}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Step 2 & 3: Department-Scoped Year, Subject & Class Selections */}
+                {selectedDeptIds.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-center text-xs text-slate-400">
+                    Select one or more departments above to configure their academic years, subjects, and classes.
+                  </div>
+                ) : (
+                  <div className="space-y-4 pt-2">
+                    <label className="text-xs font-bold text-slate-700 block">
+                      2. Configure Academic Years, Subjects &amp; Classes for Selected Departments
+                    </label>
+
+                    {selectedDeptIds.map((deptId) => {
+                      const dept = departments.find((d) => d.id === deptId)
+                      const deptYears = academicYearsMap[deptId] || []
+                      const isLoadingYears = loadingDeptYears[deptId]
+                      const selectedYearsForThisDept = selectedYearIds.filter((y) => y.deptId === deptId)
+
+                      return (
+                        <div
+                          key={deptId}
+                          className="border border-slate-200 rounded-2xl p-4 sm:p-5 bg-slate-50/50 space-y-4"
+                        >
+                          {/* Department Card Header */}
+                          <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
+                            <div className="flex items-center gap-2">
+                              <Building2 className="w-4 h-4 text-emerald-600" />
+                              <span className="font-bold text-slate-900 text-sm">{dept?.name || 'Department'}</span>
+                              {dept?.code && (
+                                <span className="font-mono text-[10px] bg-slate-200 text-slate-700 px-2 py-0.5 rounded font-semibold">
+                                  {dept.code}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] text-slate-500">
+                              {selectedYearsForThisDept.length} Years Active
+                            </span>
+                          </div>
+
+                          {/* Academic Years Selector for this Department */}
+                          <div className="space-y-2">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase tracking-wider block">
+                              Select Academic Years:
+                            </span>
+
+                            {isLoadingYears ? (
+                              <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                                <span>Loading academic years...</span>
+                              </div>
+                            ) : deptYears.length === 0 ? (
+                              <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                                No academic years configured for this department yet. Please add academic years in the Department Dashboard.
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-2">
+                                {deptYears.map((year) => {
+                                  const isYearSelected = selectedYearsForThisDept.some((y) => y.yearId === year.id)
+                                  return (
+                                    <button
+                                      type="button"
+                                      key={year.id}
+                                      onClick={() => handleToggleYear(deptId, year.id)}
+                                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
+                                        isYearSelected
+                                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <Calendar className={`w-3 h-3 ${isYearSelected ? 'text-emerald-400' : 'text-slate-400'}`} />
+                                      <span>{year.name}</span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Sub-panels for each selected Year */}
+                          {selectedYearsForThisDept.length > 0 && (
+                            <div className="space-y-3 pt-2">
+                              {selectedYearsForThisDept.map(({ yearId }) => {
+                                const year = deptYears.find((y) => y.id === yearId)
+                                const yearKey = `${deptId}:${yearId}`
+                                const yearSubjs = subjectsMap[yearKey] || []
+                                const yearClasses = classesMap[yearKey] || []
+                                const isLoadingDetails = loadingYearDetails[yearKey]
+
+                                const selectedSubjsForThisYear = selectedSubjIds.filter(
+                                  (s) => s.deptId === deptId && s.yearId === yearId
+                                )
+                                const selectedClassesForThisYear = selectedClassIds.filter(
+                                  (c) => c.deptId === deptId && c.yearId === yearId
+                                )
+
+                                return (
+                                  <div
+                                    key={yearId}
+                                    className="border border-emerald-200/80 bg-white rounded-xl p-3.5 sm:p-4 space-y-3 shadow-xs"
+                                  >
+                                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                                      <div className="flex items-center gap-2">
+                                        <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                                        <span className="font-bold text-slate-900 text-xs">
+                                          {year?.name || 'Academic Year'}
+                                        </span>
+                                      </div>
+                                      <span className="text-[10px] text-slate-400">
+                                        Scoped to {dept?.code || dept?.name}
+                                      </span>
+                                    </div>
+
+                                    {isLoadingDetails ? (
+                                      <div className="flex items-center gap-2 text-xs text-slate-500 py-3 justify-center">
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                                        <span>Loading subjects and classes...</span>
+                                      </div>
+                                    ) : (
+                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                        {/* Subjects Box */}
+                                        <div className="space-y-2">
+                                          <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                                              <BookOpen className="w-3 h-3 text-slate-400" />
+                                              <span>Subjects ({selectedSubjsForThisYear.length}/{yearSubjs.length})</span>
+                                            </span>
+                                            {yearSubjs.length > 0 && (
+                                              <div className="flex items-center gap-2 text-[10px]">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleSelectAllSubjects(deptId, yearId, yearSubjs)}
+                                                  className="text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
+                                                >
+                                                  Select all
+                                                </button>
+                                                <span className="text-slate-300">|</span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleClearSubjects(deptId, yearId)}
+                                                  className="text-slate-500 hover:text-slate-700 cursor-pointer"
+                                                >
+                                                  Clear
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {yearSubjs.length === 0 ? (
+                                            <div className="text-[11px] text-slate-400 italic bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                                              No subjects in this academic year yet.
+                                            </div>
+                                          ) : (
+                                            <div className="max-h-36 overflow-y-auto space-y-1 pr-1 border border-slate-100 rounded-lg p-1.5 bg-slate-50/50">
+                                              {yearSubjs.map((sub) => {
+                                                const checked = selectedSubjsForThisYear.some((s) => s.subjectId === sub.id)
+                                                return (
+                                                  <label
+                                                    key={sub.id}
+                                                    className="flex items-center gap-2 p-1.5 rounded-md hover:bg-white text-xs cursor-pointer select-none transition-colors"
+                                                  >
+                                                    <input
+                                                      type="checkbox"
+                                                      checked={checked}
+                                                      onChange={() => handleToggleSubject(deptId, yearId, sub.id)}
+                                                      className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                                    />
+                                                    <span className="text-slate-800 font-medium truncate flex-1">
+                                                      {sub.name}
+                                                    </span>
+                                                    {sub.code && (
+                                                      <span className="font-mono text-[9px] bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded">
+                                                        {sub.code}
+                                                      </span>
+                                                    )}
+                                                  </label>
+                                                )
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+
+                                        {/* Classes Box */}
+                                        <div className="space-y-2">
+                                          <div className="flex items-center justify-between">
+                                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                                              <Users className="w-3 h-3 text-slate-400" />
+                                              <span>Classes ({selectedClassesForThisYear.length}/{yearClasses.length})</span>
+                                            </span>
+                                            {yearClasses.length > 0 && (
+                                              <div className="flex items-center gap-2 text-[10px]">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleSelectAllClasses(deptId, yearId, yearClasses)}
+                                                  className="text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
+                                                >
+                                                  Select all
+                                                </button>
+                                                <span className="text-slate-300">|</span>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleClearClasses(deptId, yearId)}
+                                                  className="text-slate-500 hover:text-slate-700 cursor-pointer"
+                                                >
+                                                  Clear
+                                                </button>
+                                              </div>
+                                            )}
+                                          </div>
+
+                                          {yearClasses.length === 0 ? (
+                                            <div className="text-[11px] text-slate-400 italic bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                                              No classes in this academic year yet.
+                                            </div>
+                                          ) : (
+                                            <div className="max-h-36 overflow-y-auto space-y-1 pr-1 border border-slate-100 rounded-lg p-1.5 bg-slate-50/50">
+                                              {yearClasses.map((cls) => {
+                                                const checked = selectedClassesForThisYear.some((c) => c.classId === cls.id)
+                                                return (
+                                                  <label
+                                                    key={cls.id}
+                                                    className="flex items-center gap-2 p-1.5 rounded-md hover:bg-white text-xs cursor-pointer select-none transition-colors"
+                                                  >
+                                                    <input
+                                                      type="checkbox"
+                                                      checked={checked}
+                                                      onChange={() => handleToggleClass(deptId, yearId, cls.id)}
+                                                      className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                                    />
+                                                    <span className="text-slate-800 font-medium truncate flex-1">
+                                                      {cls.name}
+                                                    </span>
+                                                  </label>
+                                                )
+                                              })}
+                                            </div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                )
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Subject Code <span className="text-slate-400 font-normal">(Optional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. OSF, CS301"
-                  value={newSubCode}
-                  onChange={(e) => setNewSubCode(e.target.value.toUpperCase())}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm uppercase font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                />
-              </div>
-
+              {/* Form Buttons */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setIsCreateSubModalOpen(false)}
+                  onClick={() => {
+                    setIsAddFacultyModalOpen(false)
+                    setEditTargetFaculty(null)
+                  }}
                   className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingSub}
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                  disabled={isSubmittingFaculty}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingSub ? (
+                  {isSubmittingFaculty ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Creating...</span>
+                      <span>Saving Account...</span>
                     </>
                   ) : (
-                    <span>Add Subject</span>
+                    <span>{editTargetFaculty ? 'Save Changes' : 'Create Faculty Account'}</span>
                   )}
                 </button>
               </div>
@@ -3233,90 +4071,79 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* ==================================================== */}
-      {/* MODAL 7: EDIT SUBJECT */}
+      {/* MODAL 7: RESET FACULTY PASSWORD */}
       {/* ==================================================== */}
-      {editTargetSub && (
+      {resetTargetFaculty && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-                  <Edit3 className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Edit Subject</h3>
+                  <h3 className="text-base font-bold text-slate-900">Reset Faculty Password</h3>
+                  <p className="text-xs text-slate-500 font-mono">@{resetTargetFaculty.username}</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setEditTargetSub(null)}
+                onClick={() => {
+                  setResetTargetFaculty(null)
+                  setResetFacultyPasswordInput('')
+                  setResetFacultyPasswordError(null)
+                }}
                 className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {editSubError && (
+            {resetFacultyPasswordError && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
-                {editSubError}
+                {resetFacultyPasswordError}
               </div>
             )}
 
-            {editTargetSub && (
-              <div className="text-xs text-slate-500 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200/80 flex items-center justify-between">
-                <span className="font-semibold text-slate-500">Department:</span>
-                <span className="font-bold text-slate-800">
-                  {departments.find((d) => d.id === editTargetSub.departmentId)?.name || 'Department'}
-                </span>
-              </div>
-            )}
-
-            <form onSubmit={handleUpdateSubject} className="space-y-4">
+            <form onSubmit={handleResetFacultyPassword} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Subject Name
+                  New Password <span className="text-rose-500">*</span>
                 </label>
                 <input
-                  type="text"
+                  type="password"
                   required
-                  value={editSubName}
-                  onChange={(e) => setEditSubName(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                  placeholder="Minimum 6 characters..."
+                  value={resetFacultyPasswordInput}
+                  onChange={(e) => setResetFacultyPasswordInput(e.target.value)}
+                  className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Subject Code
-                </label>
-                <input
-                  type="text"
-                  value={editSubCode}
-                  onChange={(e) => setEditSubCode(e.target.value.toUpperCase())}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm uppercase font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => setEditTargetSub(null)}
+                  onClick={() => {
+                    setResetTargetFaculty(null)
+                    setResetFacultyPasswordInput('')
+                    setResetFacultyPasswordError(null)
+                  }}
                   className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmittingEditSub}
+                  disabled={isResettingFacultyPassword}
                   className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
-                  {isSubmittingEditSub ? (
+                  {isResettingFacultyPassword ? (
                     <>
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
+                      <span>Resetting...</span>
                     </>
                   ) : (
-                    <span>Save Changes</span>
+                    <span>Reset Password</span>
                   )}
                 </button>
               </div>
@@ -3326,9 +4153,9 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* ==================================================== */}
-      {/* MODAL 8: DELETE SUBJECT */}
+      {/* MODAL 8: DELETE FACULTY CONFIRMATION */}
       {/* ==================================================== */}
-      {deleteTargetSub && (
+      {deleteTargetFaculty && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -3337,51 +4164,58 @@ export const AdminPage: React.FC = () => {
                   <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Delete Subject?</h3>
-                  <p className="text-xs text-slate-500 font-semibold">{deleteTargetSub.name}</p>
+                  <h3 className="text-base font-bold text-slate-900">Delete Faculty Account?</h3>
+                  <p className="text-xs text-slate-500 font-mono">@{deleteTargetFaculty.username}</p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setDeleteTargetSub(null)}
+                onClick={() => {
+                  setDeleteTargetFaculty(null)
+                  setDeleteFacultyError(null)
+                }}
                 className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {deleteSubError && (
+            {deleteFacultyError && (
               <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
-                {deleteSubError}
+                {deleteFacultyError}
               </div>
             )}
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Are you sure you want to delete subject{' '}
-              <strong className="text-slate-900 font-bold">{deleteTargetSub.name}</strong>?
+              Are you sure you want to delete the faculty account for{' '}
+              <strong className="text-slate-900 font-bold">{deleteTargetFaculty.name}</strong> (
+              <span className="font-mono text-slate-700">@{deleteTargetFaculty.username}</span>)? All their departmental and subject assignments will be permanently removed.
             </p>
 
             <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => setDeleteTargetSub(null)}
+                onClick={() => {
+                  setDeleteTargetFaculty(null)
+                  setDeleteFacultyError(null)
+                }}
                 className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleDeleteSubject}
-                disabled={isDeletingSub}
+                onClick={handleDeleteFaculty}
+                disabled={isDeletingFaculty}
                 className="inline-flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
               >
-                {isDeletingSub ? (
+                {isDeletingFaculty ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>Deleting...</span>
                   </>
                 ) : (
-                  <span>Delete Subject</span>
+                  <span>Delete Faculty</span>
                 )}
               </button>
             </div>

@@ -1,6 +1,20 @@
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from '../types/database'
 
+if (typeof (globalThis as any).WebSocket === 'undefined') {
+  class NodeWebSocket {
+    static CLOSED = 3
+    static CLOSING = 2
+    static CONNECTING = 0
+    static OPEN = 1
+    addEventListener() {}
+    removeEventListener() {}
+    send() {}
+    close() {}
+  }
+  ;(globalThis as any).WebSocket = NodeWebSocket
+}
+
 const env: Record<string, string | undefined> =
   typeof import.meta !== 'undefined' && (import.meta as any).env
     ? (import.meta as any).env
