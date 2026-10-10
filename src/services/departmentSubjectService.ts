@@ -2,15 +2,17 @@ import { supabase } from './supabase'
 import type { Subject } from '../types'
 import { subjectService } from './subjectService'
 
-const DEPARTMENT_YEAR_SUBJECT_MAP_KEY = 'seer_department_year_subject_mappings'
-const LEGACY_STORAGE_KEY = 'seer_department_year_subjects'
+export const DEPARTMENT_YEAR_SUBJECT_MAP_KEY = 'seer_department_year_subject_mappings'
+export const LEGACY_STORAGE_KEY = 'seer_department_year_subjects'
 
 /**
- * Storage map for associating real database subject IDs with academic years:
+ * Storage map fallback for associating database subject IDs with academic years
+ * if the remote department_year_subjects table is not yet created:
  * Keyed by `${departmentId}:${yearId}` => string[] (Array of database subject IDs)
  */
-function getYearMappingStore(): Record<string, string[]> {
+export function getYearMappingStore(): Record<string, string[]> {
   try {
+    if (typeof localStorage === 'undefined') return {}
     const raw = localStorage.getItem(DEPARTMENT_YEAR_SUBJECT_MAP_KEY)
     if (!raw) return {}
     return JSON.parse(raw)
@@ -20,9 +22,11 @@ function getYearMappingStore(): Record<string, string[]> {
   }
 }
 
-function saveYearMappingStore(store: Record<string, string[]>): void {
+export function saveYearMappingStore(store: Record<string, string[]>): void {
   try {
-    localStorage.setItem(DEPARTMENT_YEAR_SUBJECT_MAP_KEY, JSON.stringify(store))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DEPARTMENT_YEAR_SUBJECT_MAP_KEY, JSON.stringify(store))
+    }
   } catch (err) {
     console.error('Failed to save department year subject mappings:', err)
   }
@@ -35,7 +39,7 @@ function getCompositeKey(departmentId: string, yearId: string): string {
 /**
  * Helper to purge obsolete legacy cached subjects store to eliminate stale data.
  */
-function cleanLegacyStorage(): void {
+export function cleanLegacyStorage(): void {
   try {
     if (typeof localStorage !== 'undefined') {
       localStorage.removeItem(LEGACY_STORAGE_KEY)
@@ -48,8 +52,7 @@ function cleanLegacyStorage(): void {
 export const departmentSubjectService = {
   /**
    * Fetches all subjects saved in the database for the given department and year.
-   * Ensures the database is the single source of truth.
-   * Only returns subjects that currently exist in the database and are associated with this department and year.
+   * Supabase database is the single source of truth.
    */
   async getSubjects(departmentId: string, yearId: string): Promise<Subject[]> {
     if (!departmentId || !yearId) return []
@@ -58,18 +61,18 @@ export const departmentSubjectService = {
     cleanLegacyStorage()
 
     // 1. Fetch real database subjects strictly scoped to this department
-    const { data, error } = await supabase
+    const { data: rawSubjects, error: subjectsError } = await supabase
       .from('subjects')
       .select('*')
       .eq('department_id', departmentId)
       .order('name', { ascending: true })
 
-    if (error) {
-      console.error('[DepartmentSubjectService] Database error loading subjects:', error.message)
-      throw new Error(`Failed to load subjects from database: ${error.message}`)
+    if (subjectsError) {
+      console.error('[DepartmentSubjectService] Database error loading subjects:', subjectsError.message)
+      throw new Error(`Failed to load subjects from database: ${subjectsError.message}`)
     }
 
-    const dbSubjects: Subject[] = (data || []).map((row: any) => ({
+    const dbSubjects: Subject[] = (rawSubjects || []).map((row: any) => ({
       id: row.id,
       departmentId: row.department_id,
       yearId,
@@ -88,29 +91,42 @@ export const departmentSubjectService = {
       dbSubjectMap.set(sub.id, sub)
     }
 
-    // 2. Resolve year mapping
-    const mappingStore = getYearMappingStore()
-    const key = getCompositeKey(departmentId, yearId)
-    const mappedIds = mappingStore[key]
+    // 2. Fetch associations from Supabase department_year_subjects table
+    let mappedSubjectIds: string[] | null = null
+
+    try {
+      const { data: assocRows, error: assocError } = await supabase
+        .from('department_year_subjects')
+        .select('subject_id')
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+
+      if (!assocError && assocRows && assocRows.length > 0) {
+        mappedSubjectIds = assocRows.map((r: any) => r.subject_id)
+      } else if (assocError && assocError.code !== 'PGRST205') {
+        console.warn('[DepartmentSubjectService] Error fetching year associations:', assocError.message)
+      }
+    } catch (err) {
+      console.warn('[DepartmentSubjectService] Database fetch error for associations:', err)
+    }
+
+    // Fallback to local storage mapping if no database mapping found or table not ready
+    if (!mappedSubjectIds) {
+      const mappingStore = getYearMappingStore()
+      const key = getCompositeKey(departmentId, yearId)
+      if (Array.isArray(mappingStore[key]) && mappingStore[key].length > 0) {
+        mappedSubjectIds = mappingStore[key]
+      }
+    }
 
     // If year has specific mapped subject IDs
-    if (Array.isArray(mappedIds)) {
-      // Only keep mapped IDs that CURRENTLY exist in the database
+    if (Array.isArray(mappedSubjectIds) && mappedSubjectIds.length > 0) {
       const validSubjects: Subject[] = []
-      const prunedIds: string[] = []
-
-      for (const id of mappedIds) {
+      for (const id of mappedSubjectIds) {
         const found = dbSubjectMap.get(id)
         if (found) {
           validSubjects.push(found)
-          prunedIds.push(id)
         }
-      }
-
-      // If any deleted subject IDs were pruned, update mapping store to keep it clean
-      if (prunedIds.length !== mappedIds.length) {
-        mappingStore[key] = prunedIds
-        saveYearMappingStore(mappingStore)
       }
 
       return validSubjects.sort((a, b) =>
@@ -154,7 +170,7 @@ export const departmentSubjectService = {
   /**
    * Adds a new subject scoped to the specified department and year.
    * Persists directly to the database via subjectService.createSubject.
-   * Associates the newly created subject with the selected academic year.
+   * Associates the newly created subject with the selected academic year in Supabase public.department_year_subjects.
    */
   async addSubject(
     departmentId: string,
@@ -220,7 +236,21 @@ export const departmentSubjectService = {
       }
     }
 
-    // Persist association to year mapping
+    // Persist association to Supabase department_year_subjects table
+    try {
+      await supabase.from('department_year_subjects').upsert(
+        {
+          department_id: departmentId,
+          year_id: yearId,
+          subject_id: createdSubject.id,
+        },
+        { onConflict: 'department_id,year_id,subject_id' }
+      )
+    } catch (err) {
+      console.warn('Could not upsert department_year_subjects association:', err)
+    }
+
+    // Also update local storage mapping as fallback
     const mappingStore = getYearMappingStore()
     const key = getCompositeKey(departmentId, yearId)
     const currentList = Array.isArray(mappingStore[key]) ? mappingStore[key] : []
@@ -242,33 +272,34 @@ export const departmentSubjectService = {
       throw new Error('Department ID and Subject ID are required.')
     }
 
-    // 1. Delete from Supabase database (throws if failed)
+    // 1. Delete from Supabase department_year_subjects
+    try {
+      await supabase
+        .from('department_year_subjects')
+        .delete()
+        .eq('department_id', departmentId)
+        .eq('subject_id', subjectId)
+    } catch (err) {
+      console.warn('Could not delete from department_year_subjects:', err)
+    }
+
+    // 2. Delete from Supabase database (throws if failed)
     await subjectService.deleteSubject(subjectId)
 
-    // 2. Remove subject association from all year mappings in this department (especially the target year)
+    // 3. Remove subject association from local storage fallback
     const mappingStore = getYearMappingStore()
     const specificKey = getCompositeKey(departmentId, yearId)
     if (mappingStore[specificKey]) {
       mappingStore[specificKey] = mappingStore[specificKey].filter((id) => id !== subjectId)
     }
 
-    let changed = false
-
     for (const [key, ids] of Object.entries(mappingStore)) {
       if (key.startsWith(`${departmentId}:`) && Array.isArray(ids)) {
-        const filtered = ids.filter((id) => id !== subjectId)
-        if (filtered.length !== ids.length) {
-          mappingStore[key] = filtered
-          changed = true
-        }
+        mappingStore[key] = ids.filter((id) => id !== subjectId)
       }
     }
 
-    if (changed) {
-      saveYearMappingStore(mappingStore)
-    }
-
-    // Clean up any legacy store entries
+    saveYearMappingStore(mappingStore)
     cleanLegacyStorage()
   },
 
@@ -276,6 +307,16 @@ export const departmentSubjectService = {
    * Removes subject associations when an academic year is removed.
    */
   async deleteSubjectsForYear(departmentId: string, yearId: string): Promise<void> {
+    try {
+      await supabase
+        .from('department_year_subjects')
+        .delete()
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+    } catch (err) {
+      console.warn('Could not delete department_year_subjects for year:', err)
+    }
+
     const mappingStore = getYearMappingStore()
     const key = getCompositeKey(departmentId, yearId)
     if (mappingStore[key]) {

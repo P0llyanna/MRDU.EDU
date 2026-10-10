@@ -22,6 +22,10 @@ class LocalStorageMock {
 // @ts-ignore
 globalThis.localStorage = new LocalStorageMock()
 
+if (typeof (globalThis as any).WebSocket === 'undefined') {
+  ;(globalThis as any).WebSocket = class {} as any
+}
+
 async function runTests() {
   console.log('--- Starting Department Dashboard Verification Tests ---')
 

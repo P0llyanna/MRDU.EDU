@@ -51,10 +51,10 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   )
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden space-y-0">
+    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm space-y-0">
       {/* Optional Top Bar if rendered standalone */}
       {showTopBar && (
-        <div className="bg-slate-50/90 border-b border-slate-200/80 px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="sticky top-16 z-20 bg-slate-50/95 backdrop-blur-md border-b border-slate-200/80 px-5 sm:px-7 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs rounded-t-2xl transition-all">
         {/* Left Side: Uncheck without confirmation when in Edit Mode, or Read-only badge in View Mode */}
         <div className="flex items-center gap-3">
           {gridMode === 'edit' ? (

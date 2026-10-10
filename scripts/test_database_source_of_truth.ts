@@ -137,8 +137,8 @@ async function runDatabaseTruthTests() {
 
   // 12. Test Student Dashboard database querying
   console.log('\n--- Student Dashboard Data Truth Tests ---')
-  const studentData = await studentDashboardService.getStudentDashboardData('25EU05R0275')
-  console.assert(studentData.student.rollNumber === '25EU05R0275', 'Student roll number matches')
+  const studentData = await studentDashboardService.getStudentDashboardData('25EU05R0001')
+  console.assert(studentData.student.rollNumber === '25EU05R0001', 'Student roll number matches')
   console.assert(studentData.student.departmentName === 'CSE', 'Student department matches database')
   console.assert(typeof studentData.stats.totalAssignments === 'number', 'Stats assignments is number')
   console.assert(typeof studentData.stats.submittedCount === 'number', 'Stats submitted is number')

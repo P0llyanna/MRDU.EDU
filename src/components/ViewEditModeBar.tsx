@@ -8,12 +8,15 @@ export interface ViewEditModeBarProps {
   onModeChange: (mode: 'view' | 'edit') => void
   uncheckWithoutConfirmation: boolean
   onToggleUncheckWithoutConfirmation: (enabled: boolean) => void
+  isSticky?: boolean
+  className?: string
 }
 
 /**
  * Reorganized, professional Roll Number Grid Header.
  * Visually groups layout format (Grid vs Excel) and interaction modes (View vs Edit),
  * with Edit Mode options placed logically and without layout shifting.
+ * Stays accessible while scrolling by sticking directly below the dashboard header.
  */
 export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
   taskViewMode = 'grid',
@@ -22,9 +25,16 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
   onModeChange,
   uncheckWithoutConfirmation,
   onToggleUncheckWithoutConfirmation,
+  isSticky = true,
+  className = '',
 }) => {
+  const containerClasses = isSticky
+    ? `sticky top-16 z-20 !mt-0 pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 bg-slate-50/95 backdrop-blur-md transition-all ${className}`
+    : `py-1 transition-all ${className}`
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 transition-all">
+    <div className={containerClasses}>
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 transition-all">
       {/* Group 1: Display Layout (Grid View vs Excel View) */}
       <div className="flex items-center gap-2.5 shrink-0">
         <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider hidden sm:inline select-none">
@@ -131,6 +141,7 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
         </div>
       </div>
     </div>
+  </div>
   )
 }
 

@@ -86,11 +86,12 @@ export const departmentService = {
 
     return (data || []).map((row: any) => {
       const meta = store[row.id] || {}
+      const isNoAutoSections = row.no_auto_sections ?? meta.noAutoSections ?? false
       return {
         id: row.id,
-        name: meta.name || row.name,
+        name: row.name || meta.name,
         code: row.code || row.short_code || meta.code || null,
-        sectionCount: meta.noAutoSections ? 0 : (row.section_count ?? 0),
+        sectionCount: isNoAutoSections ? 0 : (row.section_count ?? 0),
         createdAt: row.created_at,
         updatedAt: row.updated_at,
       }
@@ -196,7 +197,20 @@ export const departmentService = {
 
     const deptId = result.department.id
 
-    // Save persistent metadata
+    // Persist code and no_auto_sections directly to Supabase departments table
+    try {
+      await supabase
+        .from('departments')
+        .update({
+          code: cleanCode,
+          no_auto_sections: sectionCount === 0,
+        })
+        .eq('id', deptId)
+    } catch (err) {
+      console.warn('Could not update department code/no_auto_sections in DB table:', err)
+    }
+
+    // Save persistent metadata fallback
     saveDepartmentMeta(deptId, {
       name: cleanName,
       code: cleanCode,
@@ -278,7 +292,22 @@ export const departmentService = {
       throw new Error(result.error || `Failed to update department. Server status: ${response.status}`)
     }
 
-    // Update metadata store
+    // Update database columns directly if possible
+    try {
+      const updatePayload: any = {}
+      if (cleanCode !== undefined) updatePayload.code = cleanCode
+      if (cleanName !== undefined) updatePayload.name = cleanName
+      if (Object.keys(updatePayload).length > 0) {
+        await supabase
+          .from('departments')
+          .update(updatePayload)
+          .eq('id', id)
+      }
+    } catch (err) {
+      console.warn('Could not update department columns directly in DB:', err)
+    }
+
+    // Update metadata store fallback
     const currentStore = getDepartmentMetaStore()
     const existingMeta = currentStore[id] || {}
     saveDepartmentMeta(id, {

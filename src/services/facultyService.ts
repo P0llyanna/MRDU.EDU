@@ -12,14 +12,14 @@ import { academicYearService } from './academicYearService'
 import { departmentClassService } from './departmentClassService'
 import { departmentSubjectService } from './departmentSubjectService'
 
-const FACULTY_PROFILES_KEY = 'seer_faculty_profiles'
-const FACULTY_SESSION_KEY = 'seer_faculty_session'
-const FACULTY_DEPT_ASSIGNMENTS_KEY = 'seer_faculty_department_assignments'
-const FACULTY_YEAR_ASSIGNMENTS_KEY = 'seer_faculty_year_assignments'
-const FACULTY_SUBJ_ASSIGNMENTS_KEY = 'seer_faculty_subject_assignments'
-const FACULTY_CLASS_ASSIGNMENTS_KEY = 'seer_faculty_class_assignments'
+export const FACULTY_PROFILES_KEY = 'seer_faculty_profiles'
+export const FACULTY_SESSION_KEY = 'seer_faculty_session'
+export const FACULTY_DEPT_ASSIGNMENTS_KEY = 'seer_faculty_department_assignments'
+export const FACULTY_YEAR_ASSIGNMENTS_KEY = 'seer_faculty_year_assignments'
+export const FACULTY_SUBJ_ASSIGNMENTS_KEY = 'seer_faculty_subject_assignments'
+export const FACULTY_CLASS_ASSIGNMENTS_KEY = 'seer_faculty_class_assignments'
 
-interface StoredFacultyRecord {
+export interface StoredFacultyRecord {
   id: string
   name: string
   username: string
@@ -32,14 +32,14 @@ interface StoredFacultyRecord {
   updatedAt: string
 }
 
-interface StoredDeptAssignment {
+export interface StoredDeptAssignment {
   id: string
   facultyId: string
   departmentId: string
   createdAt: string
 }
 
-interface StoredYearAssignment {
+export interface StoredYearAssignment {
   id: string
   facultyId: string
   departmentId: string
@@ -47,7 +47,7 @@ interface StoredYearAssignment {
   createdAt: string
 }
 
-interface StoredSubjAssignment {
+export interface StoredSubjAssignment {
   id: string
   facultyId: string
   departmentId: string
@@ -56,7 +56,7 @@ interface StoredSubjAssignment {
   createdAt: string
 }
 
-interface StoredClassAssignment {
+export interface StoredClassAssignment {
   id: string
   facultyId: string
   departmentId: string
@@ -65,8 +65,9 @@ interface StoredClassAssignment {
   createdAt: string
 }
 
-function getStoredProfiles(): StoredFacultyRecord[] {
+export function getStoredProfiles(): StoredFacultyRecord[] {
   try {
+    if (typeof localStorage === 'undefined') return []
     const raw = localStorage.getItem(FACULTY_PROFILES_KEY)
     if (!raw) return []
     return JSON.parse(raw)
@@ -76,16 +77,19 @@ function getStoredProfiles(): StoredFacultyRecord[] {
   }
 }
 
-function saveStoredProfiles(profiles: StoredFacultyRecord[]): void {
+export function saveStoredProfiles(profiles: StoredFacultyRecord[]): void {
   try {
-    localStorage.setItem(FACULTY_PROFILES_KEY, JSON.stringify(profiles))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACULTY_PROFILES_KEY, JSON.stringify(profiles))
+    }
   } catch (err) {
     console.error('Failed to save faculty profiles to storage:', err)
   }
 }
 
-function getStoredDeptAssignments(): StoredDeptAssignment[] {
+export function getStoredDeptAssignments(): StoredDeptAssignment[] {
   try {
+    if (typeof localStorage === 'undefined') return []
     const raw = localStorage.getItem(FACULTY_DEPT_ASSIGNMENTS_KEY)
     return raw ? JSON.parse(raw) : []
   } catch {
@@ -93,16 +97,19 @@ function getStoredDeptAssignments(): StoredDeptAssignment[] {
   }
 }
 
-function saveStoredDeptAssignments(items: StoredDeptAssignment[]): void {
+export function saveStoredDeptAssignments(items: StoredDeptAssignment[]): void {
   try {
-    localStorage.setItem(FACULTY_DEPT_ASSIGNMENTS_KEY, JSON.stringify(items))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACULTY_DEPT_ASSIGNMENTS_KEY, JSON.stringify(items))
+    }
   } catch {
     // Ignore
   }
 }
 
-function getStoredYearAssignments(): StoredYearAssignment[] {
+export function getStoredYearAssignments(): StoredYearAssignment[] {
   try {
+    if (typeof localStorage === 'undefined') return []
     const raw = localStorage.getItem(FACULTY_YEAR_ASSIGNMENTS_KEY)
     return raw ? JSON.parse(raw) : []
   } catch {
@@ -110,16 +117,19 @@ function getStoredYearAssignments(): StoredYearAssignment[] {
   }
 }
 
-function saveStoredYearAssignments(items: StoredYearAssignment[]): void {
+export function saveStoredYearAssignments(items: StoredYearAssignment[]): void {
   try {
-    localStorage.setItem(FACULTY_YEAR_ASSIGNMENTS_KEY, JSON.stringify(items))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACULTY_YEAR_ASSIGNMENTS_KEY, JSON.stringify(items))
+    }
   } catch {
     // Ignore
   }
 }
 
-function getStoredSubjAssignments(): StoredSubjAssignment[] {
+export function getStoredSubjAssignments(): StoredSubjAssignment[] {
   try {
+    if (typeof localStorage === 'undefined') return []
     const raw = localStorage.getItem(FACULTY_SUBJ_ASSIGNMENTS_KEY)
     return raw ? JSON.parse(raw) : []
   } catch {
@@ -127,16 +137,19 @@ function getStoredSubjAssignments(): StoredSubjAssignment[] {
   }
 }
 
-function saveStoredSubjAssignments(items: StoredSubjAssignment[]): void {
+export function saveStoredSubjAssignments(items: StoredSubjAssignment[]): void {
   try {
-    localStorage.setItem(FACULTY_SUBJ_ASSIGNMENTS_KEY, JSON.stringify(items))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACULTY_SUBJ_ASSIGNMENTS_KEY, JSON.stringify(items))
+    }
   } catch {
     // Ignore
   }
 }
 
-function getStoredClassAssignments(): StoredClassAssignment[] {
+export function getStoredClassAssignments(): StoredClassAssignment[] {
   try {
+    if (typeof localStorage === 'undefined') return []
     const raw = localStorage.getItem(FACULTY_CLASS_ASSIGNMENTS_KEY)
     return raw ? JSON.parse(raw) : []
   } catch {
@@ -144,9 +157,11 @@ function getStoredClassAssignments(): StoredClassAssignment[] {
   }
 }
 
-function saveStoredClassAssignments(items: StoredClassAssignment[]): void {
+export function saveStoredClassAssignments(items: StoredClassAssignment[]): void {
   try {
-    localStorage.setItem(FACULTY_CLASS_ASSIGNMENTS_KEY, JSON.stringify(items))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FACULTY_CLASS_ASSIGNMENTS_KEY, JSON.stringify(items))
+    }
   } catch {
     // Ignore
   }
@@ -162,39 +177,60 @@ function generateId(prefix: string = 'fac'): string {
 /**
  * Hydrates a stored faculty record with its relationship assignments.
  */
-function hydrateFacultyProfile(rec: StoredFacultyRecord): FacultyProfile {
-  const deptAssignments = getStoredDeptAssignments().filter((d) => d.facultyId === rec.id)
-  const yearAssignments = getStoredYearAssignments().filter((y) => y.facultyId === rec.id)
-  const subjAssignments = getStoredSubjAssignments().filter((s) => s.facultyId === rec.id)
-  const classAssignments = getStoredClassAssignments().filter((c) => c.facultyId === rec.id)
+export function hydrateFacultyProfile(
+  rec: StoredFacultyRecord,
+  deptAssignments: StoredDeptAssignment[] = getStoredDeptAssignments(),
+  yearAssignments: StoredYearAssignment[] = getStoredYearAssignments(),
+  subjAssignments: StoredSubjAssignment[] = getStoredSubjAssignments(),
+  classAssignments: StoredClassAssignment[] = getStoredClassAssignments()
+): FacultyProfile {
+  const dAssocs = deptAssignments.filter((d) => d.facultyId === rec.id)
+  const yAssocs = yearAssignments.filter((y) => y.facultyId === rec.id)
+  const sAssocs = subjAssignments.filter((s) => s.facultyId === rec.id)
+  const cAssocs = classAssignments.filter((c) => c.facultyId === rec.id)
 
-  const departmentIds = Array.from(new Set(deptAssignments.map((d) => d.departmentId)))
-  const yearIds = Array.from(new Set(yearAssignments.map((y) => y.yearId)))
-  const subjectIds = Array.from(new Set(subjAssignments.map((s) => s.subjectId)))
-  const classIds = Array.from(new Set(classAssignments.map((c) => c.classId)))
+  const departmentIds = Array.from(new Set(dAssocs.map((d) => d.departmentId)))
+  const yearIds = Array.from(new Set(yAssocs.map((y) => y.yearId)))
+  const subjectIds = Array.from(new Set(sAssocs.map((s) => s.subjectId)))
+  const classIds = Array.from(new Set(cAssocs.map((c) => c.classId)))
 
   // Build unified assignment list
   const assignments: FacultyAssignment[] = []
 
   for (const deptId of departmentIds) {
-    const dYears = yearAssignments.filter((y) => y.departmentId === deptId)
+    const dYears = yAssocs.filter((y) => y.departmentId === deptId)
+
     for (const y of dYears) {
-      const ySubs = subjAssignments.filter((s) => s.departmentId === deptId && s.yearId === y.yearId)
-      const yClasses = classAssignments.filter((c) => c.departmentId === deptId && c.yearId === y.yearId)
+      const ySubs = sAssocs.filter((s) => s.departmentId === deptId && s.yearId === y.yearId)
+      const yClasses = cAssocs.filter((c) => c.departmentId === deptId && c.yearId === y.yearId)
 
       for (const s of ySubs) {
-        assignments.push({
-          departmentId: deptId,
-          yearId: y.yearId,
-          subjectId: s.subjectId,
-        })
+        if (yClasses.length > 0) {
+          for (const c of yClasses) {
+            assignments.push({
+              departmentId: deptId,
+              yearId: y.yearId,
+              subjectId: s.subjectId,
+              classId: c.classId,
+            })
+          }
+        } else {
+          assignments.push({
+            departmentId: deptId,
+            yearId: y.yearId,
+            subjectId: s.subjectId,
+          })
+        }
       }
-      for (const c of yClasses) {
-        assignments.push({
-          departmentId: deptId,
-          yearId: y.yearId,
-          classId: c.classId,
-        })
+
+      if (ySubs.length === 0 && yClasses.length > 0) {
+        for (const c of yClasses) {
+          assignments.push({
+            departmentId: deptId,
+            yearId: y.yearId,
+            classId: c.classId,
+          })
+        }
       }
 
       if (ySubs.length === 0 && yClasses.length === 0) {
@@ -235,35 +271,174 @@ function hydrateFacultyProfile(rec: StoredFacultyRecord): FacultyProfile {
 export const facultyService = {
   /**
    * Lists all faculty profiles with their assignments.
+   * Supabase database is the primary source of truth.
    */
   async getFacultyList(): Promise<FacultyProfile[]> {
+    try {
+      const [profilesRes, deptsRes, yearsRes, subjsRes, classesRes] = await Promise.all([
+        supabase.from('faculty_profiles').select('*').order('name', { ascending: true }),
+        supabase.from('faculty_department_assignments').select('*'),
+        supabase.from('faculty_year_assignments').select('*'),
+        supabase.from('faculty_subject_assignments').select('*'),
+        supabase.from('faculty_class_assignments').select('*'),
+      ])
+
+      if (!profilesRes.error && profilesRes.data) {
+        const deptAssocs: StoredDeptAssignment[] = (deptsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          createdAt: r.created_at,
+        }))
+        const yearAssocs: StoredYearAssignment[] = (yearsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          createdAt: r.created_at,
+        }))
+        const subjAssocs: StoredSubjAssignment[] = (subjsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          subjectId: r.subject_id,
+          createdAt: r.created_at,
+        }))
+        const classAssocs: StoredClassAssignment[] = (classesRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          classId: r.class_id,
+          createdAt: r.created_at,
+        }))
+
+        return profilesRes.data
+          .map((row: any) => {
+            const rec: StoredFacultyRecord = {
+              id: row.id,
+              name: row.name,
+              username: row.username,
+              role: 'faculty',
+              isActive: row.is_active,
+              passwordHash: row.password_hash || '',
+              salt: row.salt || '',
+              mustChangePassword: row.must_change_password ?? false,
+              createdAt: row.created_at,
+              updatedAt: row.updated_at,
+            }
+            return hydrateFacultyProfile(rec, deptAssocs, yearAssocs, subjAssocs, classAssocs)
+          })
+          .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      }
+    } catch (err) {
+      console.warn('[FacultyService] Database list error, falling back to storage:', err)
+    }
+
+    // Fallback if table not ready
     const records = getStoredProfiles()
     return records
-      .map(hydrateFacultyProfile)
+      .map((r) => hydrateFacultyProfile(r))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
   },
 
   /**
    * Retrieves a single faculty profile by ID.
+   * Supabase database is the primary source of truth.
    */
   async getFacultyById(id: string): Promise<FacultyProfile | null> {
     if (!id) return null
-    const records = getStoredProfiles()
-    const rec = records.find((r) => r.id === id)
-    if (!rec) return null
-    return hydrateFacultyProfile(rec)
+    try {
+      const { data: row, error } = await supabase
+        .from('faculty_profiles')
+        .select('*')
+        .eq('id', id)
+        .maybeSingle()
+
+      if (!error && row) {
+        const [deptsRes, yearsRes, subjsRes, classesRes] = await Promise.all([
+          supabase.from('faculty_department_assignments').select('*').eq('faculty_id', id),
+          supabase.from('faculty_year_assignments').select('*').eq('faculty_id', id),
+          supabase.from('faculty_subject_assignments').select('*').eq('faculty_id', id),
+          supabase.from('faculty_class_assignments').select('*').eq('faculty_id', id),
+        ])
+
+        const deptAssocs: StoredDeptAssignment[] = (deptsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          createdAt: r.created_at,
+        }))
+        const yearAssocs: StoredYearAssignment[] = (yearsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          createdAt: r.created_at,
+        }))
+        const subjAssocs: StoredSubjAssignment[] = (subjsRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          subjectId: r.subject_id,
+          createdAt: r.created_at,
+        }))
+        const classAssocs: StoredClassAssignment[] = (classesRes.data || []).map((r: any) => ({
+          id: r.id,
+          facultyId: r.faculty_id,
+          departmentId: r.department_id,
+          yearId: r.year_id,
+          classId: r.class_id,
+          createdAt: r.created_at,
+        }))
+
+        const rec: StoredFacultyRecord = {
+          id: row.id,
+          name: row.name,
+          username: row.username,
+          role: 'faculty',
+          isActive: row.is_active,
+          passwordHash: row.password_hash || '',
+          salt: row.salt || '',
+          mustChangePassword: row.must_change_password ?? false,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }
+        return hydrateFacultyProfile(rec, deptAssocs, yearAssocs, subjAssocs, classAssocs)
+      }
+    } catch {
+      // Fallback
+    }
+
+    const all = await this.getFacultyList()
+    return all.find((f) => f.id === id) || null
   },
 
   /**
    * Retrieves a faculty profile by username.
+   * Supabase database is the primary source of truth.
    */
   async getFacultyByUsername(username: string): Promise<FacultyProfile | null> {
     const cleanUser = username.trim().toLowerCase()
     if (!cleanUser) return null
-    const records = getStoredProfiles()
-    const rec = records.find((r) => r.username.toLowerCase() === cleanUser)
-    if (!rec) return null
-    return hydrateFacultyProfile(rec)
+    try {
+      const { data: row, error } = await supabase
+        .from('faculty_profiles')
+        .select('*')
+        .ilike('username', cleanUser)
+        .maybeSingle()
+
+      if (!error && row) {
+        return this.getFacultyById(row.id)
+      }
+    } catch {
+      // Fallback
+    }
+
+    const all = await this.getFacultyList()
+    return all.find((f) => f.username.toLowerCase() === cleanUser) || null
   },
 
   /**
@@ -273,7 +448,21 @@ export const facultyService = {
     const cleanUser = username.trim().toLowerCase()
     if (!cleanUser) return false
 
-    // 1. Check against faculty profiles
+    // 1. Check against faculty profiles in Supabase
+    try {
+      let query = supabase
+        .from('faculty_profiles')
+        .select('id')
+        .ilike('username', cleanUser)
+      if (excludeFacultyId) {
+        query = query.neq('id', excludeFacultyId)
+      }
+      const { data } = await query.maybeSingle()
+      if (data) return false
+    } catch {
+      // Fallback
+    }
+
     const facultyRecords = getStoredProfiles()
     const duplicateFaculty = facultyRecords.some(
       (f) => f.username.toLowerCase() === cleanUser && f.id !== excludeFacultyId
@@ -302,6 +491,7 @@ export const facultyService = {
 
   /**
    * Creates a new faculty account with secure PBKDF2 password hashing and relational assignments.
+   * Persists directly to Supabase public.faculty_profiles and assignment relationship tables.
    */
   async createFaculty(input: CreateFacultyInput): Promise<FacultyProfile> {
     const cleanName = input.name?.trim()
@@ -351,30 +541,59 @@ export const facultyService = {
       updatedAt: now,
     }
 
-    // Save profile
+    // Persist to Supabase
+    try {
+      const { data: createdProfile, error: profileErr } = await supabase
+        .from('faculty_profiles')
+        .insert({
+          id: facultyId,
+          name: cleanName,
+          username: cleanUsername,
+          role: 'faculty',
+          is_active: true,
+          password_hash: hash,
+          salt,
+          must_change_password: false,
+          created_at: now,
+          updated_at: now,
+        })
+        .select()
+        .single()
+
+      if (!profileErr && createdProfile) {
+        await this.saveAssignmentsForFaculty(facultyId, input.departmentIds, input.assignments)
+        return (await this.getFacultyById(facultyId)) || hydrateFacultyProfile(newRecord)
+      }
+
+      if (profileErr && profileErr.code !== 'PGRST205') {
+        throw new Error(`Failed to save faculty profile to database: ${profileErr.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
+    }
+
+    // Fallback
     const profiles = getStoredProfiles()
     profiles.push(newRecord)
     saveStoredProfiles(profiles)
-
-    // Save relationship assignments
-    this.saveAssignmentsForFaculty(facultyId, input.departmentIds, input.assignments)
+    await this.saveAssignmentsForFaculty(facultyId, input.departmentIds, input.assignments)
 
     return hydrateFacultyProfile(newRecord)
   },
 
   /**
    * Updates an existing faculty member's profile and assignments.
+   * Persists directly to Supabase public.faculty_profiles.
    */
   async updateFaculty(id: string, input: UpdateFacultyInput): Promise<FacultyProfile> {
-    const profiles = getStoredProfiles()
-    const index = profiles.findIndex((p) => p.id === id)
-    if (index === -1) {
+    const existing = await this.getFacultyById(id)
+    if (!existing) {
       throw new Error('Faculty account not found.')
     }
 
-    const current = profiles[index]
-
-    let updatedName = current.name
+    let updatedName = existing.name
     if (input.name !== undefined) {
       const cleanName = input.name.trim()
       if (!cleanName) {
@@ -383,7 +602,7 @@ export const facultyService = {
       updatedName = cleanName
     }
 
-    let updatedUsername = current.username
+    let updatedUsername = existing.username
     if (input.username !== undefined) {
       const cleanUsername = input.username.trim().toLowerCase()
       if (!cleanUsername) {
@@ -394,7 +613,7 @@ export const facultyService = {
           'Username must be 2-50 characters long and contain only lowercase letters, numbers, hyphens, periods, or underscores.'
         )
       }
-      if (cleanUsername !== current.username.toLowerCase()) {
+      if (cleanUsername !== existing.username.toLowerCase()) {
         const isUnique = await this.checkUsernameUnique(cleanUsername, id)
         if (!isUnique) {
           throw new Error(`The username "@${cleanUsername}" is already taken.`)
@@ -403,13 +622,13 @@ export const facultyService = {
       }
     }
 
-    let updatedIsActive = current.isActive
+    let updatedIsActive = existing.isActive
     if (input.isActive !== undefined) {
       updatedIsActive = Boolean(input.isActive)
     }
 
-    let updatedHash = current.passwordHash
-    let updatedSalt = current.salt
+    let updatedHash = existing.passwordHash
+    let updatedSalt = existing.salt
     if (input.password !== undefined && input.password.trim()) {
       if (input.password.length < 6) {
         throw new Error('Password must be at least 6 characters long.')
@@ -419,110 +638,200 @@ export const facultyService = {
       updatedSalt = salt
     }
 
-    const updatedRecord: StoredFacultyRecord = {
-      ...current,
-      name: updatedName,
-      username: updatedUsername,
-      isActive: updatedIsActive,
-      passwordHash: updatedHash,
-      salt: updatedSalt,
-      updatedAt: new Date().toISOString(),
+    const now = new Date().toISOString()
+
+    try {
+      const { error: updateErr } = await supabase
+        .from('faculty_profiles')
+        .update({
+          name: updatedName,
+          username: updatedUsername,
+          is_active: updatedIsActive,
+          password_hash: updatedHash,
+          salt: updatedSalt,
+          updated_at: now,
+        })
+        .eq('id', id)
+
+      if (!updateErr) {
+        if (input.departmentIds && input.assignments) {
+          await this.saveAssignmentsForFaculty(id, input.departmentIds, input.assignments)
+        }
+        return (await this.getFacultyById(id))!
+      }
+
+      if (updateErr && updateErr.code !== 'PGRST205') {
+        throw new Error(`Failed to update faculty profile in database: ${updateErr.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
     }
 
-    profiles[index] = updatedRecord
-    saveStoredProfiles(profiles)
+    // Fallback
+    const profiles = getStoredProfiles()
+    const index = profiles.findIndex((p) => p.id === id)
+    if (index !== -1) {
+      profiles[index] = {
+        ...profiles[index],
+        name: updatedName,
+        username: updatedUsername,
+        isActive: updatedIsActive,
+        passwordHash: updatedHash || profiles[index].passwordHash,
+        salt: updatedSalt || profiles[index].salt,
+        updatedAt: now,
+      }
+      saveStoredProfiles(profiles)
+    }
 
-    // Update assignments if provided
     if (input.departmentIds && input.assignments) {
-      this.saveAssignmentsForFaculty(id, input.departmentIds, input.assignments)
+      await this.saveAssignmentsForFaculty(id, input.departmentIds, input.assignments)
     }
 
-    return hydrateFacultyProfile(updatedRecord)
+    return (await this.getFacultyById(id))!
   },
 
   /**
    * Helper to persist relational assignments for a faculty member.
+   * Persists to Supabase relationship tables with safe fallback.
    */
-  saveAssignmentsForFaculty(
+  async saveAssignmentsForFaculty(
     facultyId: string,
     departmentIds: string[],
     assignments: FacultyAssignment[]
-  ): void {
+  ): Promise<void> {
     const now = new Date().toISOString()
 
-    // 1. Department assignments
-    const allDepts = getStoredDeptAssignments().filter((d) => d.facultyId !== facultyId)
-    const newDepts: StoredDeptAssignment[] = departmentIds.map((deptId) => ({
-      id: generateId('fdept'),
-      facultyId,
-      departmentId: deptId,
-      createdAt: now,
+    // 1. Prepare department records
+    const deptRows = departmentIds.map((deptId) => ({
+      faculty_id: facultyId,
+      department_id: deptId,
+      created_at: now,
     }))
-    saveStoredDeptAssignments([...allDepts, ...newDepts])
 
-    // 2. Year assignments
-    const allYears = getStoredYearAssignments().filter((y) => y.facultyId !== facultyId)
+    // 2. Prepare year records
     const yearSet = new Set<string>()
-    const newYears: StoredYearAssignment[] = []
+    const yearRows: any[] = []
     for (const a of assignments) {
       if (a.yearId) {
         const key = `${a.departmentId}:${a.yearId}`
         if (!yearSet.has(key)) {
           yearSet.add(key)
-          newYears.push({
-            id: generateId('fyr'),
-            facultyId,
-            departmentId: a.departmentId,
-            yearId: a.yearId,
-            createdAt: now,
+          yearRows.push({
+            faculty_id: facultyId,
+            department_id: a.departmentId,
+            year_id: a.yearId,
+            created_at: now,
           })
         }
       }
     }
-    saveStoredYearAssignments([...allYears, ...newYears])
 
-    // 3. Subject assignments
-    const allSubjs = getStoredSubjAssignments().filter((s) => s.facultyId !== facultyId)
+    // 3. Prepare subject records
     const subjSet = new Set<string>()
-    const newSubjs: StoredSubjAssignment[] = []
+    const subjRows: any[] = []
     for (const a of assignments) {
       if (a.subjectId && a.yearId) {
         const key = `${a.departmentId}:${a.yearId}:${a.subjectId}`
         if (!subjSet.has(key)) {
           subjSet.add(key)
-          newSubjs.push({
-            id: generateId('fsub'),
-            facultyId,
-            departmentId: a.departmentId,
-            yearId: a.yearId,
-            subjectId: a.subjectId,
-            createdAt: now,
+          subjRows.push({
+            faculty_id: facultyId,
+            department_id: a.departmentId,
+            year_id: a.yearId,
+            subject_id: a.subjectId,
+            created_at: now,
           })
         }
       }
     }
-    saveStoredSubjAssignments([...allSubjs, ...newSubjs])
 
-    // 4. Class assignments
-    const allClasses = getStoredClassAssignments().filter((c) => c.facultyId !== facultyId)
+    // 4. Prepare class records
     const classSet = new Set<string>()
-    const newClasses: StoredClassAssignment[] = []
+    const classRows: any[] = []
     for (const a of assignments) {
       if (a.classId && a.yearId) {
         const key = `${a.departmentId}:${a.yearId}:${a.classId}`
         if (!classSet.has(key)) {
           classSet.add(key)
-          newClasses.push({
-            id: generateId('fcls'),
-            facultyId,
-            departmentId: a.departmentId,
-            yearId: a.yearId,
-            classId: a.classId,
-            createdAt: now,
+          classRows.push({
+            faculty_id: facultyId,
+            department_id: a.departmentId,
+            year_id: a.yearId,
+            class_id: a.classId,
+            created_at: now,
           })
         }
       }
     }
+
+    // Database persistence
+    try {
+      // Clear existing assignments for faculty
+      await Promise.all([
+        supabase.from('faculty_department_assignments').delete().eq('faculty_id', facultyId),
+        supabase.from('faculty_year_assignments').delete().eq('faculty_id', facultyId),
+        supabase.from('faculty_subject_assignments').delete().eq('faculty_id', facultyId),
+        supabase.from('faculty_class_assignments').delete().eq('faculty_id', facultyId),
+      ])
+
+      // Insert new assignments
+      const promises: PromiseLike<any>[] = []
+      if (deptRows.length > 0) promises.push(supabase.from('faculty_department_assignments').insert(deptRows))
+      if (yearRows.length > 0) promises.push(supabase.from('faculty_year_assignments').insert(yearRows))
+      if (subjRows.length > 0) promises.push(supabase.from('faculty_subject_assignments').insert(subjRows))
+      if (classRows.length > 0) promises.push(supabase.from('faculty_class_assignments').insert(classRows))
+      const results = await Promise.all(promises)
+      for (const res of results) {
+        if (res?.error && res.error.code !== 'PGRST205') {
+          console.warn('[FacultyService] Database save assignment warning:', res.error)
+        }
+      }
+    } catch (err) {
+      console.warn('[FacultyService] Database save assignments failed, keeping storage fallback:', err)
+    }
+
+    // Fallback store update
+    const allDepts = getStoredDeptAssignments().filter((d) => d.facultyId !== facultyId)
+    const newDepts: StoredDeptAssignment[] = deptRows.map((r) => ({
+      id: generateId('fdept'),
+      facultyId: r.faculty_id,
+      departmentId: r.department_id,
+      createdAt: r.created_at,
+    }))
+    saveStoredDeptAssignments([...allDepts, ...newDepts])
+
+    const allYears = getStoredYearAssignments().filter((y) => y.facultyId !== facultyId)
+    const newYears: StoredYearAssignment[] = yearRows.map((r) => ({
+      id: generateId('fyr'),
+      facultyId: r.faculty_id,
+      departmentId: r.department_id,
+      yearId: r.year_id,
+      createdAt: r.created_at,
+    }))
+    saveStoredYearAssignments([...allYears, ...newYears])
+
+    const allSubjs = getStoredSubjAssignments().filter((s) => s.facultyId !== facultyId)
+    const newSubjs: StoredSubjAssignment[] = subjRows.map((r) => ({
+      id: generateId('fsub'),
+      facultyId: r.faculty_id,
+      departmentId: r.department_id,
+      yearId: r.year_id,
+      subjectId: r.subject_id,
+      createdAt: r.created_at,
+    }))
+    saveStoredSubjAssignments([...allSubjs, ...newSubjs])
+
+    const allClasses = getStoredClassAssignments().filter((c) => c.facultyId !== facultyId)
+    const newClasses: StoredClassAssignment[] = classRows.map((r) => ({
+      id: generateId('fcls'),
+      facultyId: r.faculty_id,
+      departmentId: r.department_id,
+      yearId: r.year_id,
+      classId: r.class_id,
+      createdAt: r.created_at,
+    }))
     saveStoredClassAssignments([...allClasses, ...newClasses])
   },
 
@@ -530,21 +839,35 @@ export const facultyService = {
    * Toggles active/deactivated status for a faculty account.
    */
   async toggleFacultyStatus(id: string, setActive?: boolean): Promise<FacultyProfile> {
-    const profiles = getStoredProfiles()
-    const index = profiles.findIndex((p) => p.id === id)
-    if (index === -1) {
+    const existing = await this.getFacultyById(id)
+    if (!existing) {
       throw new Error('Faculty account not found.')
     }
 
-    const current = profiles[index]
-    const nextStatus = setActive !== undefined ? setActive : !current.isActive
+    const nextStatus = setActive !== undefined ? setActive : !existing.isActive
 
-    profiles[index] = {
-      ...current,
-      isActive: nextStatus,
-      updatedAt: new Date().toISOString(),
+    try {
+      await supabase
+        .from('faculty_profiles')
+        .update({
+          is_active: nextStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', id)
+    } catch (err) {
+      console.warn('Database error toggling faculty status:', err)
     }
-    saveStoredProfiles(profiles)
+
+    const profiles = getStoredProfiles()
+    const index = profiles.findIndex((p) => p.id === id)
+    if (index !== -1) {
+      profiles[index] = {
+        ...profiles[index],
+        isActive: nextStatus,
+        updatedAt: new Date().toISOString(),
+      }
+      saveStoredProfiles(profiles)
+    }
 
     // If deactivated, clear any active session for this user
     if (!nextStatus) {
@@ -554,7 +877,7 @@ export const facultyService = {
       }
     }
 
-    return hydrateFacultyProfile(profiles[index])
+    return (await this.getFacultyById(id))!
   },
 
   /**
@@ -565,21 +888,35 @@ export const facultyService = {
       throw new Error('New password must be at least 6 characters long.')
     }
 
-    const profiles = getStoredProfiles()
-    const index = profiles.findIndex((p) => p.id === id)
-    if (index === -1) {
-      throw new Error('Faculty account not found.')
+    const { hash, salt } = await hashPassword(newPassword)
+    const now = new Date().toISOString()
+
+    try {
+      await supabase
+        .from('faculty_profiles')
+        .update({
+          password_hash: hash,
+          salt,
+          must_change_password: false,
+          updated_at: now,
+        })
+        .eq('id', id)
+    } catch (err) {
+      console.warn('Database error resetting faculty password:', err)
     }
 
-    const { hash, salt } = await hashPassword(newPassword)
-    profiles[index] = {
-      ...profiles[index],
-      passwordHash: hash,
-      salt,
-      mustChangePassword: false,
-      updatedAt: new Date().toISOString(),
+    const profiles = getStoredProfiles()
+    const index = profiles.findIndex((p) => p.id === id)
+    if (index !== -1) {
+      profiles[index] = {
+        ...profiles[index],
+        passwordHash: hash,
+        salt,
+        mustChangePassword: false,
+        updatedAt: now,
+      }
+      saveStoredProfiles(profiles)
     }
-    saveStoredProfiles(profiles)
   },
 
   /**
@@ -597,32 +934,57 @@ export const facultyService = {
       throw new Error('New password must be at least 6 characters long.')
     }
 
-    const profiles = getStoredProfiles()
-    const index = profiles.findIndex((p) => p.id === facultyId)
-    if (index === -1) {
+    const faculty = await this.getFacultyById(facultyId)
+    if (!faculty) {
       throw new Error('Faculty account not found.')
     }
 
-    const faculty = profiles[index]
+    if (!faculty.passwordHash || !faculty.salt) {
+      throw new Error('Faculty account does not have credentials configured.')
+    }
+
     const isValid = await verifyPassword(currentPassword, faculty.passwordHash, faculty.salt)
     if (!isValid) {
       throw new Error('Current password is incorrect.')
     }
 
     const { hash, salt } = await hashPassword(newPassword)
-    profiles[index] = {
-      ...faculty,
-      passwordHash: hash,
-      salt,
-      mustChangePassword: false,
-      updatedAt: new Date().toISOString(),
+    const now = new Date().toISOString()
+
+    try {
+      await supabase
+        .from('faculty_profiles')
+        .update({
+          password_hash: hash,
+          salt,
+          must_change_password: false,
+          updated_at: now,
+        })
+        .eq('id', facultyId)
+    } catch (err) {
+      console.warn('Database error changing faculty password:', err)
     }
-    saveStoredProfiles(profiles)
+
+    const profiles = getStoredProfiles()
+    const index = profiles.findIndex((p) => p.id === facultyId)
+    if (index !== -1) {
+      profiles[index] = {
+        ...profiles[index],
+        passwordHash: hash,
+        salt,
+        mustChangePassword: false,
+        updatedAt: now,
+      }
+      saveStoredProfiles(profiles)
+    }
 
     // Update active session
     const active = this.getCurrentFacultySession()
     if (active && active.id === facultyId) {
-      this.setFacultySession(hydrateFacultyProfile(profiles[index]))
+      const refreshed = await this.getFacultyById(facultyId)
+      if (refreshed) {
+        this.setFacultySession(refreshed)
+      }
     }
   },
 
@@ -630,14 +992,20 @@ export const facultyService = {
    * Deletes a faculty member and all their assignments.
    */
   async deleteFaculty(id: string): Promise<void> {
-    const profiles = getStoredProfiles()
-    const filtered = profiles.filter((p) => p.id !== id)
-    if (filtered.length === profiles.length) {
-      throw new Error('Faculty account not found.')
+    try {
+      await supabase.from('faculty_profiles').delete().eq('id', id)
+      await Promise.all([
+        supabase.from('faculty_department_assignments').delete().eq('faculty_id', id),
+        supabase.from('faculty_year_assignments').delete().eq('faculty_id', id),
+        supabase.from('faculty_subject_assignments').delete().eq('faculty_id', id),
+        supabase.from('faculty_class_assignments').delete().eq('faculty_id', id),
+      ])
+    } catch (err) {
+      console.warn('Database error deleting faculty:', err)
     }
-    saveStoredProfiles(filtered)
 
-    // Remove assignments
+    const profiles = getStoredProfiles()
+    saveStoredProfiles(profiles.filter((p) => p.id !== id))
     saveStoredDeptAssignments(getStoredDeptAssignments().filter((d) => d.facultyId !== id))
     saveStoredYearAssignments(getStoredYearAssignments().filter((y) => y.facultyId !== id))
     saveStoredSubjAssignments(getStoredSubjAssignments().filter((s) => s.facultyId !== id))
@@ -659,54 +1027,52 @@ export const facultyService = {
       throw new Error('Please enter both username and password.')
     }
 
-    const profiles = getStoredProfiles()
-    const rec = profiles.find((p) => p.username.toLowerCase() === cleanUser)
-
-    if (!rec) {
+    const faculty = await this.getFacultyByUsername(cleanUser)
+    if (!faculty) {
       throw new Error('Invalid username or password.')
     }
 
-    if (!rec.isActive) {
+    if (!faculty.isActive) {
       throw new Error('This faculty account has been deactivated. Please contact an administrator.')
     }
 
-    const isMatch = await verifyPassword(password, rec.passwordHash, rec.salt)
+    if (!faculty.passwordHash || !faculty.salt) {
+      throw new Error('Invalid username or password.')
+    }
+
+    const isMatch = await verifyPassword(password, faculty.passwordHash, faculty.salt)
     if (!isMatch) {
       throw new Error('Invalid username or password.')
     }
 
-    const hydrated = hydrateFacultyProfile(rec)
-    this.setFacultySession(hydrated)
-    return hydrated
+    this.setFacultySession(faculty)
+    return faculty
   },
 
   /**
    * Gets current authenticated faculty session from localStorage.
+   * (Client session cache)
    */
   getCurrentFacultySession(): FacultyProfile | null {
     try {
+      if (typeof localStorage === 'undefined') return null
       const raw = localStorage.getItem(FACULTY_SESSION_KEY)
       if (!raw) return null
       const parsed = JSON.parse(raw)
-      // Check if still exists and active in store
-      const profiles = getStoredProfiles()
-      const current = profiles.find((p) => p.id === parsed.id)
-      if (!current || !current.isActive) {
-        this.clearFacultySession()
-        return null
-      }
-      return hydrateFacultyProfile(current)
+      return parsed
     } catch {
       return null
     }
   },
 
   /**
-   * Sets current authenticated faculty session.
+   * Sets current authenticated faculty session cache.
    */
   setFacultySession(faculty: FacultyProfile): void {
     try {
-      localStorage.setItem(FACULTY_SESSION_KEY, JSON.stringify(faculty))
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(FACULTY_SESSION_KEY, JSON.stringify(faculty))
+      }
     } catch (err) {
       console.error('Failed to set faculty session:', err)
     }
@@ -717,7 +1083,9 @@ export const facultyService = {
    */
   clearFacultySession(): void {
     try {
-      localStorage.removeItem(FACULTY_SESSION_KEY)
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(FACULTY_SESSION_KEY)
+      }
     } catch {
       // Ignore
     }

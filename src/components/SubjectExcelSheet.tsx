@@ -289,12 +289,12 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
 
   return (
     <div
-      className={`bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden flex flex-col transition-all duration-200 ${
-        isExpanded ? 'fixed inset-4 z-50 shadow-2xl' : 'w-full'
+      className={`bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col transition-all duration-200 ${
+        isExpanded ? 'fixed inset-4 z-50 shadow-2xl overflow-hidden' : 'w-full'
       }`}
     >
       {/* 1. TOP SPREADSHEET HEADER: Subject & Class Information */}
-      <div className="p-4 sm:p-5 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-white to-emerald-50/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 border-b border-slate-200 bg-gradient-to-r from-slate-50 via-white to-emerald-50/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-t-2xl">
         {/* Left: Navigation and Title */}
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -364,36 +364,6 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
             <span>{isGeneral ? 'Add General Task' : 'Add Assignment'}</span>
           </button>
 
-          {/* Edit / View Mode Toggle */}
-          <div className="flex items-center rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-xs font-bold">
-            <button
-              type="button"
-              onClick={() => {
-                setSheetMode('view')
-                setEditingCell(null)
-              }}
-              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
-                sheetMode === 'view'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              View Mode
-            </button>
-            <button
-              type="button"
-              onClick={() => setSheetMode('edit')}
-              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
-                sheetMode === 'edit'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-900'
-              }`}
-            >
-              <Edit3 className="w-3 h-3" />
-              <span>Edit Mode</span>
-            </button>
-          </div>
-
           {/* Download CSV */}
           <button
             type="button"
@@ -445,8 +415,12 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
         </div>
       </div>
 
-      {/* 2. EXCEL FORMULA & TOOLBAR BAR */}
-      <div className="px-4 sm:px-5 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs">
+      {/* 2. EXCEL FORMULA & TOOLBAR BAR (Sticky with Mode Controls) */}
+      <div
+        className={`px-4 sm:px-5 py-2.5 bg-slate-50/95 backdrop-blur-md border-b border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 text-xs shadow-xs transition-all ${
+          isExpanded ? 'sticky top-0 z-30' : 'sticky top-16 z-20'
+        }`}
+      >
         {/* Left: Formula bar display (active cell, coordinate, value) */}
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <div className="flex items-center gap-1.5 bg-white px-2.5 py-1 rounded-lg border border-slate-200 text-slate-500 font-mono font-bold shrink-0">
@@ -508,25 +482,59 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
           </div>
         </div>
 
-        {/* Right: Roll Number Search */}
-        <div className="relative max-w-xs shrink-0">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search roll number..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-7 py-1 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800 placeholder:text-slate-400"
-          />
-          {searchQuery && (
+        {/* Right: Roll Number Search & Sticky View Mode / Edit Mode Control */}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0 justify-between sm:justify-end">
+          <div className="relative max-w-xs shrink-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search roll number..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-7 py-1 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800 placeholder:text-slate-400"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Sticky View Mode / Edit Mode Segmented Control */}
+          <div className="flex items-center rounded-xl bg-slate-200/80 p-0.5 border border-slate-300/80 text-xs font-bold shrink-0">
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
+              onClick={() => {
+                setSheetMode('view')
+                setEditingCell(null)
+              }}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                sheetMode === 'view'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              aria-pressed={sheetMode === 'view'}
             >
-              <X className="w-3 h-3" />
+              View Mode
             </button>
-          )}
+            <button
+              type="button"
+              onClick={() => setSheetMode('edit')}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer flex items-center gap-1 ${
+                sheetMode === 'edit'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+              aria-pressed={sheetMode === 'edit'}
+            >
+              <Edit3 className="w-3 h-3" />
+              <span>Edit Mode</span>
+            </button>
+          </div>
         </div>
       </div>
 

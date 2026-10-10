@@ -81,9 +81,49 @@ ALTER TABLE public.faculty_year_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.faculty_subject_assignments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.faculty_class_assignments ENABLE ROW LEVEL SECURITY;
 
--- Permissive policy for authenticated service and dev admin role
+-- Permissive policies for anon and authenticated client access
+DROP POLICY IF EXISTS faculty_profiles_all ON public.faculty_profiles;
 CREATE POLICY faculty_profiles_all ON public.faculty_profiles FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS faculty_dept_all ON public.faculty_department_assignments;
 CREATE POLICY faculty_dept_all ON public.faculty_department_assignments FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS faculty_year_all ON public.faculty_year_assignments;
 CREATE POLICY faculty_year_all ON public.faculty_year_assignments FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS faculty_subj_all ON public.faculty_subject_assignments;
 CREATE POLICY faculty_subj_all ON public.faculty_subject_assignments FOR ALL USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS faculty_class_all ON public.faculty_class_assignments;
 CREATE POLICY faculty_class_all ON public.faculty_class_assignments FOR ALL USING (true) WITH CHECK (true);
+
+-- Realtime replication for instant multi-client sync
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.faculty_profiles;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.faculty_department_assignments;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.faculty_year_assignments;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.faculty_subject_assignments;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;
+
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.faculty_class_assignments;
+EXCEPTION WHEN OTHERS THEN NULL;
+END $$;

@@ -19,6 +19,11 @@ import { academicYearService } from '../services/academicYearService'
 import { departmentSubjectService } from '../services/departmentSubjectService'
 import { departmentClassService } from '../services/departmentClassService'
 import {
+  adminDataMigrationService,
+  type MigrationResult,
+  type MigrationSummary,
+} from '../services/adminDataMigrationService'
+import {
   Shield,
   UserPlus,
   Users,
@@ -48,6 +53,9 @@ import {
   Calendar,
   Eye,
   EyeOff,
+  Database,
+  UploadCloud,
+  RefreshCw,
 } from 'lucide-react'
 
 import {
@@ -237,6 +245,50 @@ export const AdminPage: React.FC = () => {
   // Toast / Alert banner
   const [dashboardAlert, setDashboardAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
 
+  // Migration & Supabase sync state
+  const [migrationSummary, setMigrationSummary] = useState<MigrationSummary>(() =>
+    adminDataMigrationService.checkLocalAdminData()
+  )
+  const [isMigrating, setIsMigrating] = useState(false)
+  const [migrationProgress, setMigrationProgress] = useState<string>('')
+  const [migrationResult, setMigrationResult] = useState<MigrationResult | null>(null)
+  const [isMigrationModalOpen, setIsMigrationModalOpen] = useState(false)
+
+  const handleRunMigration = async () => {
+    try {
+      setIsMigrating(true)
+      setMigrationProgress('Initializing migration and preserving backup...')
+      const res = await adminDataMigrationService.migrateAllLocalAdminDataToSupabase({
+        archiveLocalAfterSuccess: true,
+        onProgress: (step) => setMigrationProgress(step),
+      })
+      setMigrationResult(res)
+      setIsMigrationModalOpen(true)
+      setMigrationSummary(adminDataMigrationService.checkLocalAdminData())
+      // Immediate refresh of authoritative data from Supabase
+      await loadAllData()
+      if (res.success) {
+        setDashboardAlert({
+          type: 'success',
+          message: 'All local admin records successfully persisted in Supabase database!',
+        })
+      } else {
+        setDashboardAlert({
+          type: 'error',
+          message: `Migration finished with ${res.errors.length} issue(s). Click "Cloud Database Sync" to review.`,
+        })
+      }
+    } catch (err: any) {
+      setDashboardAlert({
+        type: 'error',
+        message: `Migration failed: ${err.message || 'Unknown error'}`,
+      })
+    } finally {
+      setIsMigrating(false)
+      setMigrationProgress('')
+    }
+  }
+
   // ----------------------------------------------------
   // Modals State
   // ----------------------------------------------------
@@ -414,6 +466,7 @@ export const AdminPage: React.FC = () => {
 
   const loadAllData = useCallback(async () => {
     await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty()])
+    setMigrationSummary(adminDataMigrationService.checkLocalAdminData())
   }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty])
 
   useEffect(() => {
@@ -848,7 +901,7 @@ export const AdminPage: React.FC = () => {
           departmentIds: selectedDeptIds,
           assignments,
         })
-        setFacultyList((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
+        await loadFaculty()
         setIsAddFacultyModalOpen(false)
         setEditTargetFaculty(null)
         setDashboardAlert({
@@ -863,7 +916,7 @@ export const AdminPage: React.FC = () => {
           departmentIds: selectedDeptIds,
           assignments,
         })
-        setFacultyList((prev) => [created, ...prev.filter((f) => f.id !== created.id)])
+        await loadFaculty()
         setIsAddFacultyModalOpen(false)
         setDashboardAlert({
           type: 'success',
@@ -882,7 +935,7 @@ export const AdminPage: React.FC = () => {
     try {
       setTogglingFacultyId(faculty.id)
       const updated = await facultyService.toggleFacultyStatus(faculty.id)
-      setFacultyList((prev) => prev.map((f) => (f.id === updated.id ? updated : f)))
+      await loadFaculty()
       setDashboardAlert({
         type: 'success',
         message: `Faculty account "@${updated.username}" is now ${updated.isActive ? 'Active' : 'Deactivated'}.`,
@@ -914,6 +967,7 @@ export const AdminPage: React.FC = () => {
       const username = resetTargetFaculty.username
       setResetTargetFaculty(null)
       setResetFacultyPasswordInput('')
+      await loadFaculty()
       setDashboardAlert({
         type: 'success',
         message: `Password for @${username} has been reset successfully.`,
@@ -932,7 +986,7 @@ export const AdminPage: React.FC = () => {
       setIsDeletingFaculty(true)
       setDeleteFacultyError(null)
       await facultyService.deleteFaculty(deleteTargetFaculty.id)
-      setFacultyList((prev) => prev.filter((f) => f.id !== deleteTargetFaculty.id))
+      await loadFaculty()
       const username = deleteTargetFaculty.username
       setDeleteTargetFaculty(null)
       setDashboardAlert({
@@ -1720,8 +1774,70 @@ export const AdminPage: React.FC = () => {
                 <span>+ Add Faculty</span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setIsMigrationModalOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-semibold shadow-xs transition-all cursor-pointer"
+              title="Cloud Database Sync & Local Storage Migration"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>Database Sync</span>
+              {migrationSummary.hasLocalData && (
+                <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+              )}
+            </button>
           </div>
         </div>
+
+        {/* Legacy Local Data Migration Banner */}
+        {migrationSummary.hasLocalData && (
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-indigo-500/10 to-emerald-500/10 border border-amber-300/40 text-slate-800 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in duration-200">
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 bg-amber-500/20 text-amber-700 rounded-xl shrink-0 mt-0.5 sm:mt-0">
+                <UploadCloud className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 flex items-center gap-2">
+                  <span>Browser Local Storage Detected</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-200 text-amber-900 font-semibold">
+                    {Object.values(migrationSummary.counts).reduce((a, b) => a + b, 0)} local records
+                  </span>
+                </h4>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  Admin records (faculty, classes, years, students) are saved in this browser's localStorage. Migrate them to Supabase to make them permanently available across all browsers and the deployed Vercel app.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto justify-end">
+              <button
+                type="button"
+                onClick={() => setIsMigrationModalOpen(true)}
+                className="px-3 py-1.5 text-xs font-semibold text-slate-700 hover:text-slate-900 hover:bg-white/60 rounded-xl transition-all cursor-pointer border border-slate-200"
+              >
+                Review Records
+              </button>
+              <button
+                type="button"
+                onClick={handleRunMigration}
+                disabled={isMigrating}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isMigrating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{migrationProgress || 'Migrating...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <UploadCloud className="w-3.5 h-3.5" />
+                    <span>Migrate to Supabase</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Global Dashboard Alert */}
         {dashboardAlert && (
@@ -4380,6 +4496,168 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Migration & Database Sync Modal */}
+      {isMigrationModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
+                  <Database className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Cloud Database Sync & Migration</h3>
+                  <p className="text-xs text-slate-500">Migrate admin data from browser localStorage into Supabase</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMigrationModalOpen(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Current Local Data Breakdown */}
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Detected Browser Records
+              </h4>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Academic Years</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.academicYears}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Classes / Sections</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.classes}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Faculty Profiles</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.facultyProfiles}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Faculty Assignments</span>
+                  <span className="text-base font-bold text-slate-900">
+                    {migrationSummary.counts.facultyDeptAssignments +
+                      migrationSummary.counts.facultyYearAssignments +
+                      migrationSummary.counts.facultySubjAssignments +
+                      migrationSummary.counts.facultyClassAssignments}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Subject Mappings</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.yearSubjects}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Saved Students</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.students}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Dept Metadata</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.departmentsMeta}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                  <span className="text-slate-500 block text-[11px]">Task Associations</span>
+                  <span className="text-base font-bold text-slate-900">{migrationSummary.counts.taskClassAssociations}</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Migration Results if run */}
+            {migrationResult && (
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    {migrationResult.success ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 text-amber-600" />
+                    )}
+                    <span className="text-xs font-bold text-slate-900">
+                      {migrationResult.success ? 'Migration Completed Successfully' : 'Migration Finished with Notes'}
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-slate-500">
+                    {new Date(migrationResult.timestamp).toLocaleTimeString()}
+                  </span>
+                </div>
+
+                <div className="text-xs text-slate-600 space-y-1">
+                  <p>
+                    ✓ <strong>Migrated/Updated:</strong>{' '}
+                    {Object.values(migrationResult.migratedCounts).reduce((a, b) => a + b, 0)} records written to Supabase
+                  </p>
+                  <p>
+                    ✓ <strong>Already in Database (Idempotent):</strong>{' '}
+                    {Object.values(migrationResult.skippedCounts).reduce((a, b) => a + b, 0)} records
+                  </p>
+                  {migrationResult.backupKey && (
+                    <p className="text-[11px] text-slate-500 font-mono">
+                      Safety backup preserved in browser: {migrationResult.backupKey}
+                    </p>
+                  )}
+                </div>
+
+                {migrationResult.errors.length > 0 && (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 space-y-1">
+                    <p className="font-bold">Errors encountered:</p>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                      {migrationResult.errors.map((err, i) => (
+                        <li key={i}>
+                          <strong>{err.item}:</strong> {err.error}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Actions */}
+            <div className="flex items-center justify-between pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={loadAllData}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Refresh from Supabase</span>
+              </button>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsMigrationModalOpen(false)}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRunMigration}
+                  disabled={isMigrating}
+                  className="inline-flex items-center gap-2 px-5 py-2 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {isMigrating ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      <span>{migrationProgress || 'Migrating...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <UploadCloud className="w-3.5 h-3.5" />
+                      <span>Run Safe Migration Now</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

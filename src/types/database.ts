@@ -14,6 +14,249 @@ export type Database = {
   }
   public: {
     Tables: {
+      academic_years: {
+        Row: {
+          created_at: string
+          department_id: string
+          id: string
+          name: string
+          order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          department_id: string
+          id: string
+          name: string
+          order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          department_id?: string
+          id?: string
+          name?: string
+          order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      department_classes: {
+        Row: {
+          assigned_roll_numbers: string[]
+          assigned_student_ids: string[]
+          created_at: string
+          department_id: string
+          id: string
+          lateral_first_roll: string | null
+          lateral_last_roll: string | null
+          name: string
+          regular_first_roll: string | null
+          regular_last_roll: string | null
+          student_count: number
+          transfer_first_roll: string | null
+          transfer_last_roll: string | null
+          updated_at: string
+          year_id: string
+        }
+        Insert: {
+          assigned_roll_numbers?: string[]
+          assigned_student_ids?: string[]
+          created_at?: string
+          department_id: string
+          id: string
+          lateral_first_roll?: string | null
+          lateral_last_roll?: string | null
+          name: string
+          regular_first_roll?: string | null
+          regular_last_roll?: string | null
+          student_count?: number
+          transfer_first_roll?: string | null
+          transfer_last_roll?: string | null
+          updated_at?: string
+          year_id: string
+        }
+        Update: {
+          assigned_roll_numbers?: string[]
+          assigned_student_ids?: string[]
+          created_at?: string
+          department_id?: string
+          id?: string
+          lateral_first_roll?: string | null
+          lateral_last_roll?: string | null
+          name?: string
+          regular_first_roll?: string | null
+          regular_last_roll?: string | null
+          student_count?: number
+          transfer_first_roll?: string | null
+          transfer_last_roll?: string | null
+          updated_at?: string
+          year_id?: string
+        }
+        Relationships: []
+      }
+      department_year_subjects: {
+        Row: {
+          created_at: string
+          department_id: string
+          id: string
+          subject_id: string
+          year_id: string
+        }
+        Insert: {
+          created_at?: string
+          department_id: string
+          id?: string
+          subject_id: string
+          year_id: string
+        }
+        Update: {
+          created_at?: string
+          department_id?: string
+          id?: string
+          subject_id?: string
+          year_id?: string
+        }
+        Relationships: []
+      }
+      faculty_profiles: {
+        Row: {
+          created_at: string
+          id: string
+          is_active: boolean
+          must_change_password: boolean
+          name: string
+          password_hash: string | null
+          role: string
+          salt: string | null
+          updated_at: string
+          username: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          must_change_password?: boolean
+          name: string
+          password_hash?: string | null
+          role?: string
+          salt?: string | null
+          updated_at?: string
+          username: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_active?: boolean
+          must_change_password?: boolean
+          name?: string
+          password_hash?: string | null
+          role?: string
+          salt?: string | null
+          updated_at?: string
+          username?: string
+        }
+        Relationships: []
+      }
+      faculty_department_assignments: {
+        Row: {
+          created_at: string
+          department_id: string
+          faculty_id: string
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          department_id: string
+          faculty_id: string
+          id?: string
+        }
+        Update: {
+          created_at?: string
+          department_id?: string
+          faculty_id?: string
+          id?: string
+        }
+        Relationships: []
+      }
+      faculty_year_assignments: {
+        Row: {
+          created_at: string
+          department_id: string
+          faculty_id: string
+          id: string
+          year_id: string
+        }
+        Insert: {
+          created_at?: string
+          department_id: string
+          faculty_id: string
+          id?: string
+          year_id: string
+        }
+        Update: {
+          created_at?: string
+          department_id?: string
+          faculty_id?: string
+          id?: string
+          year_id?: string
+        }
+        Relationships: []
+      }
+      faculty_subject_assignments: {
+        Row: {
+          created_at: string
+          department_id: string
+          faculty_id: string
+          id: string
+          subject_id: string
+          year_id: string
+        }
+        Insert: {
+          created_at?: string
+          department_id: string
+          faculty_id: string
+          id?: string
+          subject_id: string
+          year_id: string
+        }
+        Update: {
+          created_at?: string
+          department_id?: string
+          faculty_id?: string
+          id?: string
+          subject_id?: string
+          year_id?: string
+        }
+        Relationships: []
+      }
+      faculty_class_assignments: {
+        Row: {
+          class_id: string
+          created_at: string
+          department_id: string
+          faculty_id: string
+          id: string
+          year_id: string
+        }
+        Insert: {
+          class_id: string
+          created_at?: string
+          department_id: string
+          faculty_id: string
+          id?: string
+          year_id: string
+        }
+        Update: {
+          class_id?: string
+          created_at?: string
+          department_id?: string
+          faculty_id?: string
+          id?: string
+          year_id?: string
+        }
+        Relationships: []
+      }
       class_configurations: {
         Row: {
           created_at: string
@@ -147,23 +390,29 @@ export type Database = {
       }
       departments: {
         Row: {
+          code: string | null
           created_at: string
           id: string
           name: string
+          no_auto_sections: boolean
           section_count: number
           updated_at: string
         }
         Insert: {
+          code?: string | null
           created_at?: string
           id?: string
           name: string
+          no_auto_sections?: boolean
           section_count: number
           updated_at?: string
         }
         Update: {
+          code?: string | null
           created_at?: string
           id?: string
           name?: string
+          no_auto_sections?: boolean
           section_count?: number
           updated_at?: string
         }

@@ -3,7 +3,7 @@ import type { DepartmentClass, DepartmentStudent } from '../types'
 import { departmentStudentService } from './departmentStudentService'
 import { sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
 
-const DEPARTMENT_CLASSES_STORAGE_KEY = 'seer_department_year_classes'
+export const DEPARTMENT_CLASSES_STORAGE_KEY = 'seer_department_year_classes'
 
 export interface ClassSettingsInput {
   regularFirstRoll: string
@@ -15,11 +15,12 @@ export interface ClassSettingsInput {
 }
 
 /**
- * Storage store mapping:
+ * Storage store fallback mapping if remote database table is not yet created:
  * Keyed by `${departmentId}:${yearId}` => DepartmentClass[]
  */
-function getStorageStore(): Record<string, DepartmentClass[]> {
+export function getStorageStore(): Record<string, DepartmentClass[]> {
   try {
+    if (typeof localStorage === 'undefined') return {}
     const raw = localStorage.getItem(DEPARTMENT_CLASSES_STORAGE_KEY)
     if (!raw) return {}
     return JSON.parse(raw)
@@ -29,9 +30,11 @@ function getStorageStore(): Record<string, DepartmentClass[]> {
   }
 }
 
-function saveStorageStore(store: Record<string, DepartmentClass[]>): void {
+export function saveStorageStore(store: Record<string, DepartmentClass[]>): void {
   try {
-    localStorage.setItem(DEPARTMENT_CLASSES_STORAGE_KEY, JSON.stringify(store))
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DEPARTMENT_CLASSES_STORAGE_KEY, JSON.stringify(store))
+    }
   } catch (err) {
     console.error('Failed to save department year classes to storage:', err)
   }
@@ -46,6 +49,26 @@ function generateId(): string {
     return crypto.randomUUID()
   }
   return 'class_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36)
+}
+
+function mapDbRowToClass(row: any): DepartmentClass {
+  return {
+    id: row.id,
+    departmentId: row.department_id,
+    yearId: row.year_id,
+    name: row.name,
+    regularFirstRoll: row.regular_first_roll || null,
+    regularLastRoll: row.regular_last_roll || null,
+    lateralFirstRoll: row.lateral_first_roll || null,
+    lateralLastRoll: row.lateral_last_roll || null,
+    transferFirstRoll: row.transfer_first_roll || null,
+    transferLastRoll: row.transfer_last_roll || null,
+    studentCount: row.student_count ?? 0,
+    assignedRollNumbers: Array.isArray(row.assigned_roll_numbers) ? row.assigned_roll_numbers : [],
+    assignedStudentIds: Array.isArray(row.assigned_student_ids) ? row.assigned_student_ids : [],
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
 }
 
 /**
@@ -72,22 +95,43 @@ function getMatchingStudentsForRange(
     )
   }
 
-  // Returns all existing students inclusive of endpoints
   return students.slice(firstIdx, lastIdx + 1)
 }
 
 export const departmentClassService = {
   /**
    * Fetches all classes configured for the given department and year.
+   * Primary source of truth is Supabase public.department_classes.
    */
   async getClasses(departmentId: string, yearId: string): Promise<DepartmentClass[]> {
     if (!departmentId || !yearId) return []
+
+    try {
+      const { data, error } = await supabase
+        .from('department_classes')
+        .select('*')
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+
+      if (!error && data) {
+        return data.map(mapDbRowToClass).sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+        )
+      }
+
+      if (error && error.code !== 'PGRST205') {
+        console.warn('[DepartmentClassService] Database query error:', error.message)
+      }
+    } catch (err) {
+      console.warn('[DepartmentClassService] Database fetch error:', err)
+    }
+
+    // Fallback to local storage if table is not yet ready
     const store = getStorageStore()
     const key = getCompositeKey(departmentId, yearId)
     const classes = store[key] || []
 
     return [...classes].sort((a, b) => {
-      // Natural sort by name (e.g. CSE-1A, CSE-1B, CSE-2A)
       return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
     })
   },
@@ -97,6 +141,23 @@ export const departmentClassService = {
    */
   async getAllClassesForDepartment(departmentId: string): Promise<DepartmentClass[]> {
     if (!departmentId) return []
+
+    try {
+      const { data, error } = await supabase
+        .from('department_classes')
+        .select('*')
+        .eq('department_id', departmentId)
+
+      if (!error && data) {
+        return data.map(mapDbRowToClass).sort((a, b) =>
+          a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+        )
+      }
+    } catch (err) {
+      console.warn('[DepartmentClassService] Database fetch error:', err)
+    }
+
+    // Fallback
     const store = getStorageStore()
     const result: DepartmentClass[] = []
 
@@ -155,6 +216,7 @@ export const departmentClassService = {
 
   /**
    * Adds a new class scoped to the specified department and year.
+   * Persists directly to Supabase public.department_classes.
    */
   async addClass(departmentId: string, yearId: string, name: string): Promise<DepartmentClass> {
     const cleanName = name.trim()
@@ -165,11 +227,8 @@ export const departmentClassService = {
       throw new Error('Class name cannot be empty.')
     }
 
-    const store = getStorageStore()
-    const key = getCompositeKey(departmentId, yearId)
-    const classes = store[key] || []
-
-    const duplicate = classes.some(
+    const existingClasses = await this.getClasses(departmentId, yearId)
+    const duplicate = existingClasses.some(
       (c) => c.name.trim().toLowerCase() === cleanName.toLowerCase()
     )
     if (duplicate) {
@@ -179,7 +238,7 @@ export const departmentClassService = {
     const classId = generateId()
     const now = new Date().toISOString()
 
-    // Create backing record in class_configurations if UUID to satisfy FK constraints in Supabase
+    // Ensure backing row in class_configurations exists if needed for FK constraints
     try {
       await supabase.from('class_configurations').insert({
         id: classId,
@@ -200,6 +259,46 @@ export const departmentClassService = {
       updatedAt: now,
     }
 
+    try {
+      const { data, error } = await supabase
+        .from('department_classes')
+        .insert({
+          id: classId,
+          department_id: departmentId,
+          year_id: yearId,
+          name: cleanName,
+          regular_first_roll: null,
+          regular_last_roll: null,
+          lateral_first_roll: null,
+          lateral_last_roll: null,
+          transfer_first_roll: null,
+          transfer_last_roll: null,
+          student_count: 0,
+          assigned_roll_numbers: [],
+          assigned_student_ids: [],
+          created_at: now,
+          updated_at: now,
+        })
+        .select()
+        .single()
+
+      if (!error && data) {
+        return mapDbRowToClass(data)
+      }
+
+      if (error && error.code !== 'PGRST205') {
+        throw new Error(`Failed to create class in database: ${error.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
+    }
+
+    // Fallback
+    const store = getStorageStore()
+    const key = getCompositeKey(departmentId, yearId)
+    const classes = store[key] || []
     classes.push(newClass)
     store[key] = classes
     saveStorageStore(store)
@@ -209,6 +308,7 @@ export const departmentClassService = {
 
   /**
    * Renames an existing class in the specified department and year.
+   * Persists to Supabase public.department_classes.
    */
   async updateClass(
     departmentId: string,
@@ -221,34 +321,67 @@ export const departmentClassService = {
       throw new Error('Class name cannot be empty.')
     }
 
-    const store = getStorageStore()
-    const key = getCompositeKey(departmentId, yearId)
-    const classes = store[key] || []
-
-    const classIndex = classes.findIndex((c) => c.id === classId)
-    if (classIndex === -1) {
+    const existingClasses = await this.getClasses(departmentId, yearId)
+    const targetClass = existingClasses.find((c) => c.id === classId)
+    if (!targetClass) {
       throw new Error('Class not found.')
     }
 
-    // Check duplicate name excluding self
-    const duplicate = classes.some(
+    const duplicate = existingClasses.some(
       (c) => c.id !== classId && c.name.trim().toLowerCase() === cleanName.toLowerCase()
     )
     if (duplicate) {
       throw new Error(`Another class named "${cleanName}" already exists for this year.`)
     }
 
-    const updatedClass: DepartmentClass = {
-      ...classes[classIndex],
-      name: cleanName,
-      updatedAt: new Date().toISOString(),
+    const now = new Date().toISOString()
+
+    try {
+      const { data, error } = await supabase
+        .from('department_classes')
+        .update({
+          name: cleanName,
+          updated_at: now,
+        })
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+        .eq('id', classId)
+        .select()
+        .single()
+
+      if (!error && data) {
+        return mapDbRowToClass(data)
+      }
+
+      if (error && error.code !== 'PGRST205') {
+        throw new Error(`Failed to update class in database: ${error.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
     }
 
-    classes[classIndex] = updatedClass
-    store[key] = classes
-    saveStorageStore(store)
+    // Fallback
+    const store = getStorageStore()
+    const key = getCompositeKey(departmentId, yearId)
+    const classes = store[key] || []
+    const idx = classes.findIndex((c) => c.id === classId)
+    if (idx !== -1) {
+      classes[idx] = {
+        ...classes[idx],
+        name: cleanName,
+        updatedAt: now,
+      }
+      store[key] = classes
+      saveStorageStore(store)
+    }
 
-    return updatedClass
+    return {
+      ...targetClass,
+      name: cleanName,
+      updatedAt: now,
+    }
   },
 
   /**
@@ -256,6 +389,7 @@ export const departmentClassService = {
    * Scoped strictly to department, year, and class.
    * Validates endpoints, ensures first <= last, requires both endpoints if an optional range is used,
    * and prevents overlapping student assignments with other classes in the same department and year.
+   * Persists directly to Supabase public.department_classes and updates student records.
    */
   async saveClassSettings(
     departmentId: string,
@@ -267,15 +401,11 @@ export const departmentClassService = {
       throw new Error('Department ID, Year ID, and Class ID are required.')
     }
 
-    const store = getStorageStore()
-    const key = getCompositeKey(departmentId, yearId)
-    const classes = store[key] || []
-
-    const classIndex = classes.findIndex((c) => c.id === classId)
-    if (classIndex === -1) {
+    const existingClasses = await this.getClasses(departmentId, yearId)
+    const targetClass = existingClasses.find((c) => c.id === classId)
+    if (!targetClass) {
       throw new Error('Class not found.')
     }
-    const targetClass = classes[classIndex]
 
     // Fetch existing saved students for this department and year
     const allDeptYearStudents = await departmentStudentService.getStudentsByDepartmentAndYear(
@@ -351,7 +481,7 @@ export const departmentClassService = {
     const prospectiveStudents = [...assignedRegular, ...assignedLateral, ...assignedTransfer]
 
     // 5. Check for overlap against other classes in the same department and year
-    const otherClasses = classes.filter((c) => c.id !== classId)
+    const otherClasses = existingClasses.filter((c) => c.id !== classId)
     for (const student of prospectiveStudents) {
       for (const otherClass of otherClasses) {
         const isAssigned =
@@ -381,7 +511,53 @@ export const departmentClassService = {
       console.warn('Could not upsert backing class_configurations row:', err)
     }
 
-    // 6. Update class configuration record
+    const now = new Date().toISOString()
+    const assignedRollNumbers = prospectiveStudents.map((s) => s.rollNumber)
+    const assignedStudentIds = prospectiveStudents.map((s) => s.id)
+
+    // 6. Persist to Supabase public.department_classes
+    try {
+      const { data, error } = await supabase
+        .from('department_classes')
+        .update({
+          regular_first_roll: cleanRegFirst,
+          regular_last_roll: cleanRegLast,
+          lateral_first_roll: cleanLatFirst && cleanLatLast ? cleanLatFirst : null,
+          lateral_last_roll: cleanLatFirst && cleanLatLast ? cleanLatLast : null,
+          transfer_first_roll: cleanTransFirst && cleanTransLast ? cleanTransFirst : null,
+          transfer_last_roll: cleanTransFirst && cleanTransLast ? cleanTransLast : null,
+          student_count: prospectiveStudents.length,
+          assigned_roll_numbers: assignedRollNumbers,
+          assigned_student_ids: assignedStudentIds,
+          updated_at: now,
+        })
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+        .eq('id', classId)
+        .select()
+        .single()
+
+      if (!error && data) {
+        // Also persist student class assignments
+        await departmentStudentService.assignStudentsToClass(
+          departmentId,
+          yearId,
+          classId,
+          assignedStudentIds
+        )
+        return mapDbRowToClass(data)
+      }
+
+      if (error && error.code !== 'PGRST205') {
+        throw new Error(`Failed to save class settings in database: ${error.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
+    }
+
+    // Fallback
     const updatedClass: DepartmentClass = {
       ...targetClass,
       regularFirstRoll: cleanRegFirst,
@@ -391,21 +567,27 @@ export const departmentClassService = {
       transferFirstRoll: cleanTransFirst && cleanTransLast ? cleanTransFirst : null,
       transferLastRoll: cleanTransFirst && cleanTransLast ? cleanTransLast : null,
       studentCount: prospectiveStudents.length,
-      assignedRollNumbers: prospectiveStudents.map((s) => s.rollNumber),
-      assignedStudentIds: prospectiveStudents.map((s) => s.id),
-      updatedAt: new Date().toISOString(),
+      assignedRollNumbers,
+      assignedStudentIds,
+      updatedAt: now,
     }
 
-    classes[classIndex] = updatedClass
-    store[key] = classes
-    saveStorageStore(store)
+    const store = getStorageStore()
+    const key = getCompositeKey(departmentId, yearId)
+    const classes = store[key] || []
+    const idx = classes.findIndex((c) => c.id === classId)
+    if (idx !== -1) {
+      classes[idx] = updatedClass
+      store[key] = classes
+      saveStorageStore(store)
+    }
 
-    // 7. Persist class assignments to student records in database
+    // Persist class assignments to student records in database
     await departmentStudentService.assignStudentsToClass(
       departmentId,
       yearId,
       classId,
-      prospectiveStudents.map((s) => s.id)
+      assignedStudentIds
     )
 
     return updatedClass
@@ -416,16 +598,28 @@ export const departmentClassService = {
    * and unassigns any students that belonged to it.
    */
   async deleteClass(departmentId: string, yearId: string, classId: string): Promise<void> {
+    try {
+      const { error } = await supabase
+        .from('department_classes')
+        .delete()
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+        .eq('id', classId)
+
+      if (error && error.code !== 'PGRST205') {
+        throw new Error(`Failed to delete class from database: ${error.message}`)
+      }
+    } catch (err: any) {
+      if (err.message && !err.message.includes('PGRST205')) {
+        throw err
+      }
+    }
+
+    // Fallback cleanup
     const store = getStorageStore()
     const key = getCompositeKey(departmentId, yearId)
     const classes = store[key] || []
-
-    const filtered = classes.filter((c) => c.id !== classId)
-    if (filtered.length === classes.length) {
-      throw new Error('Class not found.')
-    }
-
-    store[key] = filtered
+    store[key] = classes.filter((c) => c.id !== classId)
     saveStorageStore(store)
 
     // Unassign students previously linked to this class
@@ -447,6 +641,20 @@ export const departmentClassService = {
    * Removes all classes when an entire academic year is removed.
    */
   async deleteClassesForYear(departmentId: string, yearId: string): Promise<void> {
+    try {
+      const { error } = await supabase
+        .from('department_classes')
+        .delete()
+        .eq('department_id', departmentId)
+        .eq('year_id', yearId)
+
+      if (error && error.code !== 'PGRST205') {
+        console.warn('Could not delete classes for year from database:', error.message)
+      }
+    } catch (err) {
+      console.warn('Database error deleting classes for year:', err)
+    }
+
     const store = getStorageStore()
     const key = getCompositeKey(departmentId, yearId)
     if (store[key]) {
