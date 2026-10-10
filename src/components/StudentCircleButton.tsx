@@ -34,7 +34,7 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   }
 
   const formattedDate = formatDisplayDate(student.submissionDate)
-  const gridRoll = getGridRollNumber(student.rollNumber)
+  const gridRoll = getGridRollNumber(student.rollNumber, student.entryType)
 
   return (
     <div
@@ -104,6 +104,18 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
               <span>Full ID:</span>
               <span className="text-slate-200 font-semibold">{student.rollNumber}</span>
             </div>
+            {student.name && (
+              <div className="flex justify-between text-[10px] text-slate-400 pb-0.5">
+                <span>Name:</span>
+                <span className="text-slate-200 font-medium truncate max-w-[120px]">{student.name}</span>
+              </div>
+            )}
+            {student.entryType && (
+              <div className="flex justify-between text-[10px] text-slate-400 pb-0.5">
+                <span>Type:</span>
+                <span className="text-slate-200 font-medium capitalize">{student.entryType}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-slate-400">Date:</span>
               <span className="font-medium text-slate-200">{formattedDate}</span>

@@ -6,6 +6,8 @@ import { DashboardPage } from './pages/DashboardPage'
 import { SignInPage } from './pages/SignInPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { AdminPage } from './pages/AdminPage'
+import { DepartmentDashboardPage } from './pages/DepartmentDashboardPage'
+import { FacultyDashboardPage } from './pages/FacultyDashboardPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { StudentDashboardPage } from './pages/StudentDashboardPage'
 import { TaskDashboardPage } from './pages/TaskDashboardPage'
@@ -14,7 +16,7 @@ import { Loader2 } from 'lucide-react'
 
 // Smart router for /dashboard to route authenticated users
 const DashboardRedirect: React.FC = () => {
-  const { user, profile, role, isLoading, isAdminDev } = useAuth()
+  const { user, role, isLoading, isAdminDev } = useAuth()
   const studentSession = studentDashboardService.getStudentSession()
 
   if (isLoading) {
@@ -27,6 +29,10 @@ const DashboardRedirect: React.FC = () => {
 
   if (isAdminDev || role === 'admin') {
     return <Navigate to="/admin" replace />
+  }
+
+  if (role === 'faculty') {
+    return <Navigate to="/faculty-dashboard" replace />
   }
 
   if (studentSession?.rollNumber) {
@@ -43,9 +49,6 @@ const DashboardRedirect: React.FC = () => {
   }
 
   if (role === 'cr') {
-    if (profile?.must_change_password) {
-      return <Navigate to="/change-password" replace />
-    }
     return <Navigate to="/cr-dashboard" replace />
   }
 
@@ -79,6 +82,18 @@ export const AppRoutes: React.FC = () => {
 
       {/* Dedicated Admin Portal */}
       <Route path="/admin" element={<AdminPage />} />
+      <Route path="/admin/departments/:departmentId" element={<DepartmentDashboardPage />} />
+      <Route path="/admin/department/:departmentId" element={<DepartmentDashboardPage />} />
+
+      {/* Protected Faculty Dashboard */}
+      <Route
+        path="/faculty-dashboard"
+        element={
+          <ProtectedRoute allowedRoles={['faculty']}>
+            <FacultyDashboardPage />
+          </ProtectedRoute>
+        }
+      />
 
       {/* Protected CR Dashboard */}
       <Route

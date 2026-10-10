@@ -11,6 +11,9 @@ export interface Student {
   id: string;
   classId: string | null;
   rollNumber: number | string;
+  entryType?: StudentEntryType;
+  name?: string;
+  contact?: string;
   submitted: boolean;
   submissionDate: string | null; // Format: YYYY-MM-DD
   createdAt: string;
@@ -31,6 +34,7 @@ export interface CreateClassInput {
 export interface Department {
   id: string
   name: string
+  code?: string | null
   sectionCount: number
   createdAt: string
   updatedAt: string
@@ -44,9 +48,54 @@ export interface DepartmentSection {
   updatedAt: string
 }
 
+export interface AcademicYear {
+  id: string
+  departmentId: string
+  name: string
+  order?: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface DepartmentClass {
+  id: string
+  departmentId: string
+  yearId: string
+  name: string
+  regularFirstRoll?: string | null
+  regularLastRoll?: string | null
+  lateralFirstRoll?: string | null
+  lateralLastRoll?: string | null
+  transferFirstRoll?: string | null
+  transferLastRoll?: string | null
+  studentCount?: number
+  assignedRollNumbers?: string[]
+  assignedStudentIds?: string[]
+  crUsername?: string | null
+  crId?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type StudentEntryType = 'regular' | 'lateral' | 'transfer'
+
+export interface DepartmentStudent {
+  id: string
+  departmentId: string
+  yearId: string
+  rollNumber: string
+  entryType: StudentEntryType
+  name?: string
+  contact?: string
+  classId?: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface Subject {
   id: string
   departmentId: string
+  yearId?: string
   name: string
   code: string | null
   createdAt: string
@@ -62,6 +111,8 @@ export interface Task {
   assignedTo?: string | null;
   subjectId?: string | null;
   subjectName?: string | null;
+  classId?: string | null;
+  classIds?: string[];
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;
@@ -88,6 +139,8 @@ export interface CreateTaskInput {
   dueDate?: string | null;
   subjectId?: string | null;
   assignedTo?: string | null;
+  classId?: string | null;
+  classIds?: string[];
 }
 
 export interface TaskOverviewStats {
@@ -98,4 +151,6 @@ export interface TaskOverviewStats {
   completionPercentage: number;
   latestSubmissionDate: string | null;
 }
+
+export * from './faculty'
 

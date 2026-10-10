@@ -124,7 +124,7 @@ export const ChangePasswordPage: React.FC = () => {
         </h2>
         <p className="mt-2 text-center text-xs text-slate-500 max-w-sm mx-auto">
           {isForced
-            ? 'Your account was initialized with a temporary password by an administrator. Please set a secure password before accessing your dashboard.'
+            ? 'Your account was initialized with a temporary password by an administrator. You can set a secure personal password now, or defer for later.'
             : 'Enter and confirm your new password below.'}
         </p>
       </div>
@@ -212,16 +212,14 @@ export const ChangePasswordPage: React.FC = () => {
             </button>
           </form>
 
-          {!isForced && (
-            <div className="pt-3 border-t border-slate-100 text-center">
-              <Link
-                to="/cr-dashboard"
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
-              >
-                Cancel and return to Dashboard
-              </Link>
-            </div>
-          )}
+          <div className="pt-3 border-t border-slate-100 text-center">
+            <Link
+              to="/cr-dashboard"
+              className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
+            >
+              Maybe later • Return to Dashboard
+            </Link>
+          </div>
         </div>
       </div>
     </div>

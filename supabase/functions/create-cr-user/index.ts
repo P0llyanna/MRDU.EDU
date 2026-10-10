@@ -86,8 +86,8 @@ Deno.serve(async (req: Request) => {
     // Action: create-department
     // ----------------------------------------------------
     if (action === 'create-department') {
-      const deptName = typeof body.name === 'string' ? body.name.trim().toUpperCase() : ''
-      const sectionCount = Number(body.section_count)
+      const deptName = typeof body.name === 'string' ? body.name.trim() : ''
+      const sectionCount = body.section_count !== undefined ? Number(body.section_count) : 0
 
       if (!deptName) {
         return new Response(
@@ -96,9 +96,9 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      if (!Number.isInteger(sectionCount) || sectionCount <= 0) {
+      if (!Number.isInteger(sectionCount) || sectionCount < 0) {
         return new Response(
-          JSON.stringify({ error: 'Section count must be a positive integer.' }),
+          JSON.stringify({ error: 'Section count must be a non-negative integer.' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
@@ -142,29 +142,33 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      // Generate and insert sections
-      const sectionsToInsert = []
-      for (let i = 0; i < sectionCount; i++) {
-        const secLabel = getSectionLabel(i)
-        sectionsToInsert.push({
-          department_id: newDept.id,
-          section_name: `${deptName}-${secLabel}`,
-          updated_at: new Date().toISOString(),
-        })
-      }
+      // Generate and insert sections if sectionCount > 0
+      let insertedSections: any[] = []
+      if (sectionCount > 0) {
+        const sectionsToInsert = []
+        for (let i = 0; i < sectionCount; i++) {
+          const secLabel = getSectionLabel(i)
+          sectionsToInsert.push({
+            department_id: newDept.id,
+            section_name: `${deptName.toUpperCase()}-${secLabel}`,
+            updated_at: new Date().toISOString(),
+          })
+        }
 
-      const { data: insertedSections, error: sectionsError } = await supabaseAdmin
-        .from('department_sections')
-        .insert(sectionsToInsert)
-        .select()
+        const { data: inserted, error: sectionsError } = await supabaseAdmin
+          .from('department_sections')
+          .insert(sectionsToInsert)
+          .select()
 
-      if (sectionsError) {
-        // Rollback department
-        await supabaseAdmin.from('departments').delete().eq('id', newDept.id)
-        return new Response(
-          JSON.stringify({ error: `Failed to create department sections: ${sectionsError.message}` }),
-          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        )
+        if (sectionsError) {
+          // Rollback department
+          await supabaseAdmin.from('departments').delete().eq('id', newDept.id)
+          return new Response(
+            JSON.stringify({ error: `Failed to create department sections: ${sectionsError.message}` }),
+            { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          )
+        }
+        insertedSections = inserted || []
       }
 
       return new Response(
@@ -182,8 +186,8 @@ Deno.serve(async (req: Request) => {
     // ----------------------------------------------------
     if (action === 'update-department') {
       const deptId = body.id
-      const newName = typeof body.name === 'string' ? body.name.trim().toUpperCase() : null
-      const newSectionCount = Number(body.section_count)
+      const newName = typeof body.name === 'string' ? body.name.trim() : null
+      const newSectionCount = body.section_count !== undefined ? Number(body.section_count) : null
 
       if (!deptId) {
         return new Response(
@@ -192,9 +196,9 @@ Deno.serve(async (req: Request) => {
         )
       }
 
-      if (!Number.isInteger(newSectionCount) || newSectionCount <= 0) {
+      if (newSectionCount !== null && (!Number.isInteger(newSectionCount) || newSectionCount < 0)) {
         return new Response(
-          JSON.stringify({ error: 'Section count must be a positive integer.' }),
+          JSON.stringify({ error: 'Section count must be a non-negative integer.' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
@@ -240,7 +244,7 @@ Deno.serve(async (req: Request) => {
       const currentCount = currentSections?.length || 0
 
       // Case 1: Reducing sections safely
-      if (newSectionCount < currentCount) {
+      if (newSectionCount !== null && newSectionCount < currentCount) {
         // Sections to remove are from newSectionCount to currentCount - 1
         const sectionsToRemove = (currentSections || []).slice(newSectionCount)
         const removeIds = sectionsToRemove.map((s) => s.id)
@@ -279,7 +283,7 @@ Deno.serve(async (req: Request) => {
       }
 
       // Case 2: Increasing sections
-      if (newSectionCount > currentCount) {
+      if (newSectionCount !== null && newSectionCount > currentCount) {
         const sectionsToInsert = []
         for (let i = currentCount; i < newSectionCount; i++) {
           const secLabel = getSectionLabel(i)
@@ -302,30 +306,34 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // If department name changed, rename existing sections
+      // If department name changed, rename existing sections (if department_sections exists)
       if (newName && newName !== dept.name) {
-        const { data: remainingSections } = await supabaseAdmin
-          .from('department_sections')
-          .select('*')
-          .eq('department_id', deptId)
-          .order('section_name', { ascending: true })
+        try {
+          const { data: remainingSections } = await supabaseAdmin
+            .from('department_sections')
+            .select('*')
+            .eq('department_id', deptId)
+            .order('section_name', { ascending: true })
 
-        if (remainingSections) {
-          for (let i = 0; i < remainingSections.length; i++) {
-            const sec = remainingSections[i]
-            const secLabel = getSectionLabel(i)
-            const updatedSectionName = `${effectiveName}-${secLabel}`
-            await supabaseAdmin
-              .from('department_sections')
-              .update({ section_name: updatedSectionName, updated_at: new Date().toISOString() })
-              .eq('id', sec.id)
+          if (remainingSections) {
+            for (let i = 0; i < remainingSections.length; i++) {
+              const sec = remainingSections[i]
+              const secLabel = getSectionLabel(i)
+              const updatedSectionName = `${effectiveName}-${secLabel}`
+              await supabaseAdmin
+                .from('department_sections')
+                .update({ section_name: updatedSectionName, updated_at: new Date().toISOString() })
+                .eq('id', sec.id)
 
-            // Also update any CR profile assigned to this section
-            await supabaseAdmin
-              .from('cr_profiles')
-              .update({ class_name: updatedSectionName, username: updatedSectionName, updated_at: new Date().toISOString() })
-              .eq('section_id', sec.id)
+              // Also update any CR profile assigned to this section
+              await supabaseAdmin
+                .from('cr_profiles')
+                .update({ class_name: updatedSectionName, username: updatedSectionName, updated_at: new Date().toISOString() })
+                .eq('section_id', sec.id)
+            }
           }
+        } catch {
+          // department_sections or cr_profiles may not exist
         }
       }
 
@@ -334,7 +342,7 @@ Deno.serve(async (req: Request) => {
         .from('departments')
         .update({
           name: effectiveName,
-          section_count: newSectionCount,
+          section_count: newSectionCount !== null ? newSectionCount : dept.section_count,
           updated_at: new Date().toISOString(),
         })
         .eq('id', deptId)

@@ -2,15 +2,19 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../services/supabase'
 import { authService } from '../services/authService'
+import { facultyService } from '../services/facultyService'
 import type { UserProfile, UserRole, UpdateCRProfileInput } from '../types/auth'
+import type { FacultyProfile } from '../types/faculty'
 
 interface AuthContextType {
   user: User | null
   profile: UserProfile | null
   role: UserRole | null
+  facultyProfile: FacultyProfile | null
   isLoading: boolean
   isAdminDev: boolean
   signIn: (identifier: string, password: string) => Promise<UserProfile | null>
+  facultySignIn: (username: string, password: string) => Promise<FacultyProfile>
   signOut: () => Promise<void>
   adminLogin: (username: string, password: string) => boolean
   adminLogout: () => void
@@ -23,6 +27,9 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [facultyProfile, setFacultyProfile] = useState<FacultyProfile | null>(() =>
+    facultyService.getCurrentFacultySession()
+  )
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [isAdminDev, setIsAdminDev] = useState<boolean>(() => authService.isDevAdminLoggedIn())
 
@@ -44,6 +51,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const initAuth = async () => {
       try {
+        // 1. Check if active faculty session exists
+        const facSession = facultyService.getCurrentFacultySession()
+        if (facSession) {
+          if (!isMounted) return
+          setFacultyProfile(facSession)
+          setProfile({
+            id: facSession.id,
+            name: facSession.name,
+            username: facSession.username,
+            role: 'faculty',
+            is_active: facSession.isActive,
+            department_ids: facSession.departmentIds,
+            year_ids: facSession.yearIds,
+            subject_ids: facSession.subjectIds,
+            class_ids: facSession.classIds,
+            created_at: facSession.createdAt,
+          })
+          setIsLoading(false)
+          return
+        }
+
+        // 2. Check Supabase Auth session
         const { data: { session }, error } = await supabase.auth.getSession()
         if (!isMounted) return
 
@@ -81,13 +110,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (event === 'SIGNED_OUT') {
           setUser(null)
           setProfile(null)
+          setFacultyProfile(null)
           setIsLoading(false)
           return
         }
 
         if (event === 'TOKEN_REFRESHED') {
-          // Token refreshed in background across tabs/sessions.
-          // Update the user object quietly; preserve profile without resetting loading states.
           if (session?.user) {
             setUser(session.user)
           }
@@ -113,6 +141,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signIn = async (identifier: string, password: string): Promise<UserProfile | null> => {
     setIsLoading(true)
     try {
+      facultyService.clearFacultySession()
+      setFacultyProfile(null)
       const data = await authService.signIn(identifier, password)
       if (data?.user) {
         setUser(data.user)
@@ -125,9 +155,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
+  const facultySignIn = async (username: string, password: string): Promise<FacultyProfile> => {
+    setIsLoading(true)
+    try {
+      await authService.signOut()
+      authService.devAdminLogout()
+      setIsAdminDev(false)
+      setUser(null)
+
+      const fac = await facultyService.signIn(username, password)
+      setFacultyProfile(fac)
+      setProfile({
+        id: fac.id,
+        name: fac.name,
+        username: fac.username,
+        role: 'faculty',
+        is_active: fac.isActive,
+        department_ids: fac.departmentIds,
+        year_ids: fac.yearIds,
+        subject_ids: fac.subjectIds,
+        class_ids: fac.classIds,
+        created_at: fac.createdAt,
+      })
+      return fac
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
   const signOut = async () => {
     setIsLoading(true)
     try {
+      facultyService.clearFacultySession()
+      setFacultyProfile(null)
       authService.devAdminLogout()
       setIsAdminDev(false)
       await authService.signOut()
@@ -141,6 +201,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const adminLogin = (username: string, password: string): boolean => {
     const success = authService.devAdminLogin(username, password)
     if (success) {
+      facultyService.clearFacultySession()
+      setFacultyProfile(null)
       setIsAdminDev(true)
     }
     return success
@@ -152,6 +214,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }
 
   const refreshProfile = async (): Promise<UserProfile | null> => {
+    const currentFac = facultyService.getCurrentFacultySession()
+    if (currentFac) {
+      setFacultyProfile(currentFac)
+      const p: UserProfile = {
+        id: currentFac.id,
+        name: currentFac.name,
+        username: currentFac.username,
+        role: 'faculty',
+        is_active: currentFac.isActive,
+        department_ids: currentFac.departmentIds,
+        year_ids: currentFac.yearIds,
+        subject_ids: currentFac.subjectIds,
+        class_ids: currentFac.classIds,
+        created_at: currentFac.createdAt,
+      }
+      setProfile(p)
+      return p
+    }
+
     if (!user) return null
     return fetchAndSetProfile(user.id)
   }
@@ -165,6 +246,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const computedRole: UserRole | null = isAdminDev
     ? 'admin'
+    : facultyProfile
+    ? 'faculty'
     : profile?.role || (user ? 'cr' : null)
 
   return (
@@ -173,9 +256,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         profile,
         role: computedRole,
+        facultyProfile,
         isLoading,
         isAdminDev,
         signIn,
+        facultySignIn,
         signOut,
         adminLogin,
         adminLogout,

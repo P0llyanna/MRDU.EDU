@@ -34,6 +34,30 @@ export function padRollNumber(value: number | string, minPadding: number = 3): s
 }
 
 /**
+ * Checks whether a roll number represents a Transfer Entry student.
+ */
+export function isTransferRollNumber(
+  roll: number | string | null | undefined,
+  transferDeptCode?: string | null
+): boolean {
+  if (roll === null || roll === undefined) return false
+  const str = String(roll).trim().toUpperCase()
+
+  if (transferDeptCode && transferDeptCode.trim() !== '') {
+    const cleanTransferDept = transferDeptCode.trim().toUpperCase()
+    if (str.startsWith(cleanTransferDept)) return true
+  }
+
+  // Common Transfer representations
+  if (/^T\d+$/i.test(str)) return true
+  if (/^TE\d+$/i.test(str)) return true
+  // Contains 'T' before the final digits, e.g. 25EU05T0001, but not regular 'R' or lateral 'L'
+  if (/[A-Z0-9]*T0*\d+$/i.test(str) && !str.includes('R') && !str.includes('L')) return true
+
+  return false
+}
+
+/**
  * Checks whether a roll number represents a Lateral Entry (LE) student.
  */
 export function isLateralRollNumber(
@@ -64,11 +88,12 @@ export function isLateralRollNumber(
 /**
  * Derives the grid view shortened roll number from the canonical roll number.
  * Regular students: final 3 digits (e.g. 25EU05R0091 -> "091", 25EU05R0100 -> "100")
- * Lateral Entry students: "L" + final 3 digits (e.g. 25EU05L0001 -> "L001", 25EU05L0010 -> "L010")
+ * Lateral Entry students: "L" + final 3 digits (e.g. 25EU05L0001 -> "L001", 25EU05L0005 -> "L005")
+ * Transfer Entry students: "T" + final 3 digits (e.g. 25EU05T0001 -> "T001", 25EU05T0005 -> "T005")
  */
 export function getGridRollNumber(
   roll: number | string | null | undefined,
-  isLateral?: boolean,
+  entryTypeOrIsLateral?: 'regular' | 'lateral' | 'transfer' | boolean | string | null,
   leDeptCode?: string | null
 ): string {
   if (roll === null || roll === undefined) return ''
@@ -82,18 +107,31 @@ export function getGridRollNumber(
   const str = String(roll).trim()
   if (!str) return ''
 
-  const isLE =
-    isLateral === true ||
-    isLateralRollNumber(str, leDeptCode)
-
   // Extract the numeric portion at the end
   const match = str.match(/\d+$/)
   const digits = match ? match[0] : ''
   const last3 = digits.length >= 3 ? digits.slice(-3) : digits.padStart(3, '0')
 
+  // Transfer Entry
+  if (
+    entryTypeOrIsLateral === 'transfer' ||
+    (typeof entryTypeOrIsLateral === 'string' && entryTypeOrIsLateral.toLowerCase() === 'transfer') ||
+    isTransferRollNumber(str)
+  ) {
+    return `T${last3}`
+  }
+
+  // Lateral Entry
+  const isLE =
+    entryTypeOrIsLateral === 'lateral' ||
+    (typeof entryTypeOrIsLateral === 'string' && entryTypeOrIsLateral.toLowerCase() === 'lateral') ||
+    entryTypeOrIsLateral === true ||
+    isLateralRollNumber(str, leDeptCode)
+
   if (isLE) {
     return `L${last3}`
   }
+
   return last3
 }
 
@@ -420,3 +458,110 @@ export function matchesRollNumberSearch(
 
   return false
 }
+
+/**
+ * Canonical entry type order:
+ * 1. Regular students -> rank 0
+ * 2. Lateral-entry students -> rank 1
+ * 3. Transfer-entry students -> rank 2
+ */
+export function getEntryTypeRank(
+  entryType?: string | null,
+  rollNumber?: string | number | null
+): number {
+  const normType = entryType ? entryType.toLowerCase().trim() : ''
+  if (normType === 'regular') return 0
+  if (normType === 'lateral') return 1
+  if (normType === 'transfer') return 2
+
+  // If entryType is not specified or unassigned, infer from roll number
+  if (rollNumber != null) {
+    if (isTransferRollNumber(rollNumber)) return 2
+    if (isLateralRollNumber(rollNumber)) return 1
+  }
+
+  // Default to regular
+  return 0
+}
+
+/**
+ * Natural comparator for roll numbers within the same entry type category.
+ * Predictably sorts numeric sequences like "091", "092", "100" or alphanumeric prefixes.
+ */
+export function compareRollNumbersNatural(a: string | number, b: string | number): number {
+  return String(a).trim().localeCompare(String(b).trim(), undefined, {
+    numeric: true,
+    sensitivity: 'base',
+  })
+}
+
+/**
+ * Predictable comparator enforcing the canonical entry-type display order:
+ * 1. Regular students
+ * 2. Lateral-entry students
+ * 3. Transfer-entry students
+ * Within each group, sorts students by their full roll number in natural alphanumeric order.
+ */
+export function compareStudentsByEntryTypeAndRoll<
+  T extends { rollNumber: string | number; entryType?: string | null }
+>(a: T, b: T): number {
+  const rankA = getEntryTypeRank(a.entryType, a.rollNumber)
+  const rankB = getEntryTypeRank(b.entryType, b.rollNumber)
+
+  if (rankA !== rankB) {
+    return rankA - rankB
+  }
+
+  return compareRollNumbersNatural(a.rollNumber, b.rollNumber)
+}
+
+/**
+ * Predictable comparator for standalone roll numbers (or tuples/strings)
+ * when metadata object is not directly passed.
+ */
+export function compareRollNumbersByEntryType(
+  rollA: string | number,
+  rollB: string | number,
+  metaMap?: Map<string, { entryType?: string | null }>
+): number {
+  const metaA = metaMap?.get(String(rollA).toUpperCase())
+  const metaB = metaMap?.get(String(rollB).toUpperCase())
+
+  const rankA = getEntryTypeRank(metaA?.entryType, rollA)
+  const rankB = getEntryTypeRank(metaB?.entryType, rollB)
+
+  if (rankA !== rankB) {
+    return rankA - rankB
+  }
+
+  return compareRollNumbersNatural(rollA, rollB)
+}
+
+/**
+ * Sorts an array of student objects according to:
+ * 1. Regular students
+ * 2. Lateral-entry students
+ * 3. Transfer-entry students
+ * Within each group, sorted by full roll number in natural order.
+ * Returns a new sorted array without mutating input.
+ */
+export function sortStudentsByRollNumberGridOrder<
+  T extends { rollNumber: string | number; entryType?: string | null }
+>(students: T[]): T[] {
+  return [...students].sort(compareStudentsByEntryTypeAndRoll)
+}
+
+/**
+ * Sorts an array of roll numbers according to:
+ * 1. Regular students
+ * 2. Lateral-entry students
+ * 3. Transfer-entry students
+ * Within each group, sorted by full roll number in natural order.
+ */
+export function sortRollNumbersByGridOrder(
+  rolls: (string | number)[],
+  metaMap?: Map<string, { entryType?: string | null }>
+): (string | number)[] {
+  return [...rolls].sort((a, b) => compareRollNumbersByEntryType(a, b, metaMap))
+}
+

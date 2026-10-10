@@ -237,17 +237,18 @@ export const authService = {
    * Lists all CR profiles for the Admin Dashboard.
    */
   async getCRProfiles(): Promise<CRProfile[]> {
-    const { data, error } = await supabase
-      .from('cr_profiles')
-      .select('*, departments(name)')
-      .order('created_at', { ascending: false })
+    try {
+      const { data, error } = await supabase
+        .from('cr_profiles')
+        .select('*, departments(name)')
+        .order('created_at', { ascending: false })
 
-    if (error) {
-      console.error('Error fetching CR profiles:', error)
-      throw new Error(`Failed to load CR accounts: ${error.message}`)
-    }
+      if (error) {
+        console.warn('cr_profiles table not available or error:', error.message)
+        return []
+      }
 
-    return (data || []).map((row: any) => ({
+      return (data || []).map((row: any) => ({
       id: row.id,
       name: row.name,
       username: row.username,
@@ -266,7 +267,10 @@ export const authService = {
       created_at: row.created_at,
       updated_at: row.updated_at,
     }))
-  },
+  } catch {
+    return []
+  }
+},
 
   /**
    * Resets all submission records for all tasks owned by a CR.

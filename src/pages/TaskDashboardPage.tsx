@@ -322,7 +322,7 @@ export const TaskDashboardPage: React.FC = () => {
           </div>
 
           {task.description && task.description.trim() ? (
-            <div className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line pt-1">
+            <div className="text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] pt-1">
               {task.description}
             </div>
           ) : (

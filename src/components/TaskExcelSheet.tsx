@@ -13,6 +13,7 @@ import {
 import type { Student, Task } from '../types'
 import { formatDateDDMMYYYY } from '../utils/date'
 import { downloadTaskCSV } from '../utils/csvExport'
+import { sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
 
 interface TaskExcelSheetProps {
   task: Task
@@ -40,7 +41,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
 
   // Filtered rows based on search and status
   const filteredStudents = useMemo(() => {
-    return students.filter((student) => {
+    const list = students.filter((student) => {
       if (searchQuery.trim()) {
         const matchesRoll = student.rollNumber
           .toString()
@@ -53,6 +54,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
 
       return true
     })
+    return sortStudentsByRollNumberGridOrder(list)
   }, [students, searchQuery, statusFilter])
 
   // Stats calculation
