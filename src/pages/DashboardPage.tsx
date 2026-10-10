@@ -655,7 +655,13 @@ export const DashboardPage: React.FC = () => {
           refreshProfile()
         }
       )
-      .subscribe()
+      .subscribe((status, error) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error('Dashboard realtime subscription failed:', status, error)
+        } else if (status === 'SUBSCRIBED') {
+          console.info('Dashboard realtime subscription connected.')
+        }
+      })
     // Network online/offline event handlers to catch up authoritative state on reconnect
     const handleOnline = async () => {
       try {
