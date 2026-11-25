@@ -10,6 +10,7 @@ export const ChangePasswordPage: React.FC = () => {
   const navigate = useNavigate()
   const { user, profile, refreshProfile } = useAuth()
 
+  const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
@@ -21,6 +22,11 @@ export const ChangePasswordPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
+
+    if (!isForced && !currentPassword) {
+      setErrorMessage('Please enter your current password.')
+      return
+    }
 
     if (!newPassword || !confirmPassword) {
       setErrorMessage('Please fill in both password fields.')
@@ -40,8 +46,8 @@ export const ChangePasswordPage: React.FC = () => {
     try {
       setIsLoading(true)
 
-      // 1. Update password using Supabase Auth (source of truth)
-      await authService.updatePassword(newPassword)
+      // 1. Update password using Supabase Auth (verify current password for voluntary changes)
+      await authService.updatePassword(newPassword, isForced ? undefined : currentPassword)
 
       // 2. Resolve active user ID directly from context or active auth session
       const activeUserId = user?.id || (await authService.getUserProfile(user?.id || ''))?.id
@@ -147,6 +153,31 @@ export const ChangePasswordPage: React.FC = () => {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {!isForced && (
+              <div>
+                <label
+                  htmlFor="currentPassword"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                >
+                  Current Password
+                </label>
+                <div className="relative rounded-xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="currentPassword"
+                    type="password"
+                    required
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all"
+                  />
+                </div>
+              </div>
+            )}
+
             <div>
               <label
                 htmlFor="newPassword"
@@ -212,14 +243,16 @@ export const ChangePasswordPage: React.FC = () => {
             </button>
           </form>
 
-          <div className="pt-3 border-t border-slate-100 text-center">
-            <Link
-              to="/cr-dashboard"
-              className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
-            >
-              Maybe later • Return to Dashboard
-            </Link>
-          </div>
+          {!isForced && (
+            <div className="pt-3 border-t border-slate-100 text-center">
+              <Link
+                to="/cr-dashboard"
+                className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
+              >
+                Return to Dashboard
+              </Link>
+            </div>
+          )}
         </div>
       </div>
     </div>

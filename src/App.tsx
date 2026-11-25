@@ -11,13 +11,13 @@ import { FacultyDashboardPage } from './pages/FacultyDashboardPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { StudentDashboardPage } from './pages/StudentDashboardPage'
 import { TaskDashboardPage } from './pages/TaskDashboardPage'
-import { studentDashboardService } from './services/studentDashboardService'
+import { studentService } from './services/studentService'
 import { Loader2 } from 'lucide-react'
 
 // Smart router for /dashboard to route authenticated users
 const DashboardRedirect: React.FC = () => {
   const { user, role, isLoading, isAdminDev } = useAuth()
-  const studentSession = studentDashboardService.getStudentSession()
+  const studentSession = studentService.getStudentSession()
 
   if (isLoading) {
     return (

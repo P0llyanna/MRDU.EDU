@@ -1,14 +1,10 @@
 import { supabase } from './supabase'
+import { invokeEdgeApi } from './api/edgeClient'
 import type { CRProfile, UserProfile, CreateCRInput, AdminUpdateCRInput, UpdateCRProfileInput } from '../types/auth'
 import type { Database } from '../types/database'
 
 const INTERNAL_DOMAIN = 'seer.app'
-const DEV_ADMIN_TOKEN = 'seer_admin_session_auth_dev_token'
 const ADMIN_SESSION_STORAGE_KEY = 'seer_admin_session_active'
-
-function getSupabaseUrl(): string {
-  return import.meta.env.VITE_SUPABASE_URL || ''
-}
 
 /**
  * Maps a username or email to an internal Supabase Auth email identity.
@@ -103,25 +99,45 @@ export const authService = {
         }
       }
 
-      // Fallback to auth metadata if present
+      // Check faculty_profiles
+      const { data: facultyProfile, error: facultyError } = await supabase
+        .from('faculty_profiles')
+        .select('*')
+        .eq('user_id', userId)
+        .maybeSingle()
+
+      if (!facultyError && facultyProfile) {
+        return {
+          id: facultyProfile.id,
+          name: facultyProfile.name,
+          username: facultyProfile.username,
+          role: 'faculty',
+          is_active: facultyProfile.is_active,
+          must_change_password: facultyProfile.must_change_password ?? false,
+          created_at: facultyProfile.created_at,
+        }
+      }
+
+      // Only trust server-controlled app_metadata for admin if cr_profiles row is absent;
+      // never infer 'cr' role from client-editable user_metadata.
       const { data: { user } } = await supabase.auth.getUser()
-      if (user && user.id === userId) {
+      if (user && user.id === userId && (user.app_metadata as any)?.role === 'admin') {
         const metadata = user.user_metadata || {}
         return {
           id: user.id,
-          name: metadata.name || user.email?.split('@')[0] || 'CR User',
-          username: metadata.username || user.email?.split('@')[0] || 'user',
-          role: (metadata.role as 'admin' | 'cr') || 'cr',
-          class_name: metadata.class_name || null,
-          department_id: metadata.department_id || null,
-          section_id: metadata.section_id || null,
-          department_name: metadata.department_name || null,
-          dept_code: metadata.dept_code || null,
-          starting_roll_no: metadata.starting_roll_no || '091',
-          ending_roll_no: metadata.ending_roll_no || '180',
-          le_dept_code: metadata.le_dept_code || null,
-          le_starting_roll_no: metadata.le_starting_roll_no || null,
-          le_ending_roll_no: metadata.le_ending_roll_no || null,
+          name: metadata.name || user.email?.split('@')[0] || 'Administrator',
+          username: metadata.username || user.email?.split('@')[0] || 'admin',
+          role: 'admin',
+          class_name: null,
+          department_id: null,
+          section_id: null,
+          department_name: null,
+          dept_code: null,
+          starting_roll_no: null,
+          ending_roll_no: null,
+          le_dept_code: null,
+          le_starting_roll_no: null,
+          le_ending_roll_no: null,
           must_change_password: false,
         }
       }
@@ -191,9 +207,26 @@ export const authService = {
    * Supabase Auth securely hashes and manages the password.
    * Never stored in application DB, localStorage, or logs.
    */
-  async updatePassword(newPassword: string): Promise<void> {
+  async updatePassword(newPassword: string, currentPassword?: string): Promise<void> {
     if (!newPassword || newPassword.length < 6) {
       throw new Error('Password must be at least 6 characters long.')
+    }
+
+    if (currentPassword !== undefined) {
+      if (!currentPassword) {
+        throw new Error('Current password is required.')
+      }
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user || !user.email) {
+        throw new Error('Active session not found. Please sign in again.')
+      }
+      const { error: verifyError } = await supabase.auth.signInWithPassword({
+        email: user.email,
+        password: currentPassword,
+      })
+      if (verifyError) {
+        throw new Error('Current password is incorrect.')
+      }
     }
 
     const { error } = await supabase.auth.updateUser({
@@ -234,89 +267,32 @@ export const authService = {
   },
 
   /**
-   * Lists all CR profiles for the Admin Dashboard.
+   * Lists all CR profiles for the Admin Dashboard via `admin-api`.
    */
   async getCRProfiles(): Promise<CRProfile[]> {
     try {
-      const { data, error } = await supabase
-        .from('cr_profiles')
-        .select('*, departments(name)')
-        .order('created_at', { ascending: false })
-
-      if (error) {
-        console.warn('cr_profiles table not available or error:', error.message)
-        return []
-      }
-
-      return (data || []).map((row: any) => ({
-      id: row.id,
-      name: row.name,
-      username: row.username,
-      role: row.role,
-      class_name: row.class_name,
-      department_id: row.department_id,
-      section_id: row.section_id,
-      department_name: row.departments?.name || null,
-      dept_code: row.dept_code || null,
-      starting_roll_no: row.starting_roll_no,
-      ending_roll_no: row.ending_roll_no,
-      le_dept_code: row.le_dept_code || null,
-      le_starting_roll_no: row.le_starting_roll_no,
-      le_ending_roll_no: row.le_ending_roll_no,
-      must_change_password: row.must_change_password,
-      created_at: row.created_at,
-      updated_at: row.updated_at,
-    }))
-  } catch {
-    return []
-  }
-},
-
-  /**
-   * Resets all submission records for all tasks owned by a CR.
-   * Tasks remain intact; only their submission records are deleted.
-   */
-  async resetClassRollSubmissions(crId: string): Promise<void> {
-    const { data: crTasks, error: taskError } = await supabase
-      .from('tasks')
-      .select('id')
-      .eq('cr_id', crId)
-
-    if (taskError) {
-      console.error('Error finding tasks for CR submission reset:', taskError)
-      return
-    }
-
-    if (crTasks && crTasks.length > 0) {
-      const taskIds = crTasks.map((t) => t.id)
-      const { error: delError } = await supabase
-        .from('task_submissions')
-        .delete()
-        .in('task_id', taskIds)
-
-      if (delError) {
-        console.error('Error clearing task submissions:', delError)
-        throw new Error(`Failed to reset old submissions: ${delError.message}`)
-      }
+      const res = await invokeEdgeApi<{ success: boolean; data: CRProfile[] }>('admin-api', 'get-cr-profiles')
+      return res.data || []
+    } catch {
+      return []
     }
   },
 
   /**
-   * Securely calls the Supabase Edge Function to create a CR user.
-   * This uses the server-side Edge Function so the service role key is NEVER exposed to the frontend.
+   * Resets all submission records for all tasks owned by a CR via `admin-api`.
    */
-  async createCRUserViaEdgeFunction(input: CreateCRInput, adminToken: string = DEV_ADMIN_TOKEN): Promise<CRProfile> {
-    const supabaseUrl = getSupabaseUrl()
-    const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
+  async resetClassRollSubmissions(crId: string): Promise<void> {
+    await invokeEdgeApi('admin-api', 'reset-cr-submissions', { userId: crId })
+  },
 
-    const response = await fetch(edgeFunctionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': adminToken,
-      },
-      body: JSON.stringify({
-        action: 'create',
+  /**
+   * Securely calls the `admin-api` Edge Function to create a CR user.
+   */
+  async createCRUserViaEdgeFunction(input: CreateCRInput, adminToken?: string): Promise<CRProfile> {
+    const result = await invokeEdgeApi<{ success: boolean; user: CRProfile }>(
+      'admin-api',
+      'create-cr-user',
+      {
         name: input.name,
         username: input.username,
         password: input.password,
@@ -330,48 +306,20 @@ export const authService = {
         le_starting_roll_no: input.le_starting_roll_no ?? null,
         le_ending_roll_no: input.le_ending_roll_no ?? null,
         role: input.role || 'cr',
-      }),
-    })
-
-    const result = await response.json()
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || `Server returned ${response.status}: Failed to create CR user.`)
-    }
-
-    // Ensure dept_code and le_dept_code are persisted directly in cr_profiles
-    if (result.user?.id) {
-      await supabase
-        .from('cr_profiles')
-        .update({
-          dept_code: input.dept_code || null,
-          le_dept_code: input.le_dept_code || null,
-          starting_roll_no: String(input.starting_roll_no),
-          ending_roll_no: String(input.ending_roll_no),
-          le_starting_roll_no: input.le_starting_roll_no != null ? String(input.le_starting_roll_no) : null,
-          le_ending_roll_no: input.le_ending_roll_no != null ? String(input.le_ending_roll_no) : null,
-        })
-        .eq('id', result.user.id)
-    }
-
-    return result.user as CRProfile
+      },
+      adminToken
+    )
+    return result.user
   },
 
   /**
-   * Securely calls the Supabase Edge Function to update a CR user's admin-controlled settings.
+   * Securely calls the `admin-api` Edge Function to update a CR user's admin-controlled settings.
    */
-  async updateCRUserViaEdgeFunction(input: AdminUpdateCRInput, adminToken: string = DEV_ADMIN_TOKEN): Promise<CRProfile> {
-    const supabaseUrl = getSupabaseUrl()
-    const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
-
-    const response = await fetch(edgeFunctionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': adminToken,
-      },
-      body: JSON.stringify({
-        action: 'update',
+  async updateCRUserViaEdgeFunction(input: AdminUpdateCRInput, adminToken?: string): Promise<CRProfile> {
+    const result = await invokeEdgeApi<{ success: boolean; user: CRProfile }>(
+      'admin-api',
+      'update-cr-user',
+      {
         userId: input.userId,
         name: input.name,
         username: input.username,
@@ -385,133 +333,70 @@ export const authService = {
         le_starting_roll_no: input.le_starting_roll_no ?? null,
         le_ending_roll_no: input.le_ending_roll_no ?? null,
         resetSubmissions: input.resetSubmissions,
-      }),
-    })
-
-    const result = await response.json()
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || `Server returned ${response.status}: Failed to update CR user.`)
-    }
-
-    // Direct update to cr_profiles to ensure all columns match
-    await supabase
-      .from('cr_profiles')
-      .update({
-        name: input.name.trim(),
-        username: input.username.trim(),
-        class_name: input.class_name?.trim() || null,
-        department_id: input.department_id || null,
-        section_id: input.section_id || null,
-        dept_code: input.dept_code || null,
-        starting_roll_no: String(input.starting_roll_no),
-        ending_roll_no: String(input.ending_roll_no),
-        le_dept_code: input.le_dept_code || null,
-        le_starting_roll_no: input.le_starting_roll_no != null ? String(input.le_starting_roll_no) : null,
-        le_ending_roll_no: input.le_ending_roll_no != null ? String(input.le_ending_roll_no) : null,
-      })
-      .eq('id', input.userId)
-
-    // Reset submissions if requested / roll config changed
-    if (input.resetSubmissions) {
-      await this.resetClassRollSubmissions(input.userId)
-    }
-
-    return result.user as CRProfile
+      },
+      adminToken
+    )
+    return result.user
   },
 
   /**
-   * Securely resets a CR's temporary password via the Edge Function.
+   * Securely resets a CR's temporary password via `admin-api`.
    */
   async resetCRPasswordViaEdgeFunction(
     userId: string,
     newTempPassword: string,
-    adminToken: string = DEV_ADMIN_TOKEN
+    adminToken?: string
   ): Promise<void> {
-    const supabaseUrl = getSupabaseUrl()
-    const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
-
-    const response = await fetch(edgeFunctionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': adminToken,
-      },
-      body: JSON.stringify({
-        action: 'reset-password',
-        userId,
-        password: newTempPassword,
-      }),
-    })
-
-    const result = await response.json()
-
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || `Server error: Failed to reset temporary password.`)
-    }
+    await invokeEdgeApi(
+      'admin-api',
+      'reset-cr-password',
+      { userId, password: newTempPassword },
+      adminToken
+    )
   },
 
   /**
-   * Securely calls the Supabase Edge Function to permanently delete a CR user.
-   * Handles deletion of both the auth user and cr_profile record.
+   * Securely calls `admin-api` to permanently delete a CR user.
    */
   async deleteCRUserViaEdgeFunction(
     userId: string,
-    adminToken: string = DEV_ADMIN_TOKEN
+    adminToken?: string
   ): Promise<void> {
-    const supabaseUrl = getSupabaseUrl()
-    const edgeFunctionUrl = `${supabaseUrl}/functions/v1/create-cr-user`
+    await invokeEdgeApi('admin-api', 'delete-cr-user', { userId }, adminToken)
+  },
 
-    const response = await fetch(edgeFunctionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-admin-token': adminToken,
-      },
-      body: JSON.stringify({
-        action: 'delete',
-        userId,
-      }),
-    })
+  /**
+   * Authenticates an Administrator using Supabase Auth.
+   * Verifies that the authenticated user possesses the 'admin' role in cr_profiles or app_metadata.
+   */
+  async adminLogin(identifier: string, password: string): Promise<UserProfile> {
+    const data = await this.signIn(identifier, password)
+    if (!data?.user) {
+      throw new Error('Authentication failed. No user returned.')
+    }
 
-    const result = await response.json()
+    const profile = await this.getUserProfile(data.user.id)
+    const isAdmin = profile?.role === 'admin' || (data.user.app_metadata && (data.user.app_metadata as any).role === 'admin')
+    if (!profile || !isAdmin) {
+      await this.signOut()
+      throw new Error('Access denied: Account does not have Administrator privileges.')
+    }
 
-    if (!response.ok || !result.success) {
-      throw new Error(result.error || `Server returned ${response.status}: Failed to delete CR account.`)
+    return {
+      ...profile,
+      role: 'admin',
     }
   },
 
   /**
-   * Temporary Admin Login for development and testing:
-   * Username: admin
-   * Password: admin123
+   * Deprecated dev admin helpers maintained as stubs for backward compatibility.
    */
-  devAdminLogin(username: string, password: string): boolean {
-    if (username.trim() === 'admin' && password === 'admin123') {
-      try {
-        sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, JSON.stringify({
-          username: 'admin',
-          token: DEV_ADMIN_TOKEN,
-          role: 'admin',
-          timestamp: Date.now(),
-        }))
-      } catch {
-        // Ignore storage errors
-      }
-      return true
-    }
+  devAdminLogin(_username: string, _password: string): boolean {
     return false
   },
 
   isDevAdminLoggedIn(): boolean {
-    try {
-      const data = sessionStorage.getItem(ADMIN_SESSION_STORAGE_KEY)
-      if (!data) return false
-      const parsed = JSON.parse(data)
-      return parsed && parsed.token === DEV_ADMIN_TOKEN
-    } catch {
-      return false
-    }
+    return false
   },
 
   devAdminLogout(): void {

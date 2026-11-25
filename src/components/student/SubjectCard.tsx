@@ -1,7 +1,7 @@
 import React from 'react'
 import { BookOpen, ChevronRight } from 'lucide-react'
 import type { StudentSubjectData, StudentTask } from '../../types/student'
-import { formatAcademicDate } from '../../services/studentDashboardService'
+import { formatAcademicDate } from '../../services/studentService'
 import { getSubmitTo } from '../../utils/submitTo'
 
 // Keep backwards-compatible exports

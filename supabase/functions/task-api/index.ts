@@ -1,0 +1,140 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { createClient } from "jsr:@supabase/supabase-js@2"
+import { corsHeaders, errorResponse } from "./utils/response.ts"
+import { authorizeTaskCaller } from "./middleware/authorization.ts"
+import {
+  handleCreateTask,
+  handleDeleteTask,
+  handleGetTaskById,
+  handleGetTasks,
+  handleGetTasksBySubject,
+  handleGetTasksForSubjects,
+  handleUpdateTask,
+} from "./handlers/tasks.ts"
+import {
+  handleGetAllSubmissionsForCR,
+  handleGetAllSubmissionsForTasks,
+  handleGetTaskSubmissions,
+  handleRecordSubmission,
+  handleUnmarkSubmission,
+  handleUpdateSubmissionDate,
+} from "./handlers/submissions.ts"
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+
+  try {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL')
+    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+
+    if (!supabaseUrl || !serviceRoleKey) {
+      return errorResponse('Server misconfiguration: missing Supabase environment variables.', 500)
+    }
+
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    })
+
+    const auth = await authorizeTaskCaller(req, supabaseAdmin, serviceRoleKey)
+    if (!auth.ctx) {
+      return errorResponse(auth.error || 'Unauthorized.', auth.status || 401)
+    }
+
+    const url = new URL(req.url)
+    let body: Record<string, any> = {}
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      try {
+        const text = await req.text()
+        if (text) body = JSON.parse(text)
+      } catch {
+        return errorResponse('Invalid JSON request body.', 400)
+      }
+    }
+
+    const action = String(body.action || url.searchParams.get('action') || '')
+
+    switch (action) {
+      case 'get-task-by-id':
+        return await handleGetTaskById(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'get-tasks':
+        return await handleGetTasks(supabaseAdmin, auth.ctx, body.crId ? String(body.crId) : undefined)
+      case 'get-tasks-by-subject':
+        return await handleGetTasksBySubject(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.subjectId || ''),
+          body.classId ?? null,
+          Array.isArray(body.classAliases) ? body.classAliases : undefined
+        )
+      case 'get-tasks-for-subjects':
+        return await handleGetTasksForSubjects(
+          supabaseAdmin,
+          auth.ctx,
+          Array.isArray(body.subjectIds) ? body.subjectIds : [],
+          body.crId ? String(body.crId) : undefined,
+          body.classId ?? null,
+          Array.isArray(body.classAliases) ? body.classAliases : undefined
+        )
+      case 'create-task':
+        return await handleCreateTask(
+          supabaseAdmin,
+          auth.ctx,
+          body.input || {},
+          body.crId ? String(body.crId) : undefined
+        )
+      case 'update-task':
+        return await handleUpdateTask(supabaseAdmin, auth.ctx, String(body.taskId || ''), body.updates || {})
+      case 'delete-task':
+        return await handleDeleteTask(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+
+      case 'get-task-submissions':
+        return await handleGetTaskSubmissions(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'get-all-submissions-for-cr':
+        return await handleGetAllSubmissionsForCR(
+          supabaseAdmin,
+          auth.ctx,
+          body.crId ? String(body.crId) : undefined
+        )
+      case 'get-all-submissions-for-tasks':
+        return await handleGetAllSubmissionsForTasks(
+          supabaseAdmin,
+          auth.ctx,
+          Array.isArray(body.taskIds) ? body.taskIds : []
+        )
+      case 'record-submission':
+        return await handleRecordSubmission(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.taskId || ''),
+          String(body.rollNumber || ''),
+          String(body.submissionDate || '')
+        )
+      case 'unmark-submission':
+        return await handleUnmarkSubmission(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.taskId || ''),
+          String(body.rollNumber || '')
+        )
+      case 'update-submission-date':
+        return await handleUpdateSubmissionDate(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.taskId || ''),
+          String(body.rollNumber || ''),
+          body.submissionDate ?? null
+        )
+
+      default:
+        return errorResponse(`Unknown action: "${action}"`, 404)
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Internal server error'
+    return errorResponse(message, 500)
+  }
+})

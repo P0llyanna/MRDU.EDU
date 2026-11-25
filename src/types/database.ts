@@ -126,10 +126,9 @@ export type Database = {
           is_active: boolean
           must_change_password: boolean
           name: string
-          password_hash: string | null
           role: string
-          salt: string | null
           updated_at: string
+          user_id: string | null
           username: string
         }
         Insert: {
@@ -138,10 +137,9 @@ export type Database = {
           is_active?: boolean
           must_change_password?: boolean
           name: string
-          password_hash?: string | null
           role?: string
-          salt?: string | null
           updated_at?: string
+          user_id?: string | null
           username: string
         }
         Update: {
@@ -150,10 +148,9 @@ export type Database = {
           is_active?: boolean
           must_change_password?: boolean
           name?: string
-          password_hash?: string | null
           role?: string
-          salt?: string | null
           updated_at?: string
+          user_id?: string | null
           username?: string
         }
         Relationships: []

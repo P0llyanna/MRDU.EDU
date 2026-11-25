@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
-import { studentDashboardService } from '../services/studentDashboardService'
+import { studentService } from '../services/studentService'
 import mrLogo from '../assets/MRlogo.png'
 import {
   Lock,
@@ -87,10 +87,10 @@ export const SignInPage: React.FC = () => {
 
     try {
       setIsStudentLoading(true)
-      const data = await studentDashboardService.getStudentDashboardData(cleanRoll)
+      const data = await studentService.getStudentDashboardData(cleanRoll)
 
       // Store student session in localStorage
-      studentDashboardService.setStudentSession({
+      studentService.setStudentSession({
         rollNumber: data.student.rollNumber,
         name: data.student.name,
         className: data.student.className,

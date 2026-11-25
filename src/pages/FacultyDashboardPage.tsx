@@ -1,8 +1,11 @@
-import React, { useEffect, useState, useMemo, useCallback } from 'react'
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { supabase } from '../services/supabase'
+import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
+import type { Database } from '../types/database'
 import { facultyService } from '../services/facultyService'
-import { taskService } from '../services/taskService'
+import { taskService, mapRowToTask, mapRowToSubmission, doesTaskMatchClass } from '../services/taskService'
 import { departmentStudentService } from '../services/departmentStudentService'
 import { departmentClassService } from '../services/departmentClassService'
 import { StudentCircleButton } from '../components/StudentCircleButton'
@@ -10,11 +13,14 @@ import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import { StatusLegend } from '../components/StatusLegend'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
-import { getGridRollNumber, sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
+import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber } from '../utils/rollNumber'
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
 import type { Task, TaskSubmission, DepartmentStudent, Student } from '../types'
 import mrLogo from '../assets/MRlogo.png'
+
+type TaskRow = Database['public']['Tables']['tasks']['Row']
+type TaskSubmissionRow = Database['public']['Tables']['task_submissions']['Row']
 import {
   BookOpen,
   Users,
@@ -60,6 +66,25 @@ export const FacultyDashboardPage: React.FC = () => {
   const [selectedYearId, setSelectedYearId] = useState<string | null>(null)
   const [selectedSubjectId, setSelectedSubjectId] = useState<string | null>(null)
   const [selectedClassId, setSelectedClassId] = useState<string | null>(null)
+
+  // Scope context refs for Realtime events without resubscription
+  const selectedSubjectIdRef = useRef<string | null>(null)
+  const selectedClassIdRef = useRef<string | null>(null)
+  const selectedClassAliasesRef = useRef<string[]>([])
+
+  useEffect(() => {
+    selectedSubjectIdRef.current = selectedSubjectId
+  }, [selectedSubjectId])
+
+  useEffect(() => {
+    selectedClassIdRef.current = selectedClassId
+    if (selectedClassId) {
+      const cls = dashboardData?.classes.find((c) => c.id === selectedClassId)
+      selectedClassAliasesRef.current = cls ? [cls.id, cls.name] : [selectedClassId]
+    } else {
+      selectedClassAliasesRef.current = []
+    }
+  }, [selectedClassId, dashboardData?.classes])
 
   // Tasks & Submissions for the selected subject and class
   const [tasks, setTasks] = useState<Task[]>([])
@@ -292,7 +317,9 @@ export const FacultyDashboardPage: React.FC = () => {
         }
 
         // 2. Fetch tasks strictly for this subject and class (shared between CR and Faculty)
-        const subjectTasks = await taskService.getTasksBySubject(selectedSubjectId, selectedClassId)
+        const currentClassObj = dashboardData?.classes.find((c) => c.id === selectedClassId)
+        const classAliases = currentClassObj ? [currentClassObj.id, currentClassObj.name] : []
+        const subjectTasks = await taskService.getTasksBySubject(selectedSubjectId, selectedClassId, classAliases)
 
         // 3. Fetch submissions for these tasks
         let allTaskSubs: TaskSubmission[] = []
@@ -325,6 +352,138 @@ export const FacultyDashboardPage: React.FC = () => {
       isMounted = false
     }
   }, [selectedDeptId, selectedYearId, selectedSubjectId, selectedClassId, unauthorizedAccessAttempt, facultyProfile?.id])
+
+  // ==========================================
+  // REALTIME SYNCHRONIZATION FOR FACULTY
+  // ==========================================
+  useEffect(() => {
+    if (!facultyProfile?.id) return
+
+    let isSubscribed = true
+    const channelName = `faculty-dashboard-realtime-${facultyProfile.id}`
+    const channel = supabase.channel(channelName)
+
+    channel
+      // 1. Task Submissions live sync
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'task_submissions',
+        },
+        (payload: RealtimePostgresChangesPayload<TaskSubmissionRow>) => {
+          if (!isSubscribed) return
+
+          if (payload.eventType === 'DELETE') {
+            const oldRow = (payload.old || payload.new) as TaskSubmissionRow
+            if (!oldRow) return
+            const taskId = oldRow.task_id
+            const rollNum =
+              oldRow.roll_number !== undefined
+                ? formatRollNumber(oldRow.roll_number)
+                : undefined
+
+            setSubmissions((prev) =>
+              prev.filter((s) => {
+                if (taskId && rollNum !== undefined) {
+                  return !(
+                    s.taskId === taskId &&
+                    String(s.rollNumber).toUpperCase() === String(rollNum).toUpperCase()
+                  )
+                }
+                return s.id !== oldRow.id
+              })
+            )
+          } else {
+            // INSERT or UPDATE
+            const newRow = payload.new as TaskSubmissionRow
+            if (!newRow || !newRow.task_id) return
+            const mapped = mapRowToSubmission(newRow)
+
+            setSubmissions((prev) => {
+              const existingIdx = prev.findIndex(
+                (s) =>
+                  s.taskId === mapped.taskId &&
+                  String(s.rollNumber).toUpperCase() === String(mapped.rollNumber).toUpperCase()
+              )
+              if (existingIdx >= 0) {
+                const existing = prev[existingIdx]
+                if (
+                  existing.updatedAt &&
+                  mapped.updatedAt &&
+                  new Date(existing.updatedAt).getTime() > new Date(mapped.updatedAt).getTime()
+                ) {
+                  return prev
+                }
+                const copy = [...prev]
+                copy[existingIdx] = mapped
+                return copy
+              }
+              return [...prev, mapped]
+            })
+          }
+        }
+      )
+      // 2. Tasks table live sync
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tasks',
+        },
+        (payload: RealtimePostgresChangesPayload<TaskRow>) => {
+          if (!isSubscribed) return
+
+          if (payload.eventType === 'INSERT') {
+            const newTask = mapRowToTask(payload.new as TaskRow)
+            const matchesCurrentScope =
+              selectedSubjectIdRef.current &&
+              newTask.subjectId === selectedSubjectIdRef.current &&
+              doesTaskMatchClass(newTask, selectedClassIdRef.current, selectedClassAliasesRef.current)
+
+            if (matchesCurrentScope) {
+              setTasks((prev) => {
+                if (prev.some((t) => t.id === newTask.id)) return prev
+                return [newTask, ...prev]
+              })
+              setSelectedTaskId((prev) => prev || newTask.id)
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            const updated = mapRowToTask(payload.new as TaskRow)
+            const matchesCurrentScope =
+              selectedSubjectIdRef.current &&
+              updated.subjectId === selectedSubjectIdRef.current &&
+              doesTaskMatchClass(updated, selectedClassIdRef.current, selectedClassAliasesRef.current)
+
+            if (matchesCurrentScope) {
+              setTasks((prev) =>
+                prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
+              )
+            } else {
+              setTasks((prev) => prev.filter((t) => t.id !== updated.id))
+            }
+          } else if (payload.eventType === 'DELETE') {
+            const deleted = (payload.old || payload.new) as TaskRow
+            if (!deleted?.id) return
+            setTasks((prev) => prev.filter((t) => t.id !== deleted.id))
+            setSubmissions((prev) => prev.filter((s) => s.taskId !== deleted.id))
+            setSelectedTaskId((prev) => (prev === deleted.id ? null : prev))
+          }
+        }
+      )
+      .subscribe((status, error) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          console.error('Faculty realtime subscription error:', status, error)
+        }
+      })
+
+    return () => {
+      isSubscribed = false
+      supabase.removeChannel(channel)
+    }
+  }, [facultyProfile?.id])
 
   // Computed data for UI
   const availableYears = useMemo(() => {
@@ -824,7 +983,7 @@ export const FacultyDashboardPage: React.FC = () => {
             subjectId: selectedSubjectId,
             assignedTo: assignedLabel,
             classId: targetClass.id,
-            classIds: [targetClass.id],
+            classIds: [targetClass.id, targetClass.name],
           },
           facultyProfile?.id || 'faculty'
         )
@@ -832,7 +991,9 @@ export const FacultyDashboardPage: React.FC = () => {
       }
 
       // Re-fetch tasks for currently selected class scope
-      const freshTasks = await taskService.getTasksBySubject(selectedSubjectId, selectedClassId)
+      const currentClassObj = availableClasses.find((c) => c.id === selectedClassId)
+      const classAliases = currentClassObj ? [currentClassObj.id, currentClassObj.name] : []
+      const freshTasks = await taskService.getTasksBySubject(selectedSubjectId, selectedClassId, classAliases)
       setTasks(freshTasks)
 
       // Set active task if created task is in the current class scope
@@ -952,7 +1113,7 @@ export const FacultyDashboardPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
       {/* Top Header */}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
               src={mrLogo}
@@ -1003,7 +1164,7 @@ export const FacultyDashboardPage: React.FC = () => {
       </header>
 
       {/* Main Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Security Warning if user tried unauthorized access */}
         {unauthorizedAccessAttempt && (
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs leading-relaxed shadow-xs">

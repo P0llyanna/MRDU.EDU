@@ -1,0 +1,148 @@
+import { invokeEdgeApi } from './edgeClient'
+import type { CreateTaskInput, Task, TaskSubmission } from '../../types'
+
+export const taskApiService = {
+  async getTaskById(taskId: string): Promise<Task | null> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task | null }>('task-api', 'get-task-by-id', { taskId })
+    return res.data ?? null
+  },
+
+  async getTasks(crId?: string): Promise<Task[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task[] }>('task-api', 'get-tasks', { crId })
+    return res.data || []
+  },
+
+  async getTasksBySubject(
+    subjectId: string,
+    classId?: string | null,
+    classAliases?: string[]
+  ): Promise<Task[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task[] }>('task-api', 'get-tasks-by-subject', {
+      subjectId,
+      classId,
+      classAliases,
+    })
+    return res.data || []
+  },
+
+  async getTasksForSubjects(
+    subjectIds: string[],
+    crId?: string,
+    classId?: string | null,
+    classAliases?: string[]
+  ): Promise<Task[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task[] }>('task-api', 'get-tasks-for-subjects', {
+      subjectIds,
+      crId,
+      classId,
+      classAliases,
+    })
+    return res.data || []
+  },
+
+  async createTask(input: CreateTaskInput, crId: string): Promise<Task> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task }>('task-api', 'create-task', {
+      input,
+      crId,
+    })
+    return res.data
+  },
+
+  async updateTask(
+    taskId: string,
+    updates: {
+      name?: string
+      description?: string | null
+      dueDate?: string | null
+      assignedTo?: string | null
+    }
+  ): Promise<Task> {
+    const res = await invokeEdgeApi<{ success: boolean; data: Task }>('task-api', 'update-task', {
+      taskId,
+      updates,
+    })
+    return res.data
+  },
+
+  async deleteTask(taskId: string): Promise<void> {
+    await invokeEdgeApi('task-api', 'delete-task', { taskId })
+  },
+
+  async getTaskSubmissions(taskId: string): Promise<TaskSubmission[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: TaskSubmission[] }>('task-api', 'get-task-submissions', {
+      taskId,
+    })
+    return res.data || []
+  },
+
+  async getAllSubmissionsForCR(crId?: string): Promise<TaskSubmission[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: TaskSubmission[] }>(
+      'task-api',
+      'get-all-submissions-for-cr',
+      { crId }
+    )
+    return res.data || []
+  },
+
+  async getAllSubmissionsForTasks(taskIds: string[]): Promise<TaskSubmission[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: TaskSubmission[] }>(
+      'task-api',
+      'get-all-submissions-for-tasks',
+      { taskIds }
+    )
+    return res.data || []
+  },
+
+  async recordSubmission(
+    taskId: string,
+    rollNumber: string,
+    submissionDate: string
+  ): Promise<{ submitted: boolean; submissionDate: string; alreadySubmitted?: boolean }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      submitted: boolean
+      submissionDate: string
+      alreadySubmitted?: boolean
+    }>('task-api', 'record-submission', {
+      taskId,
+      rollNumber,
+      submissionDate,
+    })
+    return {
+      submitted: res.submitted,
+      submissionDate: res.submissionDate,
+      alreadySubmitted: res.alreadySubmitted,
+    }
+  },
+
+  async unmarkSubmission(
+    taskId: string,
+    rollNumber: string
+  ): Promise<{ submitted: boolean; submissionDate: null }> {
+    await invokeEdgeApi('task-api', 'unmark-submission', {
+      taskId,
+      rollNumber,
+    })
+    return { submitted: false, submissionDate: null }
+  },
+
+  async updateSubmissionDate(
+    taskId: string,
+    rollNumber: string,
+    submissionDate: string | null
+  ): Promise<{ submitted: boolean; submissionDate: string | null }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      submitted: boolean
+      submissionDate: string | null
+    }>('task-api', 'update-submission-date', {
+      taskId,
+      rollNumber,
+      submissionDate,
+    })
+    return {
+      submitted: res.submitted,
+      submissionDate: res.submissionDate,
+    }
+  },
+}

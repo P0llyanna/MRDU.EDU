@@ -11,7 +11,7 @@ import type {
   Subject,
   DepartmentStudent,
 } from '../types'
-import { taskService, mapRowToTask, mapRowToSubmission } from '../services/taskService'
+import { taskService, mapRowToTask, mapRowToSubmission, doesTaskMatchClass } from '../services/taskService'
 import { subjectService } from '../services/subjectService'
 import { departmentClassService } from '../services/departmentClassService'
 import { supabase } from '../services/supabase'
@@ -127,12 +127,21 @@ export const DashboardPage: React.FC = () => {
     selectedTaskIdRef.current = selectedTaskId
   }, [selectedTaskId])
 
+  // Class and subject context refs for Realtime matching without resubscription
+  const crClassIdRef = useRef<string | null>(null)
+  const crClassAliasesRef = useRef<string[]>([])
+  const subjectIdsRef = useRef<string[]>([])
+
   // Tasks & Submissions State (Supabase is the authoritative source of truth)
   const [tasks, setTasks] = useState<Task[]>([])
   const [allSubmissions, setAllSubmissions] = useState<TaskSubmission[]>([])
   const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([])
   const [subjects, setSubjects] = useState<Subject[]>([])
   const [classSavedStudents, setClassSavedStudents] = useState<DepartmentStudent[]>([])
+
+  useEffect(() => {
+    subjectIdsRef.current = subjects.map((s) => s.id)
+  }, [subjects])
 
   // Submission Date Selector (defaults to today's date, persists during session)
   const [selectedDate, setSelectedDate] = useState<string>(() => getCurrentDateFormatted())
@@ -273,14 +282,19 @@ export const DashboardPage: React.FC = () => {
         const loadedSubjects = await subjectService.getSubjects(profile?.department_id || undefined)
         const subjectIds = loadedSubjects.map((s) => s.id)
 
-        // 2. Load saved student records and identify CR's class
+        // 2. Load saved student records and identify CR's class & aliases
         let crClassId: string | null = profile?.section_id || null
+        const crClassAliases: string[] = []
+        if (profile?.section_id) crClassAliases.push(profile.section_id)
+        if (profile?.class_name) crClassAliases.push(profile.class_name)
+
         let savedClassStudents: DepartmentStudent[] = []
         if (profile?.department_id && profile?.class_name) {
           try {
             const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
             if (cls) {
               crClassId = cls.id
+              crClassAliases.push(cls.id)
               savedClassStudents = await departmentClassService.getStudentsForClass(profile.department_id, cls.id)
             }
           } catch (err) {
@@ -288,8 +302,12 @@ export const DashboardPage: React.FC = () => {
           }
         }
 
+        crClassIdRef.current = crClassId
+        crClassAliasesRef.current = crClassAliases
+        subjectIdsRef.current = subjectIds
+
         // 3. Load shared tasks for all CR's subjects + any tasks created by CR user (scoped to CR's class)
-        const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+        const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId, crClassAliases)
         const taskIds = loadedTasks.map((t) => t.id)
 
         // 4. Load all submissions across these shared tasks
@@ -332,12 +350,17 @@ export const DashboardPage: React.FC = () => {
           const subjectIds = loadedSubjects.map((s) => s.id)
 
           let crClassId: string | null = profile?.section_id || null
+          const crClassAliases: string[] = []
+          if (profile?.section_id) crClassAliases.push(profile.section_id)
+          if (profile?.class_name) crClassAliases.push(profile.class_name)
+
           let savedClassStudents: DepartmentStudent[] = []
           if (profile?.department_id && profile?.class_name) {
             try {
               const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
               if (cls) {
                 crClassId = cls.id
+                crClassAliases.push(cls.id)
                 savedClassStudents = await departmentClassService.getStudentsForClass(profile.department_id, cls.id)
               }
             } catch (err) {
@@ -345,7 +368,11 @@ export const DashboardPage: React.FC = () => {
             }
           }
 
-          const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+          crClassIdRef.current = crClassId
+          crClassAliasesRef.current = crClassAliases
+          subjectIdsRef.current = subjectIds
+
+          const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId, crClassAliases)
           const taskIds = loadedTasks.map((t) => t.id)
           const loadedSubmissions = await taskService.getAllSubmissionsForTasks(taskIds)
 
@@ -612,7 +639,11 @@ export const DashboardPage: React.FC = () => {
 
           if (payload.eventType === 'INSERT') {
             const newTask = mapRowToTask(payload.new as TaskRow)
-            if (newTask.crId === user.id) {
+            const matchesCurrentClass =
+              newTask.crId === user.id ||
+              (doesTaskMatchClass(newTask, crClassIdRef.current, crClassAliasesRef.current) &&
+                (!newTask.subjectId || subjectIdsRef.current.includes(newTask.subjectId)))
+            if (matchesCurrentClass) {
               setTasks((prev) => {
                 if (prev.some((t) => t.id === newTask.id)) return prev
                 return [newTask, ...prev]
@@ -620,10 +651,16 @@ export const DashboardPage: React.FC = () => {
             }
           } else if (payload.eventType === 'UPDATE') {
             const updated = mapRowToTask(payload.new as TaskRow)
-            if (updated.crId === user.id) {
+            const matchesCurrentClass =
+              updated.crId === user.id ||
+              (doesTaskMatchClass(updated, crClassIdRef.current, crClassAliasesRef.current) &&
+                (!updated.subjectId || subjectIdsRef.current.includes(updated.subjectId)))
+            if (matchesCurrentClass) {
               setTasks((prev) =>
                 prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
               )
+            } else {
+              setTasks((prev) => prev.filter((t) => t.id !== updated.id))
             }
           } else if (payload.eventType === 'DELETE') {
             const deleted = (payload.old || payload.new) as TaskRow
@@ -901,10 +938,17 @@ export const DashboardPage: React.FC = () => {
         : (activeModalSubjectId || selectedSubjectId || input.subjectId || null)
 
       let taskClassId: string | null = profile?.section_id || null
+      const targetClassAliases: string[] = []
+      if (profile?.section_id) targetClassAliases.push(profile.section_id)
+      if (profile?.class_name) targetClassAliases.push(profile.class_name)
+
       if (profile?.department_id && profile?.class_name) {
         try {
           const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
-          if (cls) taskClassId = cls.id
+          if (cls) {
+            taskClassId = cls.id
+            targetClassAliases.push(cls.id)
+          }
         } catch {
           // ignore
         }
@@ -914,7 +958,7 @@ export const DashboardPage: React.FC = () => {
         ...input,
         subjectId: targetSubjectId,
         classId: taskClassId,
-        classIds: taskClassId ? [taskClassId] : [],
+        classIds: Array.from(new Set(targetClassAliases.filter(Boolean))),
       }
       const newTask = await taskService.createTask(taskInput, user.id)
 
@@ -1331,7 +1375,7 @@ export const DashboardPage: React.FC = () => {
           onOpenProfile={handleOpenProfile}
         />
 
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
           {/* Dismissible First-Login Password Change Prompt */}
           {profile?.must_change_password && !isPasswordPromptDismissed && (
             <div className="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/90 rounded-2xl p-4 sm:p-5 shadow-xs relative flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 animate-in fade-in duration-200">

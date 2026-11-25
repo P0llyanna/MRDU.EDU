@@ -16,10 +16,10 @@ import {
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
 import {
-  studentDashboardService,
+  studentService,
   formatAcademicDate,
   formatFullAcademicDate,
-} from '../services/studentDashboardService'
+} from '../services/studentService'
 import { getSubmitTo } from '../utils/submitTo'
 import type { TaskDashboardData } from '../types/student'
 
@@ -35,7 +35,7 @@ export const TaskDashboardPage: React.FC = () => {
 
   // Current student roll from URL param or saved session
   const rollFromUrl = searchParams.get('roll')
-  const session = studentDashboardService.getStudentSession()
+  const session = studentService.getStudentSession()
   const activeRollNumber = rollFromUrl || session?.rollNumber || null
 
   const loadTask = async (id: string, roll: string | null) => {
@@ -43,7 +43,7 @@ export const TaskDashboardPage: React.FC = () => {
       setIsLoading(true)
       setErrorMessage(null)
       setIsDatabaseError(false)
-      const res = await studentDashboardService.getTaskDashboardData(id, roll)
+      const res = await studentService.getTaskDashboardData(id, roll)
       setData(res)
     } catch (err: any) {
       const msg = err?.message || 'Unable to load task dashboard.'
@@ -191,7 +191,7 @@ export const TaskDashboardPage: React.FC = () => {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
+      <main className="flex-1 w-full p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Navigation Action Back Button */}
         <div>
           <button

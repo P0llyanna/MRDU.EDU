@@ -11,7 +11,7 @@ import {
   FolderKanban,
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
-import { studentDashboardService } from '../services/studentDashboardService'
+import { studentService } from '../services/studentService'
 import type { StudentDashboardData, StudentSubjectData, StudentTask } from '../types/student'
 import { StudentHeader } from '../components/student/StudentHeader'
 import { StudentSidebar } from '../components/student/StudentSidebar'
@@ -36,7 +36,7 @@ export const StudentDashboardPage: React.FC = () => {
 
   // Determine current active roll number from URL or stored session
   const rollFromUrl = searchParams.get('roll')
-  const session = studentDashboardService.getStudentSession()
+  const session = studentService.getStudentSession()
   const activeRollNumber = rollFromUrl || session?.rollNumber || null
 
   const loadData = useCallback(async (roll: string) => {
@@ -44,11 +44,11 @@ export const StudentDashboardPage: React.FC = () => {
       setIsLoading(true)
       setErrorMessage(null)
 
-      const data = await studentDashboardService.getStudentDashboardData(roll)
+      const data = await studentService.getStudentDashboardData(roll)
       setDashboardData(data)
 
       // Persist active session in localStorage
-      studentDashboardService.setStudentSession({
+      studentService.setStudentSession({
         rollNumber: data.student.rollNumber,
         name: data.student.name,
         className: data.student.className,
@@ -83,7 +83,7 @@ export const StudentDashboardPage: React.FC = () => {
   }, [activeRollNumber, loadData, navigate])
 
   const handleSignOut = () => {
-    studentDashboardService.clearStudentSession()
+    studentService.clearStudentSession()
     navigate('/sign-in?role=student', { replace: true })
   }
 
@@ -225,7 +225,7 @@ export const StudentDashboardPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                studentDashboardService.clearStudentSession()
+                studentService.clearStudentSession()
                 navigate('/sign-in?role=student')
               }}
               className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition-colors cursor-pointer"

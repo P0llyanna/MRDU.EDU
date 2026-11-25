@@ -1,7 +1,7 @@
 import React from 'react'
 import { FolderKanban, ChevronRight } from 'lucide-react'
 import type { StudentOtherData, StudentTask } from '../../types/student'
-import { formatAcademicDate } from '../../services/studentDashboardService'
+import { formatAcademicDate } from '../../services/studentService'
 import { getSubmitTo } from '../../utils/submitTo'
 
 interface OtherCardProps {

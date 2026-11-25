@@ -16,7 +16,7 @@ interface AuthContextType {
   signIn: (identifier: string, password: string) => Promise<UserProfile | null>
   facultySignIn: (username: string, password: string) => Promise<FacultyProfile>
   signOut: () => Promise<void>
-  adminLogin: (username: string, password: string) => boolean
+  adminLogin: (username: string, password: string) => Promise<boolean>
   adminLogout: () => void
   refreshProfile: () => Promise<UserProfile | null>
   updateProfile: (input: UpdateCRProfileInput) => Promise<UserProfile>
@@ -31,13 +31,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     facultyService.getCurrentFacultySession()
   )
   const [isLoading, setIsLoading] = useState<boolean>(true)
-  const [isAdminDev, setIsAdminDev] = useState<boolean>(() => authService.isDevAdminLoggedIn())
 
   // Fetch and sync profile for a given user ID
   const fetchAndSetProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
     try {
       const p = await authService.getUserProfile(userId)
       setProfile(p)
+      if (p && p.role === 'faculty') {
+        const fac = await facultyService.getFacultyById(p.id)
+        if (fac) {
+          setFacultyProfile(fac)
+          facultyService.setFacultySession(fac)
+        }
+      }
       return p
     } catch (err) {
       console.error('Failed to load user profile in AuthContext:', err)
@@ -160,7 +166,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       await authService.signOut()
       authService.devAdminLogout()
-      setIsAdminDev(false)
       setUser(null)
 
       const fac = await facultyService.signIn(username, password)
@@ -177,6 +182,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         class_ids: fac.classIds,
         created_at: fac.createdAt,
       })
+      const { data: { user: authUser } } = await supabase.auth.getUser()
+      setUser(authUser)
       return fac
     } finally {
       setIsLoading(false)
@@ -189,7 +196,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       facultyService.clearFacultySession()
       setFacultyProfile(null)
       authService.devAdminLogout()
-      setIsAdminDev(false)
       await authService.signOut()
       setUser(null)
       setProfile(null)
@@ -198,19 +204,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }
 
-  const adminLogin = (username: string, password: string): boolean => {
-    const success = authService.devAdminLogin(username, password)
-    if (success) {
+  const adminLogin = async (identifier: string, password: string): Promise<boolean> => {
+    setIsLoading(true)
+    try {
       facultyService.clearFacultySession()
       setFacultyProfile(null)
-      setIsAdminDev(true)
+      const userProfile = await authService.adminLogin(identifier, password)
+      if (userProfile && userProfile.role === 'admin') {
+        const { data: { user: authUser } } = await supabase.auth.getUser()
+        setUser(authUser)
+        setProfile(userProfile)
+        return true
+      }
+      return false
+    } finally {
+      setIsLoading(false)
     }
-    return success
   }
 
-  const adminLogout = () => {
-    authService.devAdminLogout()
-    setIsAdminDev(false)
+  const adminLogout = async () => {
+    await signOut()
   }
 
   const refreshProfile = async (): Promise<UserProfile | null> => {
@@ -244,11 +257,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return updated
   }
 
-  const computedRole: UserRole | null = isAdminDev
-    ? 'admin'
-    : facultyProfile
+  const computedRole: UserRole | null = facultyProfile
     ? 'faculty'
-    : profile?.role || (user ? 'cr' : null)
+    : (profile?.role ?? null)
+
+  const isCurrentAdmin = computedRole === 'admin' || profile?.role === 'admin'
 
   return (
     <AuthContext.Provider
@@ -258,7 +271,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role: computedRole,
         facultyProfile,
         isLoading,
-        isAdminDev,
+        isAdminDev: isCurrentAdmin,
         signIn,
         facultySignIn,
         signOut,

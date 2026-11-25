@@ -1,44 +1,6 @@
-import { supabase } from './supabase'
 import type { DepartmentStudent, StudentEntryType } from '../types'
+import { academicApiService } from './api/academicApiService'
 import { sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
-
-const DEPARTMENT_STUDENTS_STORAGE_KEY = 'seer_department_students'
-
-/**
- * Storage map:
- * Keyed by departmentId => DepartmentStudent[]
- */
-function getStorageStore(): Record<string, DepartmentStudent[]> {
-  try {
-    const raw = localStorage.getItem(DEPARTMENT_STUDENTS_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    const normalized: Record<string, DepartmentStudent[]> = {}
-    for (const [deptId, students] of Object.entries(parsed)) {
-      if (Array.isArray(students)) {
-        normalized[deptId] = students.map((s) => ({
-          ...s,
-          name: typeof s.name === 'string' ? s.name : '',
-          contact: typeof s.contact === 'string' ? s.contact : '',
-        }))
-      } else {
-        normalized[deptId] = []
-      }
-    }
-    return normalized
-  } catch (err) {
-    console.error('Failed to parse department students from storage:', err)
-    return {}
-  }
-}
-
-function saveStorageStore(store: Record<string, DepartmentStudent[]>): void {
-  try {
-    localStorage.setItem(DEPARTMENT_STUDENTS_STORAGE_KEY, JSON.stringify(store))
-  } catch (err) {
-    console.error('Failed to save department students to storage:', err)
-  }
-}
 
 export interface ContactValidationResult {
   isValid: boolean
@@ -46,10 +8,7 @@ export interface ContactValidationResult {
 }
 
 /**
- * Validates student contact input.
- * - Blank or empty strings are valid (contact is optional).
- * - If entered, validates against standard phone format (7-15 digits, +, -, (, ), spaces, dots)
- *   or standard email format.
+ * Validates student contact input (client-side pure helper).
  */
 export function validateContact(contact: string): ContactValidationResult {
   const trimmed = (contact || '').trim()
@@ -57,13 +16,10 @@ export function validateContact(contact: string): ContactValidationResult {
     return { isValid: true, error: null }
   }
 
-  // Allow standard international and domestic phone formats
-  // Must have between 7 and 15 digits, allowed characters: digits, spaces, +, -, (, ), .
   const phonePattern = /^[\d\s+\-().]{7,25}$/
   const digitCount = (trimmed.match(/\d/g) || []).length
   const isPhone = phonePattern.test(trimmed) && digitCount >= 7 && digitCount <= 15
 
-  // Or standard email format
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
   const isEmail = emailPattern.test(trimmed)
 
@@ -94,100 +50,28 @@ export interface RangeValidationResult {
 
 export const departmentStudentService = {
   /**
-   * Fetches all students for a department across all years.
-   * Pulls authoritative student records from the shared Supabase `students` table.
+   * Fetches all students for a department across all years via `academic-api`.
    */
   async getStudentsByDepartment(departmentId: string): Promise<DepartmentStudent[]> {
     if (!departmentId) return []
-
-    // 1. Fetch from database
-    let dbStudents: any[] = []
-    try {
-      const { data, error } = await supabase
-        .from('students')
-        .select('*')
-        .order('roll_number', { ascending: true })
-
-      if (!error && data) {
-        dbStudents = data
-      }
-    } catch (err) {
-      console.warn('Could not query students table from database:', err)
-    }
-
-    // 2. Read metadata augmentation store
-    const store = getStorageStore()
-    const deptStore = store[departmentId] || []
-    const metadataMap = new Map<string, DepartmentStudent>()
-    for (const s of deptStore) {
-      metadataMap.set(s.rollNumber.toUpperCase(), s)
-      metadataMap.set(s.id, s)
-    }
-
-    // 3. Merge database records with department scoping
-    const mergedMap = new Map<string, DepartmentStudent>()
-
-    for (const row of dbStudents) {
-      const rollUpper = (row.roll_number || '').toUpperCase()
-      // If row has department_id column:
-      if (row.department_id) {
-        if (row.department_id === departmentId) {
-          mergedMap.set(rollUpper, {
-            id: row.id,
-            departmentId: row.department_id,
-            yearId: row.year_id || metadataMap.get(rollUpper)?.yearId || '',
-            rollNumber: row.roll_number,
-            entryType: (row.entry_type as StudentEntryType) || metadataMap.get(rollUpper)?.entryType || 'regular',
-            name: row.name || metadataMap.get(rollUpper)?.name || '',
-            contact: row.contact || metadataMap.get(rollUpper)?.contact || '',
-            classId: row.class_id || metadataMap.get(rollUpper)?.classId || null,
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
-          })
-        }
-      } else {
-        // If department_id is not yet a database column, check metadataMap
-        const meta = metadataMap.get(rollUpper)
-        if (meta) {
-          mergedMap.set(rollUpper, {
-            id: row.id,
-            departmentId: meta.departmentId || departmentId,
-            yearId: meta.yearId,
-            rollNumber: row.roll_number,
-            entryType: meta.entryType || 'regular',
-            name: meta.name || '',
-            contact: meta.contact || '',
-            classId: row.class_id || meta.classId || null,
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
-          })
-        }
-      }
-    }
-
-    // If database returned no rows yet (or during transition), ensure records from deptStore are returned
-    if (mergedMap.size === 0 && deptStore.length > 0) {
-      return sortStudentsByRollNumberGridOrder(deptStore)
-    }
-
-    return sortStudentsByRollNumberGridOrder(Array.from(mergedMap.values()))
+    const students = await academicApiService.getStudentsByDepartment(departmentId)
+    return sortStudentsByRollNumberGridOrder(students)
   },
 
   /**
-   * Fetches all students for a specific department and year.
+   * Fetches all students for a specific department and year via `academic-api`.
    */
   async getStudentsByDepartmentAndYear(
     departmentId: string,
     yearId: string
   ): Promise<DepartmentStudent[]> {
     if (!departmentId || !yearId) return []
-    const all = await this.getStudentsByDepartment(departmentId)
-    return all.filter((s) => s.yearId === yearId)
+    const students = await academicApiService.getStudentsByDepartmentAndYear(departmentId, yearId)
+    return sortStudentsByRollNumberGridOrder(students)
   },
 
   /**
-   * Validates the input branch code and roll number range without side effects.
-   * Preserves entered number width, including leading zeros.
+   * Validates the input branch code and roll number range without side effects (pure client helper).
    */
   validateRange(
     branchCode: string,
@@ -292,7 +176,6 @@ export const departmentStudentService = {
     const firstRollGenerated = `${cleanBranch}${firstPadded}`
     const lastRollGenerated = `${cleanBranch}${lastPadded}`
 
-    // Sample preview up to 4 items
     const samplePreview: string[] = []
     if (count <= 4) {
       for (let i = firstNum; i <= lastNum; i++) {
@@ -317,7 +200,7 @@ export const departmentStudentService = {
   },
 
   /**
-   * Generates the array of roll numbers from branch code and range.
+   * Generates the array of roll numbers from branch code and range (pure client helper).
    */
   generateRollNumbers(
     branchCode: string,
@@ -342,46 +225,14 @@ export const departmentStudentService = {
   },
 
   /**
-   * Checks which of the given roll numbers already exist in the database or department.
-   * Returns list of conflicting roll numbers.
+   * Checks which roll numbers already exist in the database via `academic-api`.
    */
   async checkConflicts(departmentId: string, rollNumbers: string[]): Promise<string[]> {
-    const conflicts: string[] = []
-    const rollSet = new Set(rollNumbers.map((r) => r.toUpperCase()))
-
-    try {
-      const { data, error } = await supabase
-        .from('students')
-        .select('roll_number')
-
-      if (!error && data) {
-        for (const row of data) {
-          if (row.roll_number && rollSet.has(row.roll_number.toUpperCase())) {
-            if (!conflicts.includes(row.roll_number)) {
-              conflicts.push(row.roll_number)
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.warn('Error querying conflicts from database:', err)
-    }
-
-    // Also check local store
-    const existingDeptStudents = await this.getStudentsByDepartment(departmentId)
-    for (const s of existingDeptStudents) {
-      if (rollSet.has(s.rollNumber.toUpperCase()) && !conflicts.includes(s.rollNumber)) {
-        conflicts.push(s.rollNumber)
-      }
-    }
-
-    return conflicts
+    return academicApiService.checkConflicts(departmentId, rollNumbers)
   },
 
   /**
-   * Batches and saves student records safely to the shared database `students` table.
-   * Saves one record per roll number in the database `students` table.
-   * Prevents duplicates: detects existing roll numbers in the database and aborts with conflict report.
+   * Batches and saves student records safely via `academic-api`.
    */
   async addStudentsBatch(
     departmentId: string,
@@ -393,230 +244,44 @@ export const departmentStudentService = {
     if (!departmentId || !yearId) {
       throw new Error('Department ID and Year ID are required.')
     }
-
     if (!rollNumbers || rollNumbers.length === 0) {
       return { success: true, addedCount: 0 }
     }
 
-    // 1. Conflict Check against Supabase students table
-    const conflicts = await this.checkConflicts(departmentId, rollNumbers)
-    if (conflicts.length > 0) {
-      return {
-        success: false,
-        addedCount: 0,
-        conflicts,
-      }
+    const res = await academicApiService.addStudentsBatch(departmentId, yearId, entryType, rollNumbers)
+    if (onProgress && res.success) {
+      onProgress(rollNumbers.length, rollNumbers.length)
     }
-
-    const total = rollNumbers.length
-    const chunkSize = 200 // Process in chunks to prevent thread freezing
-    const savedRecords: DepartmentStudent[] = []
-    let columnsSupportDept = true
-
-    for (let i = 0; i < total; i += chunkSize) {
-      const slice = rollNumbers.slice(i, i + chunkSize)
-
-      // Try full schema insert first if supported
-      if (columnsSupportDept) {
-        const fullChunk = slice.map((roll) => ({
-          roll_number: roll,
-          department_id: departmentId,
-          year_id: yearId,
-          entry_type: entryType,
-          name: '',
-          contact: '',
-          submitted: false,
-          submission_date: null,
-        }))
-
-        const { data, error } = await supabase
-          .from('students')
-          .insert(fullChunk)
-          .select()
-
-        if (!error && data) {
-          for (const row of data) {
-            savedRecords.push({
-              id: row.id,
-              departmentId,
-              yearId,
-              rollNumber: row.roll_number,
-              entryType,
-              name: row.name || '',
-              contact: row.contact || '',
-              classId: row.class_id || null,
-              createdAt: row.created_at,
-              updatedAt: row.updated_at,
-            })
-          }
-        } else {
-          // Check if column not found in schema cache
-          if (error && (error.code === 'PGRST204' || error.message?.includes('column'))) {
-            columnsSupportDept = false
-            // Fall back to core columns insert
-            const coreChunk = slice.map((roll) => ({
-              roll_number: roll,
-              submitted: false,
-              submission_date: null,
-            }))
-            const { data: coreData, error: coreError } = await supabase
-              .from('students')
-              .insert(coreChunk)
-              .select()
-
-            if (coreError || !coreData) {
-              throw new Error(`Failed to save students to database: ${coreError?.message || error.message}`)
-            }
-
-            for (const row of coreData) {
-              savedRecords.push({
-                id: row.id,
-                departmentId,
-                yearId,
-                rollNumber: row.roll_number,
-                entryType,
-                name: '',
-                contact: '',
-                classId: row.class_id || null,
-                createdAt: row.created_at,
-                updatedAt: row.updated_at,
-              })
-            }
-          } else {
-            throw new Error(`Failed to save students: ${error?.message || 'Database error'}`)
-          }
-        }
-      } else {
-        // Core columns insert
-        const coreChunk = slice.map((roll) => ({
-          roll_number: roll,
-          submitted: false,
-          submission_date: null,
-        }))
-        const { data: coreData, error: coreError } = await supabase
-          .from('students')
-          .insert(coreChunk)
-          .select()
-
-        if (coreError || !coreData) {
-          throw new Error(`Failed to save students to database: ${coreError?.message || 'Database error'}`)
-        }
-
-        for (const row of coreData) {
-          savedRecords.push({
-            id: row.id,
-            departmentId,
-            yearId,
-            rollNumber: row.roll_number,
-            entryType,
-            name: '',
-            contact: '',
-            classId: row.class_id || null,
-            createdAt: row.created_at,
-            updatedAt: row.updated_at,
-          })
-        }
-      }
-
-      if (onProgress) {
-        onProgress(Math.min(i + chunkSize, total), total)
-      }
-
-      // Yield control momentarily so the UI thread can paint progress
-      if (total > chunkSize) {
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      }
-    }
-
-    // Synchronize local store for immediate UI reactivity
-    const store = getStorageStore()
-    const currentStudents = store[departmentId] || []
-    store[departmentId] = [...currentStudents, ...savedRecords]
-    saveStorageStore(store)
-
-    return {
-      success: true,
-      addedCount: savedRecords.length,
-    }
+    return res
   },
 
   /**
-   * Deletes a single student record from database.
+   * Deletes a single student record via `academic-api`.
    */
   async deleteStudent(departmentId: string, studentId: string): Promise<void> {
-    try {
-      await supabase.from('students').delete().eq('id', studentId)
-    } catch (err) {
-      console.warn('Failed to delete student from database:', err)
-    }
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    store[departmentId] = current.filter((s) => s.id !== studentId)
-    saveStorageStore(store)
+    await academicApiService.deleteStudent(departmentId, studentId)
   },
 
   /**
-   * Deletes all students for a specific year in the department from database.
+   * Deletes all students for a specific year in the department via `academic-api`.
    */
   async deleteStudentsForYear(departmentId: string, yearId: string): Promise<void> {
-    const students = await this.getStudentsByDepartmentAndYear(departmentId, yearId)
-    const ids = students.map((s) => s.id)
-    if (ids.length > 0) {
-      try {
-        await supabase.from('students').delete().in('id', ids)
-      } catch (err) {
-        console.warn('Failed to delete students from database for year:', err)
-      }
-    }
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    store[departmentId] = current.filter((s) => s.yearId !== yearId)
-    saveStorageStore(store)
+    await academicApiService.deleteStudentsForYear(departmentId, yearId)
   },
 
   /**
-   * Clears all students for a specific year and optional entry type.
+   * Clears all students for a specific year and optional entry type via `academic-api`.
    */
   async clearStudentsForYear(
     departmentId: string,
     yearId: string,
     entryType?: StudentEntryType
   ): Promise<number> {
-    const students = await this.getStudentsByDepartmentAndYear(departmentId, yearId)
-    const targetStudents = entryType ? students.filter((s) => s.entryType === entryType) : students
-    const ids = targetStudents.map((s) => s.id)
-
-    if (ids.length > 0) {
-      try {
-        await supabase.from('students').delete().in('id', ids)
-      } catch (err) {
-        console.warn('Failed to clear students from database:', err)
-      }
-    }
-
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    let removedCount = 0
-
-    const remaining = current.filter((s) => {
-      if (s.yearId === yearId) {
-        if (!entryType || s.entryType === entryType) {
-          removedCount++
-          return false
-        }
-      }
-      return true
-    })
-
-    store[departmentId] = remaining
-    saveStorageStore(store)
-    return removedCount
+    return academicApiService.clearStudentsForYear(departmentId, yearId, entryType)
   },
 
   /**
-   * Assigns a list of student IDs to a class in the database and updates class_id.
-   * Any students in this year previously assigned to this class but not in `studentIds`
-   * are unassigned (classId set to null).
+   * Assigns a list of student IDs to a class via `academic-api`.
    */
   async assignStudentsToClass(
     departmentId: string,
@@ -624,93 +289,14 @@ export const departmentStudentService = {
     classId: string,
     studentIds: string[]
   ): Promise<void> {
-    const targetSet = new Set(studentIds)
-    const now = new Date().toISOString()
-
-    // 1. Update in database
-    try {
-      // Set class_id for assigned students
-      if (studentIds.length > 0) {
-        await supabase
-          .from('students')
-          .update({ class_id: classId, updated_at: now })
-          .in('id', studentIds)
-      }
-
-      // Unassign any students previously assigned to this class but not in targetSet
-      const prevStudents = await this.getStudentsByDepartmentAndYear(departmentId, yearId)
-      const toUnassign = prevStudents
-        .filter((s) => s.classId === classId && !targetSet.has(s.id))
-        .map((s) => s.id)
-
-      if (toUnassign.length > 0) {
-        await supabase
-          .from('students')
-          .update({ class_id: null, updated_at: now })
-          .in('id', toUnassign)
-      }
-    } catch (err) {
-      console.warn('Database error updating student class assignments:', err)
-    }
-
-    // 2. Synchronize local store
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    const updated = current.map((student) => {
-      if (student.yearId !== yearId) {
-        return student
-      }
-
-      if (targetSet.has(student.id)) {
-        return {
-          ...student,
-          classId,
-          updatedAt: now,
-        }
-      } else if (student.classId === classId) {
-        return {
-          ...student,
-          classId: null,
-          updatedAt: now,
-        }
-      }
-
-      return student
-    })
-
-    store[departmentId] = updated
-    saveStorageStore(store)
+    await academicApiService.assignStudentsToClass(departmentId, yearId, classId, studentIds)
   },
 
   /**
-   * Unassigns all students from a class in database (e.g. upon class deletion).
+   * Unassigns all students from a class via `academic-api`.
    */
-  async unassignStudentsFromClass(departmentId: string, classId: string): Promise<void> {
-    const now = new Date().toISOString()
-    try {
-      await supabase
-        .from('students')
-        .update({ class_id: null, updated_at: now })
-        .eq('class_id', classId)
-    } catch (err) {
-      console.warn('Database error unassigning students:', err)
-    }
-
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    const updated = current.map((student) => {
-      if (student.classId === classId) {
-        return {
-          ...student,
-          classId: null,
-          updatedAt: now,
-        }
-      }
-      return student
-    })
-
-    store[departmentId] = updated
-    saveStorageStore(store)
+  async unassignStudentsFromClass(_departmentId: string, classId: string): Promise<void> {
+    await academicApiService.unassignStudentsFromClass(classId)
   },
 
   /**
@@ -721,9 +307,7 @@ export const departmentStudentService = {
   },
 
   /**
-   * Updates student editable fields (name, contact) while strictly keeping
-   * roll number, entry type, and IDs unchanged.
-   * Validates contact input if provided (allows empty string).
+   * Updates student editable fields (name, contact) via `academic-api`.
    */
   async updateStudent(
     departmentId: string,
@@ -734,58 +318,13 @@ export const departmentStudentService = {
       throw new Error('Department ID and Student ID are required.')
     }
 
-    const students = await this.getStudentsByDepartment(departmentId)
-    const student = students.find((s) => s.id === studentId)
-
-    if (!student) {
-      throw new Error('Student record not found.')
-    }
-
-    let updatedContact = student.contact ?? ''
     if (updates.contact !== undefined) {
-      const trimmed = updates.contact.trim()
-      const validation = validateContact(trimmed)
+      const validation = validateContact(updates.contact.trim())
       if (!validation.isValid) {
         throw new Error(validation.error || 'Invalid contact format.')
       }
-      updatedContact = trimmed
     }
 
-    let updatedName = student.name ?? ''
-    if (updates.name !== undefined) {
-      updatedName = updates.name.trim()
-    }
-
-    const now = new Date().toISOString()
-
-    // Update in database if supported
-    try {
-      await supabase
-        .from('students')
-        .update({ name: updatedName, contact: updatedContact, updated_at: now })
-        .eq('id', studentId)
-    } catch (err) {
-      console.warn('Database update error for student:', err)
-    }
-
-    const updatedStudent: DepartmentStudent = {
-      ...student,
-      name: updatedName,
-      contact: updatedContact,
-      updatedAt: now,
-    }
-
-    const store = getStorageStore()
-    const current = store[departmentId] || []
-    const index = current.findIndex((s) => s.id === studentId)
-    if (index !== -1) {
-      current[index] = updatedStudent
-    } else {
-      current.push(updatedStudent)
-    }
-    store[departmentId] = current
-    saveStorageStore(store)
-
-    return updatedStudent
+    return academicApiService.updateStudent(departmentId, studentId, updates)
   },
 }

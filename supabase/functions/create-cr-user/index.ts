@@ -7,7 +7,6 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 
-const DEV_ADMIN_TOKEN = 'seer_admin_session_auth_dev_token'
 
 export function getSectionLabel(index: number): string {
   let label = ''
@@ -50,22 +49,23 @@ Deno.serve(async (req: Request) => {
       },
     })
 
-    // Require Admin Authorization for all actions
-    const adminToken = req.headers.get('x-admin-token')
+    // Require Admin Authorization for all actions (Supabase Auth verified)
     const authHeader = req.headers.get('authorization')
     let isAuthorized = false
 
-    if (adminToken === DEV_ADMIN_TOKEN) {
-      isAuthorized = true
-    } else if (authHeader) {
+    if (authHeader) {
       const token = authHeader.replace(/^Bearer\s+/i, '')
-      if (token === DEV_ADMIN_TOKEN) {
-        isAuthorized = true
-      } else {
-        const { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(token)
-        if (!userError && user) {
-          const role = user.user_metadata?.role
-          if (role === 'admin') {
+      const { data: { user }, error: userError } = await supabaseAdmin.auth.getUser(token)
+      if (!userError && user) {
+        if (user.app_metadata?.role === 'admin') {
+          isAuthorized = true
+        } else {
+          const { data: profile } = await supabaseAdmin
+            .from('cr_profiles')
+            .select('role')
+            .eq('id', user.id)
+            .maybeSingle()
+          if (profile?.role === 'admin') {
             isAuthorized = true
           }
         }

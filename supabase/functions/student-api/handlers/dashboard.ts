@@ -1,0 +1,146 @@
+import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
+import { jsonResponse, errorResponse } from "../utils/response.ts"
+import { matchRollAgainstCRList, type CRProfileRow } from "../utils/rollMatcher.ts"
+
+export async function handleGetDashboard(
+  supabaseAdmin: SupabaseClient,
+  rawRollNumber: string
+): Promise<Response> {
+  const cleanRoll = (rawRollNumber || '').trim()
+  if (!cleanRoll) {
+    return errorResponse('Please enter a valid roll number.', 400)
+  }
+  if (cleanRoll.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(cleanRoll)) {
+    return errorResponse('Invalid roll number format.', 400)
+  }
+
+  // 1. Primary path: authoritative RPC
+  try {
+    const { data, error } = await supabaseAdmin.rpc('get_student_dashboard_data', {
+      p_roll_number: cleanRoll,
+    })
+
+    if (!error && data && data.found) {
+      return jsonResponse({ success: true, ...data })
+    }
+  } catch {
+    // Fall through to scoped server-side query fallback
+  }
+
+  // 2. Scoped server-side fallback (never exposes full CR roster or other students)
+  const cleanRollUpper = cleanRoll.toUpperCase()
+  const { data: crList, error: crError } = await supabaseAdmin
+    .from('cr_profiles')
+    .select('id, name, class_name, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no, departments(id, name)')
+
+  if (crError) {
+    return errorResponse('Unable to connect to academic database. Please try again.', 500, 'database_error')
+  }
+
+  const matched = matchRollAgainstCRList(cleanRoll, (crList || []) as CRProfileRow[])
+  if (!matched) {
+    return errorResponse('Student not found. Please check your roll number and try again.', 404, 'not_found')
+  }
+
+  const { cr: matchedCr, canonicalRoll } = matched
+  const departmentId = matchedCr.department_id
+  const crId = matchedCr.id
+
+  // Resolve section name if section_id is present
+  let sectionName = matchedCr.class_name || matchedCr.name || ''
+  if (matchedCr.section_id) {
+    const { data: secRow } = await supabaseAdmin
+      .from('department_sections')
+      .select('section_name')
+      .eq('id', matchedCr.section_id)
+      .maybeSingle()
+    if (secRow?.section_name) {
+      sectionName = secRow.section_name
+    }
+  }
+
+  // Fetch subjects for department & student's own completed submissions in parallel
+  const [subjectsRes, subsRes] = await Promise.all([
+    departmentId
+      ? supabaseAdmin
+          .from('subjects')
+          .select('id, department_id, name, code')
+          .eq('department_id', departmentId)
+          .order('name', { ascending: true })
+      : Promise.resolve({ data: [], error: null }),
+    supabaseAdmin
+      .from('task_submissions')
+      .select('id, task_id, roll_number, submitted, submission_date, status')
+      .eq('submitted', true)
+      .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
+  ])
+
+  const rawSubjects = (subjectsRes.data || []).map((s: any) => ({
+    id: s.id,
+    departmentId: s.department_id,
+    name: s.name,
+    code: s.code || null,
+  }))
+  const subjectIds = rawSubjects.map((s: any) => s.id)
+
+  // Fetch tasks scoped to student's CR and department subjects
+  let taskQuery = supabaseAdmin
+    .from('tasks')
+    .select('id, cr_id, name, description, due_date, assigned_to, subject_id, class_id, class_ids, subjects(name)')
+    .order('due_date', { ascending: true, nullsFirst: false })
+
+  if (subjectIds.length > 0 && crId) {
+    taskQuery = taskQuery.or(`subject_id.in.(${subjectIds.join(',')}),cr_id.eq.${crId}`)
+  } else if (subjectIds.length > 0) {
+    taskQuery = taskQuery.in('subject_id', subjectIds)
+  } else {
+    taskQuery = taskQuery.eq('cr_id', crId)
+  }
+
+  const { data: loadedTasks = [] } = await taskQuery
+
+  const rawTasks = (loadedTasks || []).map((t: any) => ({
+    id: t.id,
+    crId: t.cr_id,
+    name: t.name,
+    description: t.description,
+    dueDate: t.due_date,
+    assignedTo: t.assigned_to,
+    subjectId: t.subject_id,
+    subjectName: t.subjects?.name || null,
+    classId: t.class_id,
+    classIds: t.class_ids,
+  }))
+
+  const taskIdSet = new Set(rawTasks.map((t: any) => t.id))
+  const rawSubmissions = (subsRes.data || [])
+    .filter((sub: any) => taskIdSet.has(sub.task_id))
+    .map((sub: any) => ({
+      id: sub.id,
+      taskId: sub.task_id,
+      rollNumber: sub.roll_number,
+      submitted: sub.submitted,
+      submissionDate: sub.submission_date,
+      status: sub.status,
+    }))
+
+  return jsonResponse({
+    success: true,
+    found: true,
+    student: {
+      rollNumber: canonicalRoll,
+      name: `Student ${canonicalRoll}`,
+      departmentId,
+      departmentName: matchedCr.departments?.name || '',
+      sectionId: matchedCr.section_id || null,
+      sectionName,
+      className: matchedCr.class_name || sectionName,
+      semester: null,
+      batch: null,
+      academicYear: null,
+    },
+    subjects: rawSubjects,
+    tasks: rawTasks,
+    submissions: rawSubmissions,
+  })
+}

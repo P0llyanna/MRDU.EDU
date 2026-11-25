@@ -10,7 +10,7 @@ import {
   Check,
 } from 'lucide-react'
 import type { StudentInfo, StudentSubjectData, StudentOtherData, StudentDashboardStats } from '../../types/student'
-import { formatAcademicDate, isAssignmentOverdue } from '../../services/studentDashboardService'
+import { formatAcademicDate, isAssignmentOverdue } from '../../services/studentService'
 import { getSubmitTo } from '../../utils/submitTo'
 
 interface StudentSidebarProps {

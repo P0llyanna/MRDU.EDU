@@ -7,6 +7,7 @@ export interface FacultyAssignment {
 
 export interface FacultyProfile {
   id: string
+  userId?: string
   name: string
   username: string
   role: 'faculty'

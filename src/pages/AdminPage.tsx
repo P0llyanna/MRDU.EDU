@@ -2,8 +2,11 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import mrLogo from '../assets/MRlogo.png'
-import { authService } from '../services/authService'
-import { departmentService } from '../services/departmentService'
+import {
+  adminService,
+  type MigrationResult,
+  type MigrationSummary,
+} from '../services/adminService'
 import type { CRProfile } from '../types/auth'
 import type {
   Department,
@@ -14,15 +17,6 @@ import type {
   AcademicYear,
   DepartmentClass,
 } from '../types'
-import { facultyService } from '../services/facultyService'
-import { academicYearService } from '../services/academicYearService'
-import { departmentSubjectService } from '../services/departmentSubjectService'
-import { departmentClassService } from '../services/departmentClassService'
-import {
-  adminDataMigrationService,
-  type MigrationResult,
-  type MigrationSummary,
-} from '../services/adminDataMigrationService'
 import {
   Shield,
   UserPlus,
@@ -247,7 +241,7 @@ export const AdminPage: React.FC = () => {
 
   // Migration & Supabase sync state
   const [migrationSummary, setMigrationSummary] = useState<MigrationSummary>(() =>
-    adminDataMigrationService.checkLocalAdminData()
+    adminService.checkLocalAdminData()
   )
   const [isMigrating, setIsMigrating] = useState(false)
   const [migrationProgress, setMigrationProgress] = useState<string>('')
@@ -258,13 +252,13 @@ export const AdminPage: React.FC = () => {
     try {
       setIsMigrating(true)
       setMigrationProgress('Initializing migration and preserving backup...')
-      const res = await adminDataMigrationService.migrateAllLocalAdminDataToSupabase({
+      const res = await adminService.migrateAllLocalAdminDataToSupabase({
         archiveLocalAfterSuccess: true,
         onProgress: (step) => setMigrationProgress(step),
       })
       setMigrationResult(res)
       setIsMigrationModalOpen(true)
-      setMigrationSummary(adminDataMigrationService.checkLocalAdminData())
+      setMigrationSummary(adminService.checkLocalAdminData())
       // Immediate refresh of authoritative data from Supabase
       await loadAllData()
       if (res.success) {
@@ -422,7 +416,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsLoadingList(true)
       setListError(null)
-      const data = await authService.getCRProfiles()
+      const data = await adminService.getCRProfiles()
       setCrList(data)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch CR accounts.'
@@ -437,8 +431,8 @@ export const AdminPage: React.FC = () => {
       setIsLoadingDepts(true)
       setDeptError(null)
       const [deptData, sectionData] = await Promise.all([
-        departmentService.getDepartments(),
-        departmentService.getSections(),
+        adminService.getDepartments(),
+        adminService.getSections(),
       ])
       setDepartments(deptData)
       setSections(sectionData)
@@ -454,7 +448,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsLoadingFaculty(true)
       setFacultyError(null)
-      const data = await facultyService.getFacultyList()
+      const data = await adminService.getFacultyList()
       setFacultyList(data)
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch faculty accounts.'
@@ -466,22 +460,31 @@ export const AdminPage: React.FC = () => {
 
   const loadAllData = useCallback(async () => {
     await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty()])
-    setMigrationSummary(adminDataMigrationService.checkLocalAdminData())
+    setMigrationSummary(adminService.checkLocalAdminData())
   }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty])
 
   useEffect(() => {
-    if (isAdminDev) {
+    if (isAdminDev || role === 'admin') {
       loadAllData()
     }
-  }, [isAdminDev, loadAllData])
+  }, [isAdminDev, role, loadAllData])
 
-  // Handle dev admin login
-  const handleAdminLogin = (e: React.FormEvent) => {
+  // Handle admin login
+  const [isLoggingIn, setIsLoggingIn] = useState(false)
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoginError(null)
-    const success = adminLogin(adminUsername, adminPassword)
-    if (!success) {
-      setLoginError('Invalid Administrator credentials. Use admin / admin123 for development testing.')
+    setIsLoggingIn(true)
+    try {
+      const success = await adminLogin(adminUsername, adminPassword)
+      if (!success) {
+        setLoginError('Invalid Administrator credentials.')
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid Administrator credentials.'
+      setLoginError(msg)
+    } finally {
+      setIsLoggingIn(false)
     }
   }
 
@@ -530,7 +533,7 @@ export const AdminPage: React.FC = () => {
 
     try {
       setIsSubmittingDept(true)
-      const res = await departmentService.createDepartment(cleanName, cleanCode)
+      const res = await adminService.createDepartment(cleanName, cleanCode)
       setDepartments((prev) => [...prev, res.department].sort((a, b) => a.name.localeCompare(b.name)))
       if (res.sections && res.sections.length > 0) {
         setSections((prev) => [...prev, ...res.sections])
@@ -592,7 +595,7 @@ export const AdminPage: React.FC = () => {
 
     try {
       setIsSubmittingEditDept(true)
-      const res = await departmentService.updateDepartment(
+      const res = await adminService.updateDepartment(
         editTargetDept.id,
         {
           name: cleanName,
@@ -623,7 +626,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsDeletingDept(true)
       setDeleteDeptError(null)
-      await departmentService.deleteDepartment(deleteTargetDept.id)
+      await adminService.deleteDepartment(deleteTargetDept.id)
       setDepartments((prev) => prev.filter((d) => d.id !== deleteTargetDept.id))
       setSections((prev) => prev.filter((s) => s.departmentId !== deleteTargetDept.id))
       const deptName = deleteTargetDept.name
@@ -648,7 +651,7 @@ export const AdminPage: React.FC = () => {
     if (!deptId) return
     setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
     try {
-      const years = await academicYearService.getYearsByDepartment(deptId)
+      const years = await adminService.getYearsByDepartment(deptId)
       setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
     } catch (err) {
       console.error(`Failed to load academic years for department ${deptId}:`, err)
@@ -663,8 +666,8 @@ export const AdminPage: React.FC = () => {
     setLoadingYearDetails((prev) => ({ ...prev, [key]: true }))
     try {
       const [subjs, cls] = await Promise.all([
-        departmentSubjectService.getSubjects(deptId, yearId),
-        departmentClassService.getClasses(deptId, yearId),
+        adminService.getSubjectsForYear(deptId, yearId),
+        adminService.getClassesForYear(deptId, yearId),
       ])
       setSubjectsMap((prev) => ({ ...prev, [key]: subjs }))
       setClassesMap((prev) => ({ ...prev, [key]: cls }))
@@ -894,7 +897,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsSubmittingFaculty(true)
       if (editTargetFaculty) {
-        const updated = await facultyService.updateFaculty(editTargetFaculty.id, {
+        const updated = await adminService.updateFaculty(editTargetFaculty.id, {
           name: cleanName,
           username: cleanUsername,
           password: password ? password : undefined,
@@ -909,7 +912,7 @@ export const AdminPage: React.FC = () => {
           message: `Faculty account "@${updated.username}" updated successfully.`,
         })
       } else {
-        const created = await facultyService.createFaculty({
+        const created = await adminService.createFaculty({
           name: cleanName,
           username: cleanUsername,
           password,
@@ -934,7 +937,7 @@ export const AdminPage: React.FC = () => {
   const handleToggleFacultyStatus = async (faculty: FacultyProfile) => {
     try {
       setTogglingFacultyId(faculty.id)
-      const updated = await facultyService.toggleFacultyStatus(faculty.id)
+      const updated = await adminService.toggleFacultyStatus(faculty.id)
       await loadFaculty()
       setDashboardAlert({
         type: 'success',
@@ -963,7 +966,7 @@ export const AdminPage: React.FC = () => {
 
     try {
       setIsResettingFacultyPassword(true)
-      await facultyService.resetFacultyPassword(resetTargetFaculty.id, resetFacultyPasswordInput)
+      await adminService.resetFacultyPassword(resetTargetFaculty.id, resetFacultyPasswordInput)
       const username = resetTargetFaculty.username
       setResetTargetFaculty(null)
       setResetFacultyPasswordInput('')
@@ -985,7 +988,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsDeletingFaculty(true)
       setDeleteFacultyError(null)
-      await facultyService.deleteFaculty(deleteTargetFaculty.id)
+      await adminService.deleteFaculty(deleteTargetFaculty.id)
       await loadFaculty()
       const username = deleteTargetFaculty.username
       setDeleteTargetFaculty(null)
@@ -1113,7 +1116,7 @@ export const AdminPage: React.FC = () => {
       // Automatic username derived from class (e.g. CSE-B)
       const derivedUsername = newUserData.className.trim()
 
-      await authService.createCRUserViaEdgeFunction({
+      await adminService.createCRUser({
         name: newUserData.name.trim(),
         username: derivedUsername,
         password: newUserData.password,
@@ -1252,7 +1255,7 @@ export const AdminPage: React.FC = () => {
       setIsSubmittingEdit(true)
       const finalUsername = editUserData.className.trim() || editUserData.username.trim()
 
-      await authService.updateCRUserViaEdgeFunction({
+      await adminService.updateCRUser({
         userId: editTargetUser.id,
         name: editUserData.name.trim(),
         username: finalUsername,
@@ -1268,7 +1271,7 @@ export const AdminPage: React.FC = () => {
         resetSubmissions: true,
       })
 
-      await authService.resetClassRollSubmissions(editTargetUser.id)
+      await adminService.resetClassRollSubmissions(editTargetUser.id)
 
       setEditSuccessMsg('Changes saved successfully.')
       await loadCRUsers()
@@ -1314,7 +1317,7 @@ export const AdminPage: React.FC = () => {
       setIsSubmittingRollConfig(true)
 
       // 1. Update CR user via edge function, requesting submission reset
-      await authService.updateCRUserViaEdgeFunction({
+      await adminService.updateCRUser({
         userId: editRollTargetUser.id,
         name: editRollTargetUser.name,
         username: editRollTargetUser.username,
@@ -1331,7 +1334,7 @@ export const AdminPage: React.FC = () => {
       })
 
       // 2. Also directly execute DB reset for this CR's task submissions
-      await authService.resetClassRollSubmissions(editRollTargetUser.id)
+      await adminService.resetClassRollSubmissions(editRollTargetUser.id)
 
       setRollConfigSuccessMsg('Roll number configuration updated and student submissions reset.')
       await loadCRUsers()
@@ -1354,7 +1357,7 @@ export const AdminPage: React.FC = () => {
       setIsDeletingUser(true)
       setDeleteError(null)
 
-      await authService.deleteCRUserViaEdgeFunction(deleteTargetUser.id)
+      await adminService.deleteCRUser(deleteTargetUser.id)
 
       const deletedUsername = deleteTargetUser.username
       setCrList((prev) => prev.filter((u) => u.id !== deleteTargetUser.id))
@@ -1387,7 +1390,7 @@ export const AdminPage: React.FC = () => {
 
     try {
       setIsResettingPassword(true)
-      await authService.resetCRPasswordViaEdgeFunction(resetTargetUser.id, newTempPassword)
+      await adminService.resetCRPassword(resetTargetUser.id, newTempPassword)
 
       setResetSuccessMsg(
         `Temporary password for "${resetTargetUser.username}" reset successfully. User will be required to change it on next login.`
@@ -1515,7 +1518,7 @@ export const AdminPage: React.FC = () => {
   }
 
   // Admin Login Screen
-  if (!isAdminDev) {
+  if (!isAdminDev && role !== 'admin') {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-emerald-500 selection:text-white">
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -1542,13 +1545,6 @@ export const AdminPage: React.FC = () => {
 
         <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
           <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 leading-relaxed">
-              <span className="font-bold block mb-0.5">Development / Testing Credentials:</span>
-              Username: <code className="bg-amber-100/80 px-1 py-0.5 rounded text-amber-900 font-bold">admin</code>
-              {' • '}
-              Password: <code className="bg-amber-100/80 px-1 py-0.5 rounded text-amber-900 font-bold">admin123</code>
-            </div>
-
             {loginError && (
               <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1562,7 +1558,7 @@ export const AdminPage: React.FC = () => {
                   htmlFor="adminUsername"
                   className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
                 >
-                  Admin Username
+                  Admin Email / Username
                 </label>
                 <div className="relative rounded-xl shadow-sm">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -1574,7 +1570,7 @@ export const AdminPage: React.FC = () => {
                     required
                     value={adminUsername}
                     onChange={(e) => setAdminUsername(e.target.value)}
-                    placeholder="admin"
+                    placeholder="admin@seer.app or admin"
                     className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
                   />
                 </div>
@@ -1605,10 +1601,20 @@ export const AdminPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2"
+                disabled={isLoggingIn}
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
               >
-                <Shield className="w-4 h-4 text-emerald-400" />
-                <span>Admin Sign In</span>
+                {isLoggingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>Signing in...</span>
+                  </>
+                ) : (
+                  <>
+                    <Shield className="w-4 h-4 text-emerald-400" />
+                    <span>Admin Sign In</span>
+                  </>
+                )}
               </button>
             </form>
 
@@ -1633,7 +1639,7 @@ export const AdminPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans selection:bg-emerald-500 selection:text-white">
       {/* Admin Header */}
       <header className="border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-20">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
               src={mrLogo}
@@ -1676,7 +1682,7 @@ export const AdminPage: React.FC = () => {
       </header>
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         {/* Navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-2">

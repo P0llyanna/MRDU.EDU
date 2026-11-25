@@ -13,7 +13,7 @@ interface ProtectedRouteProps {
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   allowedRoles,
-  requirePasswordChangeCheck: _requirePasswordChangeCheck = true,
+  requirePasswordChangeCheck = true,
 }) => {
   const { user, profile, role, isLoading, isAdminDev } = useAuth()
   const location = useLocation()
@@ -40,6 +40,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     // Unauthenticated user attempting to access CR route -> send to /sign-in
     if (!user || role !== 'cr') {
       return <Navigate to="/sign-in?role=cr" state={{ from: location }} replace />
+    }
+
+    // Enforce mandatory first-login / admin-reset password change
+    if (requirePasswordChangeCheck && profile?.must_change_password === true) {
+      return <Navigate to="/change-password" replace />
     }
 
     return <>{children}</>

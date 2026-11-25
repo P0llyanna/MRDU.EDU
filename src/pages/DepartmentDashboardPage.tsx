@@ -60,7 +60,7 @@ type YearTab = 'students' | 'subjects' | 'classes'
 export const DepartmentDashboardPage: React.FC = () => {
   const { departmentId } = useParams<{ departmentId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { isAdminDev, adminLogin, adminLogout, isLoading: authLoading } = useAuth()
+  const { role, isAdminDev, adminLogin, adminLogout, isLoading: authLoading } = useAuth()
 
   // Login form state for unauthenticated admins
   const [adminUsername, setAdminUsername] = useState('')
@@ -238,10 +238,10 @@ export const DepartmentDashboardPage: React.FC = () => {
   }, [departmentId])
 
   useEffect(() => {
-    if (isAdminDev && departmentId) {
+    if ((isAdminDev || role === 'admin') && departmentId) {
       loadData()
     }
-  }, [isAdminDev, departmentId, loadData])
+  }, [isAdminDev, role, departmentId, loadData])
 
   // Load Classes for the selected Year
   const loadClassesForYear = useCallback(async (deptId: string, yrId: string) => {
@@ -301,12 +301,21 @@ export const DepartmentDashboardPage: React.FC = () => {
   }, [departmentId, selectedYearId, loadClassesForYear, loadSubjectsForYear, loadDepartmentCRProfiles])
 
   // Handle Admin Login Screen
-  const handleAdminLogin = (e: React.FormEvent) => {
+  const [isLoggingIn, setIsLoggingIn] = useState(false)
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setLoginError(null)
-    const success = adminLogin(adminUsername, adminPassword)
-    if (!success) {
-      setLoginError('Invalid Administrator credentials. Use admin / admin123 for testing.')
+    setIsLoggingIn(true)
+    try {
+      const success = await adminLogin(adminUsername, adminPassword)
+      if (!success) {
+        setLoginError('Invalid Administrator credentials.')
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid Administrator credentials.'
+      setLoginError(msg)
+    } finally {
+      setIsLoggingIn(false)
     }
   }
 
@@ -1322,7 +1331,7 @@ export const DepartmentDashboardPage: React.FC = () => {
   }
 
   // 1. Unauthenticated Admin View
-  if (!isAdminDev) {
+  if (!isAdminDev && role !== 'admin') {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-emerald-500 selection:text-white">
         <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -1349,13 +1358,6 @@ export const DepartmentDashboardPage: React.FC = () => {
 
         <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
           <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
-            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-[11px] text-amber-800 leading-relaxed">
-              <span className="font-bold block mb-0.5">Development / Testing Credentials:</span>
-              Username: <code className="bg-amber-100/80 px-1 py-0.5 rounded text-amber-900 font-bold">admin</code>
-              {' • '}
-              Password: <code className="bg-amber-100/80 px-1 py-0.5 rounded text-amber-900 font-bold">admin123</code>
-            </div>
-
             {loginError && (
               <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1369,7 +1371,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   htmlFor="adminUsername"
                   className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
                 >
-                  Admin Username
+                  Admin Email / Username
                 </label>
                 <div className="relative rounded-xl shadow-xs">
                   <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
@@ -1381,7 +1383,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                     required
                     value={adminUsername}
                     onChange={(e) => setAdminUsername(e.target.value)}
-                    placeholder="admin"
+                    placeholder="admin@seer.app or admin"
                     className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
                   />
                 </div>
@@ -1412,10 +1414,20 @@ export const DepartmentDashboardPage: React.FC = () => {
 
               <button
                 type="submit"
-                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-xs transition-all cursor-pointer mt-2"
+                disabled={isLoggingIn}
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-xs transition-all cursor-pointer mt-2 disabled:opacity-50"
               >
-                <Shield className="w-4 h-4 text-emerald-400" />
-                <span>Admin Sign In</span>
+                {isLoggingIn ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>Signing in...</span>
+                  </>
+                ) : (
+                  <>
+                    <Shield className="w-4 h-4 text-emerald-400" />
+                    <span>Admin Sign In</span>
+                  </>
+                )}
               </button>
             </form>
 

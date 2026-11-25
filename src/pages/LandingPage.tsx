@@ -11,12 +11,12 @@ import {
   AccordionContent,
 } from '../components/ui/accordion'
 
-import { studentDashboardService } from '../services/studentDashboardService'
+import { studentService } from '../services/studentService'
 
 export const LandingPage: React.FC = () => {
   const { user, profile, role, isAdminDev, signOut } = useAuth()
   const [studentSession, setStudentSession] = React.useState(() =>
-    studentDashboardService.getStudentSession()
+    studentService.getStudentSession()
   )
 
   // Target dashboard for authenticated users
@@ -33,14 +33,14 @@ export const LandingPage: React.FC = () => {
 
   const handleLogout = async () => {
     if (studentSession) {
-      studentDashboardService.clearStudentSession()
+      studentService.clearStudentSession()
       setStudentSession(null)
     }
     await signOut()
   }
 
-  const activeDisplayName = isAdminDev
-    ? 'Admin'
+  const activeDisplayName = isAdminDev || role === 'admin'
+    ? (profile?.name || 'Admin')
     : studentSession
     ? studentSession.name
     : profile?.name || user?.email?.split('@')[0]
