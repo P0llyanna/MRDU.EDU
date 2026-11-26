@@ -146,6 +146,7 @@ const ArrowRightIcon: React.FC<{ color: string }> = ({ color }) => (
 
 interface RoleOption {
   id: 'student' | 'faculty' | 'cr';
+  route: '/sign-in-student' | '/sign-in-faculty' | '/sign-in-cr';
   title: string;
   description: string;
   badgeBg: string;
@@ -156,6 +157,7 @@ interface RoleOption {
 const ROLE_OPTIONS: RoleOption[] = [
   {
     id: 'student',
+    route: '/sign-in-student',
     title: 'Sign In as Student',
     description: 'Use your Roll Number to track tasks & deadlines',
     badgeBg: '#D1FAE5',
@@ -164,6 +166,7 @@ const ROLE_OPTIONS: RoleOption[] = [
   },
   {
     id: 'faculty',
+    route: '/sign-in-faculty',
     title: 'Sign In as Faculty',
     description: 'Faculty credentials to access assigned coursework & classes',
     badgeBg: '#CCFBF1',
@@ -172,6 +175,7 @@ const ROLE_OPTIONS: RoleOption[] = [
   },
   {
     id: 'cr',
+    route: '/sign-in-cr',
     title: 'Sign In as CR',
     description: 'Class Representative login with username & password',
     badgeBg: '#F1F5F9',
@@ -222,6 +226,7 @@ export default function SignInScreen() {
               {ROLE_OPTIONS.map((option) => (
                 <Pressable
                   key={option.id}
+                  onPress={() => router.push(option.route)}
                   accessibilityRole="button"
                   accessibilityLabel={option.title}
                   style={({ pressed }) => [

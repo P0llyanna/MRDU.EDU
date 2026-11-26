@@ -26,6 +26,12 @@ export default function RootLayout() {
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="sign-in" />
+          <Stack.Screen name="sign-in-student" />
+          <Stack.Screen name="sign-in-faculty" />
+          <Stack.Screen name="sign-in-cr" />
+          <Stack.Screen name="cr-dashboard" />
+          <Stack.Screen name="student-dashboard" />
+          <Stack.Screen name="task/[taskId]" />
         </Stack>
       </ThemeProvider>
     </GestureHandlerRootView>
