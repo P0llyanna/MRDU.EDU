@@ -36,7 +36,7 @@ import { MarqueeBackground } from './MarqueeBackground';
 type WordSamplesMap = Record<ConceptType, SampledWordData>;
 
 const createEmptyPicture = (w: number, h: number): SkPicture =>
-  createPicture(() => {}, { x: 0, y: 0, width: Math.max(w, 1), height: Math.max(h, 1) });
+  createPicture(() => { }, { x: 0, y: 0, width: Math.max(w, 1), height: Math.max(h, 1) });
 
 const createDottedGridPicture = (width: number, height: number): SkPicture => {
   const safeW = Math.max(width, 1);

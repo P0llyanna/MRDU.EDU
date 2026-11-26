@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ParticleHeroLoader } from '@/components/ParticleHeroLoader';
+import { TopNavBar } from '@/components/TopNavBar';
 import { BottomTabInset } from '@/constants/theme';
 
 export default function HomeScreen() {
@@ -12,6 +13,7 @@ export default function HomeScreen() {
           <ParticleHeroLoader />
         </View>
       </SafeAreaView>
+      <TopNavBar />
     </View>
   );
 }
