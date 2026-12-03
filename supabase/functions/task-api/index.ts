@@ -19,6 +19,10 @@ import {
   handleUnmarkSubmission,
   handleUpdateSubmissionDate,
 } from "./handlers/submissions.ts"
+import {
+  handleGetCRNotifications,
+  handleMarkCRNotificationRead,
+} from "./handlers/notifications.ts"
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -128,6 +132,16 @@ Deno.serve(async (req: Request) => {
           String(body.taskId || ''),
           String(body.rollNumber || ''),
           body.submissionDate ?? null
+        )
+
+      case 'get-cr-notifications':
+        return await handleGetCRNotifications(supabaseAdmin, auth.ctx)
+      case 'mark-cr-notification-read':
+        return await handleMarkCRNotificationRead(
+          supabaseAdmin,
+          auth.ctx,
+          body.notificationId ? String(body.notificationId) : undefined,
+          Boolean(body.markAll)
         )
 
       default:
