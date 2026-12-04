@@ -1,6 +1,32 @@
 import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { TaskCallerContext, canAccessTaskRow } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
+import {
+  CACHE_TTLS,
+  cacheGet,
+  cacheKeys,
+  cacheSet,
+  invalidateCache,
+} from "../../_shared/cache.ts"
+
+async function invalidateSubmissionCaches(taskId: string, rollNumber: string): Promise<void> {
+  const cleanRoll = rollNumber.trim().toUpperCase()
+  const alias = await cacheGet<{ canonicalRoll: string }>(cacheKeys.rollAlias(cleanRoll))
+  const keys = [
+    cacheKeys.taskSubmissions(taskId),
+    cacheKeys.studentDashboard(cleanRoll),
+    cacheKeys.studentTaskDetails(taskId, cleanRoll),
+    cacheKeys.studentTaskDetails(taskId, null),
+  ]
+  if (alias?.canonicalRoll && alias.canonicalRoll !== cleanRoll) {
+    keys.push(cacheKeys.studentDashboard(alias.canonicalRoll))
+    keys.push(cacheKeys.studentTaskDetails(taskId, alias.canonicalRoll))
+  }
+  await invalidateCache({
+    keys,
+    epochs: [cacheKeys.taskEpoch(taskId)],
+  })
+}
 
 function mapRowToSubmission(row: any) {
   return {
@@ -32,13 +58,21 @@ export async function handleGetTaskSubmissions(
     return errorResponse('Unauthorized: Cannot access submissions for this task.', 403)
   }
 
+  const cacheKey = cacheKeys.taskSubmissions(taskId)
+  const cached = await cacheGet<any[]>(cacheKey)
+  if (cached) {
+    return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
+  }
+
   const { data, error } = await supabaseAdmin
     .from('task_submissions')
     .select('*')
     .eq('task_id', taskId)
 
   if (error) return errorResponse(`Failed to load submissions: ${error.message}`, 500)
-  return jsonResponse({ success: true, data: (data || []).map(mapRowToSubmission) })
+  const mapped = (data || []).map(mapRowToSubmission)
+  await cacheSet(cacheKey, mapped, CACHE_TTLS.TASK_SUBMISSIONS)
+  return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
 }
 
 export async function handleGetAllSubmissionsForCR(
@@ -122,6 +156,9 @@ export async function handleRecordSubmission(
 
     if (!error && data) {
       const res = typeof data === 'string' ? JSON.parse(data) : data
+      if (!res.alreadySubmitted) {
+        await invalidateSubmissionCaches(taskId, rollNumber)
+      }
       return jsonResponse({
         success: true,
         submitted: res.submitted ?? true,
@@ -165,6 +202,8 @@ export async function handleRecordSubmission(
 
   if (upsertErr) return errorResponse(`Failed to record submission: ${upsertErr.message}`, 500)
 
+  await invalidateSubmissionCaches(taskId, rollNumber)
+
   return jsonResponse({
     success: true,
     submitted: true,
@@ -200,6 +239,7 @@ export async function handleUnmarkSubmission(
     .eq('roll_number', rollNumber)
 
   if (error) return errorResponse(`Failed to unmark submission: ${error.message}`, 500)
+  await invalidateSubmissionCaches(taskId, rollNumber)
   return jsonResponse({ success: true, submitted: false, submissionDate: null })
 }
 
@@ -232,6 +272,7 @@ export async function handleUpdateSubmissionDate(
       .eq('roll_number', rollNumber)
 
     if (error) return errorResponse(`Failed to remove submission: ${error.message}`, 500)
+    await invalidateSubmissionCaches(taskId, rollNumber)
     return jsonResponse({ success: true, submitted: false, submissionDate: null })
   }
 
@@ -259,5 +300,6 @@ export async function handleUpdateSubmissionDate(
     )
 
   if (error) return errorResponse(`Failed to update submission date: ${error.message}`, 500)
+  await invalidateSubmissionCaches(taskId, rollNumber)
   return jsonResponse({ success: true, submitted: true, submissionDate: dateToUse })
 }

@@ -1,6 +1,13 @@
 import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { AcademicCallerContext, canAccessDepartment } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
+import {
+  CACHE_TTLS,
+  cacheGet,
+  cacheKeys,
+  cacheSet,
+  invalidateCache,
+} from "../../_shared/cache.ts"
 
 function mapDbRowToClass(row: any) {
   return {
@@ -57,6 +64,12 @@ export async function handleGetClasses(
     return errorResponse('Unauthorized: Cannot access classes for this department.', 403)
   }
 
+  const cacheKey = cacheKeys.classesByDeptYear(departmentId, yearId)
+  const cached = await cacheGet<any[]>(cacheKey)
+  if (cached) {
+    return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
+  }
+
   const { data, error } = await supabaseAdmin
     .from('department_classes')
     .select('*')
@@ -69,7 +82,8 @@ export async function handleGetClasses(
     .map(mapDbRowToClass)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 
-  return jsonResponse({ success: true, data: sorted })
+  await cacheSet(cacheKey, sorted, CACHE_TTLS.ACADEMIC_META)
+  return jsonResponse({ success: true, data: sorted }, 200, { 'X-Cache': 'MISS' })
 }
 
 export async function handleGetAllClassesForDepartment(
@@ -151,6 +165,12 @@ export async function handleGetStudentsForClass(
     return errorResponse('Unauthorized: Cannot access students for this department.', 403)
   }
 
+  const cacheKey = cacheKeys.studentsForClass(departmentId, classId)
+  const cached = await cacheGet<any[]>(cacheKey)
+  if (cached) {
+    return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
+  }
+
   const [studentsRes, classRes] = await Promise.all([
     supabaseAdmin
       .from('students')
@@ -184,19 +204,23 @@ export async function handleGetStudentsForClass(
 
   const byClassId = allStudents.filter((s) => s.classId === classId)
   if (byClassId.length > 0) {
-    return jsonResponse({ success: true, data: byClassId })
+    await cacheSet(cacheKey, byClassId, CACHE_TTLS.STUDENT_ROSTER)
+    return jsonResponse({ success: true, data: byClassId }, 200, { 'X-Cache': 'MISS' })
   }
 
   const assignedRolls = classRes.data?.assigned_roll_numbers
   if (Array.isArray(assignedRolls) && assignedRolls.length > 0) {
     const rollSet = new Set(assignedRolls.map((r: string) => String(r).toUpperCase()))
+    const matched = allStudents.filter((s) => rollSet.has(s.rollNumber.toUpperCase()))
+    await cacheSet(cacheKey, matched, CACHE_TTLS.STUDENT_ROSTER)
     return jsonResponse({
       success: true,
-      data: allStudents.filter((s) => rollSet.has(s.rollNumber.toUpperCase())),
-    })
+      data: matched,
+    }, 200, { 'X-Cache': 'MISS' })
   }
 
-  return jsonResponse({ success: true, data: [] })
+  await cacheSet(cacheKey, [], CACHE_TTLS.STUDENT_ROSTER)
+  return jsonResponse({ success: true, data: [] }, 200, { 'X-Cache': 'MISS' })
 }
 
 export async function handleAddClass(
@@ -470,6 +494,16 @@ export async function handleSaveClassSettings(
       .in('id', toUnassign)
   }
 
+  await invalidateCache({
+    keys: [
+      cacheKeys.classesByDeptYear(departmentId, yearId),
+      cacheKeys.studentsByDept(departmentId),
+      cacheKeys.studentsByDeptYear(departmentId, yearId),
+      cacheKeys.studentsForClass(departmentId, classId),
+    ],
+    epochs: [cacheKeys.deptEpoch(departmentId)],
+  })
+
   return jsonResponse({ success: true, data: mapDbRowToClass(data) })
 }
 
@@ -498,6 +532,16 @@ export async function handleDeleteClass(
 
   await supabaseAdmin.from('class_configurations').delete().eq('id', classId)
 
+  await invalidateCache({
+    keys: [
+      cacheKeys.classesByDeptYear(departmentId, yearId),
+      cacheKeys.studentsByDept(departmentId),
+      cacheKeys.studentsByDeptYear(departmentId, yearId),
+      cacheKeys.studentsForClass(departmentId, classId),
+    ],
+    epochs: [cacheKeys.deptEpoch(departmentId)],
+  })
+
   return jsonResponse({ success: true })
 }
 
@@ -516,5 +560,13 @@ export async function handleDeleteClassesForYear(
     .eq('year_id', yearId)
 
   if (error) return errorResponse(`Failed to delete classes for year: ${error.message}`, 500)
+  await invalidateCache({
+    keys: [
+      cacheKeys.classesByDeptYear(departmentId, yearId),
+      cacheKeys.studentsByDept(departmentId),
+      cacheKeys.studentsByDeptYear(departmentId, yearId),
+    ],
+    epochs: [cacheKeys.deptEpoch(departmentId)],
+  })
   return jsonResponse({ success: true })
 }

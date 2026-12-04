@@ -1,5 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
+import { verifyRedisConnection } from "../_shared/redis.ts"
+import { cacheGet, cacheKeys, invalidateCache } from "../_shared/cache.ts"
+import { prewarmStudentCaches } from "../_shared/prewarm.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -282,6 +285,14 @@ Deno.serve(async (req: Request) => {
         return errorResponse(`Failed to update CR profile: ${updateError.message}`, 500)
       }
 
+      await invalidateCache({
+        epochs: [
+          updatedProfile?.department_id
+            ? cacheKeys.deptEpoch(updatedProfile.department_id)
+            : cacheKeys.globalEpoch(),
+        ],
+      })
+
       return jsonResponse({ success: true, user: updatedProfile })
     }
 
@@ -323,6 +334,8 @@ Deno.serve(async (req: Request) => {
       await supabaseAdmin.auth.admin.deleteUser(targetId)
       await supabaseAdmin.from('cr_profiles').delete().eq('id', targetId)
 
+      await invalidateCache({ epochs: [cacheKeys.globalEpoch()] })
+
       return jsonResponse({ success: true, message: 'CR user deleted successfully.' })
     }
 
@@ -335,6 +348,13 @@ Deno.serve(async (req: Request) => {
       if (crTasks && crTasks.length > 0) {
         const taskIds = crTasks.map((t) => t.id)
         await supabaseAdmin.from('task_submissions').delete().in('task_id', taskIds)
+        await invalidateCache({
+          keys: taskIds.map((id) => cacheKeys.taskSubmissions(id)),
+          epochs: [
+            ...taskIds.map((id) => cacheKeys.taskEpoch(id)),
+            cacheKeys.globalEpoch(),
+          ],
+        })
       }
 
       return jsonResponse({ success: true, message: 'Submissions reset successfully.' })
@@ -1036,6 +1056,30 @@ Deno.serve(async (req: Request) => {
         migratedCounts,
         timestamp: new Date().toISOString(),
       })
+    }
+
+    // =========================================================================
+    // DOMAIN 5: SHARED REDIS CACHE MANAGEMENT & PREWARMING (ADMIN ONLY)
+    // =========================================================================
+
+    if (action === 'test-redis' || (req.method === 'GET' && resource === 'test-redis')) {
+      const result = await verifyRedisConnection()
+      return jsonResponse({ success: result.ok, ...result }, result.ok ? 200 : 503)
+    }
+
+    if (action === 'prewarm-cache' || (req.method === 'POST' && resource === 'prewarm-cache')) {
+      const report = await prewarmStudentCaches(supabaseAdmin, {
+        departmentId: body.departmentId ? String(body.departmentId) : undefined,
+        yearId: body.yearId ? String(body.yearId) : undefined,
+        batchSize: body.batchSize ? Number(body.batchSize) : undefined,
+        includeDashboards: body.includeDashboards !== false,
+      })
+      return jsonResponse({ success: report.ok, report }, report.ok ? 200 : 500)
+    }
+
+    if (action === 'cache-status' || (req.method === 'GET' && resource === 'cache-status')) {
+      const lastPrewarm = await cacheGet(cacheKeys.prewarmStatus())
+      return jsonResponse({ success: true, lastPrewarm })
     }
 
     return errorResponse(`Endpoint not found: ${req.method} ${url.pathname}`, 404)

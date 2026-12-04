@@ -1,6 +1,27 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
 import { matchRollAgainstCRList, type CRProfileRow } from "../utils/rollMatcher.ts"
+import {
+  CACHE_TTLS,
+  cacheGet,
+  cacheKeys,
+  cacheMGet,
+  cacheSet,
+} from "../../_shared/cache.ts"
+
+interface RollAliasEntry {
+  canonicalRoll: string
+  departmentId: string | null
+}
+
+interface CachedDashboardEntry {
+  payload: Record<string, unknown>
+  _meta: {
+    deptEpoch: number
+    globalEpoch: number
+    cachedAt: number
+  }
+}
 
 export async function handleGetDashboard(
   supabaseAdmin: SupabaseClient,
@@ -14,6 +35,69 @@ export async function handleGetDashboard(
     return errorResponse('Invalid roll number format.', 400)
   }
 
+  // 0. Shared Redis cache lookup (via canonical roll alias)
+  const alias = await cacheGet<RollAliasEntry>(cacheKeys.rollAlias(cleanRoll))
+  const candidateRoll = alias?.canonicalRoll || cleanRoll.toUpperCase()
+
+  const epochKeys = alias?.departmentId
+    ? [cacheKeys.studentDashboard(candidateRoll), cacheKeys.deptEpoch(alias.departmentId), cacheKeys.globalEpoch()]
+    : [cacheKeys.studentDashboard(candidateRoll), cacheKeys.globalEpoch()]
+
+  const cacheRes = await cacheMGet<[CachedDashboardEntry, number, number]>(...epochKeys)
+  const cachedEntry = cacheRes[0] as CachedDashboardEntry | null
+  const currentDeptEpoch = alias?.departmentId ? Number(cacheRes[1] ?? 0) : null
+  const currentGlobalEpoch = Number((alias?.departmentId ? cacheRes[2] : cacheRes[1]) ?? 0)
+
+  if (cachedEntry && cachedEntry.payload) {
+    const meta = cachedEntry._meta || { deptEpoch: 0, globalEpoch: 0 }
+    const deptMatches = currentDeptEpoch === null || meta.deptEpoch === currentDeptEpoch
+    const globalMatches = meta.globalEpoch === currentGlobalEpoch
+    if (deptMatches && globalMatches) {
+      return jsonResponse(cachedEntry.payload, 200, { 'X-Cache': 'HIT' })
+    }
+  }
+
+  const persistDashboardCache = async (payload: Record<string, unknown>) => {
+    const studentObj = payload.student as { rollNumber?: string; departmentId?: string | null } | undefined
+    const canonicalRoll = (studentObj?.rollNumber || cleanRoll).trim().toUpperCase()
+    const departmentId = studentObj?.departmentId ?? null
+
+    const [deptEp, globalEp] = await cacheMGet<[number, number]>(
+      departmentId ? cacheKeys.deptEpoch(departmentId) : cacheKeys.globalEpoch(),
+      cacheKeys.globalEpoch()
+    )
+
+    const tasks: Promise<unknown>[] = [
+      cacheSet(
+        cacheKeys.rollAlias(cleanRoll),
+        { canonicalRoll, departmentId } satisfies RollAliasEntry,
+        CACHE_TTLS.ROLL_ALIAS
+      ),
+      cacheSet(
+        cacheKeys.studentDashboard(canonicalRoll),
+        {
+          payload,
+          _meta: {
+            deptEpoch: departmentId ? Number(deptEp ?? 0) : 0,
+            globalEpoch: Number(globalEp ?? 0),
+            cachedAt: Date.now(),
+          },
+        } satisfies CachedDashboardEntry,
+        CACHE_TTLS.STUDENT_DASHBOARD
+      ),
+    ]
+    if (canonicalRoll !== cleanRoll.toUpperCase()) {
+      tasks.push(
+        cacheSet(
+          cacheKeys.rollAlias(canonicalRoll),
+          { canonicalRoll, departmentId } satisfies RollAliasEntry,
+          CACHE_TTLS.ROLL_ALIAS
+        )
+      )
+    }
+    await Promise.all(tasks)
+  }
+
   // 1. Primary path: authoritative RPC
   try {
     const { data, error } = await supabaseAdmin.rpc('get_student_dashboard_data', {
@@ -21,7 +105,9 @@ export async function handleGetDashboard(
     })
 
     if (!error && data && data.found) {
-      return jsonResponse({ success: true, ...data })
+      const payload = { success: true, ...data }
+      await persistDashboardCache(payload)
+      return jsonResponse(payload, 200, { 'X-Cache': 'MISS' })
     }
   } catch {
     // Fall through to scoped server-side query fallback
@@ -124,7 +210,7 @@ export async function handleGetDashboard(
       status: sub.status,
     }))
 
-  return jsonResponse({
+  const payload = {
     success: true,
     found: true,
     student: {
@@ -142,5 +228,7 @@ export async function handleGetDashboard(
     subjects: rawSubjects,
     tasks: rawTasks,
     submissions: rawSubmissions,
-  })
+  }
+  await persistDashboardCache(payload)
+  return jsonResponse(payload, 200, { 'X-Cache': 'MISS' })
 }

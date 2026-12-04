@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
+import { supabase } from '../services/supabase'
 import {
   studentService,
   formatAcademicDate,
@@ -65,6 +66,48 @@ export const TaskDashboardPage: React.FC = () => {
     }
 
     loadTask(taskId, activeRollNumber)
+  }, [taskId, activeRollNumber])
+
+  // Targeted Realtime sync for this specific task & its submissions
+  useEffect(() => {
+    if (!taskId) return
+
+    let isSubscribed = true
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+    const scheduleSilentRefresh = () => {
+      if (!isSubscribed) return
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(async () => {
+        if (!isSubscribed) return
+        try {
+          const fresh = await studentService.getTaskDashboardData(taskId, activeRollNumber)
+          if (isSubscribed) setData(fresh)
+        } catch {
+          // Keep current view if background refresh fails
+        }
+      }, 250)
+    }
+
+    const channel = supabase
+      .channel(`task-detail-realtime-${taskId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'task_submissions', filter: `task_id=eq.${taskId}` },
+        () => scheduleSilentRefresh()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasks', filter: `id=eq.${taskId}` },
+        () => scheduleSilentRefresh()
+      )
+      .subscribe()
+
+    return () => {
+      isSubscribed = false
+      if (debounceTimer) clearTimeout(debounceTimer)
+      supabase.removeChannel(channel)
+    }
   }, [taskId, activeRollNumber])
 
   const handleBackToDashboard = () => {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Loader2,
@@ -11,6 +11,7 @@ import {
   FolderKanban,
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
+import { supabase } from '../services/supabase'
 import { studentService } from '../services/studentService'
 import type { StudentDashboardData, StudentSubjectData, StudentTask } from '../types/student'
 import { StudentHeader } from '../components/student/StudentHeader'
@@ -81,6 +82,71 @@ export const StudentDashboardPage: React.FC = () => {
 
     loadData(activeRollNumber)
   }, [activeRollNumber, loadData, navigate])
+
+  const dashboardRef = useRef<StudentDashboardData | null>(null)
+  dashboardRef.current = dashboardData
+
+  // Targeted Realtime sync for student dashboard (refreshes via student-api / shared Redis cache)
+  useEffect(() => {
+    const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!rollToWatch) return
+
+    let isSubscribed = true
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+    const scheduleSilentRefresh = () => {
+      if (!isSubscribed) return
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(async () => {
+        if (!isSubscribed) return
+        try {
+          const fresh = await studentService.getStudentDashboardData(rollToWatch)
+          if (isSubscribed) setDashboardData(fresh)
+        } catch {
+          // Keep current view if background refresh fails
+        }
+      }, 250)
+    }
+
+    const canonicalUpper = rollToWatch.trim().toUpperCase()
+    const channel = supabase
+      .channel(`student-dashboard-realtime-${canonicalUpper}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'task_submissions' },
+        (payload: any) => {
+          const row = payload.new || payload.old || {}
+          const rowRoll = row.roll_number ? String(row.roll_number).trim().toUpperCase() : null
+          const currentTasks = dashboardRef.current?.allTasks || []
+          const isRelevantTask = row.task_id ? currentTasks.some((t) => t.id === row.task_id) : false
+          if (rowRoll === canonicalUpper || (payload.eventType === 'DELETE' && (isRelevantTask || !rowRoll))) {
+            scheduleSilentRefresh()
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tasks' },
+        (payload: any) => {
+          const row = payload.new || payload.old || {}
+          const current = dashboardRef.current
+          if (!current) return
+          const subjectMatch = row.subject_id && current.subjects.some((s) => s.id === row.subject_id)
+          const taskMatch = row.id && current.allTasks.some((t) => t.id === row.id)
+          const crMatch = row.cr_id && current.allTasks.some((t) => t.crId === row.cr_id)
+          if (subjectMatch || taskMatch || crMatch || payload.eventType === 'DELETE') {
+            scheduleSilentRefresh()
+          }
+        }
+      )
+      .subscribe()
+
+    return () => {
+      isSubscribed = false
+      if (debounceTimer) clearTimeout(debounceTimer)
+      supabase.removeChannel(channel)
+    }
+  }, [dashboardData?.student?.rollNumber, activeRollNumber])
 
   const handleSignOut = () => {
     studentService.clearStudentSession()
