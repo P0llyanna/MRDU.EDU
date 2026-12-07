@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { verifyRedisConnection } from "../_shared/redis.ts"
-import { cacheGet, cacheKeys } from "../_shared/cache.ts"
+import { cacheGet, cacheKeys, getCacheFailures } from "../_shared/cache.ts"
 import { prewarmStudentCaches } from "../_shared/prewarm.ts"
 
 const corsHeaders = {
@@ -30,27 +30,35 @@ Deno.serve(async (req: Request) => {
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
-  // Strict Admin / Service-Role Authorization
-  const authHeader = req.headers.get("authorization")
-  if (!authHeader) return json({ success: false, error: "Missing Authorization header." }, 401)
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim()
-  if (!token) return json({ success: false, error: "Invalid Authorization header." }, 401)
+  // Strict Admin / Service-Role / Cron-Secret Authorization
+  const cronSecretHeader = req.headers.get("x-prewarm-secret")?.trim()
+  const expectedCronSecret = Deno.env.get("PREWARM_CRON_SECRET")?.trim()
+  let isAuthorized = Boolean(
+    expectedCronSecret && cronSecretHeader && cronSecretHeader === expectedCronSecret
+  )
 
-  let isAuthorized = token === serviceRoleKey
   if (!isAuthorized) {
-    const { data: { user }, error } = await supabaseAdmin.auth.getUser(token)
-    if (error || !user) {
-      return json({ success: false, error: "Invalid or expired authentication session." }, 401)
-    }
-    if (user.app_metadata?.role === "admin") {
-      isAuthorized = true
-    } else {
-      const { data: cr } = await supabaseAdmin
-        .from("cr_profiles")
-        .select("role")
-        .eq("id", user.id)
-        .maybeSingle()
-      if (cr?.role === "admin") isAuthorized = true
+    const authHeader = req.headers.get("authorization")
+    if (!authHeader) return json({ success: false, error: "Missing Authorization header." }, 401)
+    const token = authHeader.replace(/^Bearer\s+/i, "").trim()
+    if (!token) return json({ success: false, error: "Invalid Authorization header." }, 401)
+
+    isAuthorized = token === serviceRoleKey
+    if (!isAuthorized) {
+      const { data: { user }, error } = await supabaseAdmin.auth.getUser(token)
+      if (error || !user) {
+        return json({ success: false, error: "Invalid or expired authentication session." }, 401)
+      }
+      if (user.app_metadata?.role === "admin") {
+        isAuthorized = true
+      } else {
+        const { data: cr } = await supabaseAdmin
+          .from("cr_profiles")
+          .select("role")
+          .eq("id", user.id)
+          .maybeSingle()
+        if (cr?.role === "admin") isAuthorized = true
+      }
     }
   }
 
@@ -76,8 +84,12 @@ Deno.serve(async (req: Request) => {
   }
 
   if (action === "status") {
-    const lastPrewarm = await cacheGet(cacheKeys.prewarmStatus())
-    return json({ success: true, lastPrewarm })
+    const [lastPrewarm, activeCycle, failures] = await Promise.all([
+      cacheGet(cacheKeys.prewarmStatus()),
+      cacheGet(cacheKeys.activeCycle()),
+      getCacheFailures(25),
+    ])
+    return json({ success: true, lastPrewarm, activeCycle, failures })
   }
 
   const report = await prewarmStudentCaches(supabaseAdmin, {
@@ -85,7 +97,12 @@ Deno.serve(async (req: Request) => {
     yearId: body.yearId ? String(body.yearId) : undefined,
     batchSize: body.batchSize ? Number(body.batchSize) : undefined,
     includeDashboards: body.includeDashboards !== false,
+    newCycle: body.newCycle !== undefined ? Boolean(body.newCycle) : undefined,
   })
+
+  if (report.skipped) {
+    return json({ success: false, skipped: true, report }, 409)
+  }
 
   return json({ success: report.ok, report }, report.ok ? 200 : 500)
 })

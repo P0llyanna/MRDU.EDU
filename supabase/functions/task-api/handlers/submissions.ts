@@ -2,30 +2,20 @@ import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { TaskCallerContext, canAccessTaskRow } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
 import {
-  CACHE_TTLS,
   cacheGet,
   cacheKeys,
   cacheSet,
-  invalidateCache,
+  getOrInitActiveCycle,
+  getRemainingCycleTtlSeconds,
 } from "../../_shared/cache.ts"
+import { refreshSubmissionCaches } from "../../_shared/targetedUpdates.ts"
 
-async function invalidateSubmissionCaches(taskId: string, rollNumber: string): Promise<void> {
-  const cleanRoll = rollNumber.trim().toUpperCase()
-  const alias = await cacheGet<{ canonicalRoll: string }>(cacheKeys.rollAlias(cleanRoll))
-  const keys = [
-    cacheKeys.taskSubmissions(taskId),
-    cacheKeys.studentDashboard(cleanRoll),
-    cacheKeys.studentTaskDetails(taskId, cleanRoll),
-    cacheKeys.studentTaskDetails(taskId, null),
-  ]
-  if (alias?.canonicalRoll && alias.canonicalRoll !== cleanRoll) {
-    keys.push(cacheKeys.studentDashboard(alias.canonicalRoll))
-    keys.push(cacheKeys.studentTaskDetails(taskId, alias.canonicalRoll))
-  }
-  await invalidateCache({
-    keys,
-    epochs: [cacheKeys.taskEpoch(taskId)],
-  })
+async function invalidateSubmissionCaches(
+  supabaseAdmin: SupabaseClient,
+  taskId: string,
+  rollNumber: string
+): Promise<void> {
+  await refreshSubmissionCaches(supabaseAdmin, taskId, rollNumber)
 }
 
 function mapRowToSubmission(row: any) {
@@ -71,7 +61,8 @@ export async function handleGetTaskSubmissions(
 
   if (error) return errorResponse(`Failed to load submissions: ${error.message}`, 500)
   const mapped = (data || []).map(mapRowToSubmission)
-  await cacheSet(cacheKey, mapped, CACHE_TTLS.TASK_SUBMISSIONS)
+  const cycle = await getOrInitActiveCycle()
+  await cacheSet(cacheKey, mapped, getRemainingCycleTtlSeconds(cycle))
   return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -157,7 +148,7 @@ export async function handleRecordSubmission(
     if (!error && data) {
       const res = typeof data === 'string' ? JSON.parse(data) : data
       if (!res.alreadySubmitted) {
-        await invalidateSubmissionCaches(taskId, rollNumber)
+        await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
       }
       return jsonResponse({
         success: true,
@@ -202,7 +193,7 @@ export async function handleRecordSubmission(
 
   if (upsertErr) return errorResponse(`Failed to record submission: ${upsertErr.message}`, 500)
 
-  await invalidateSubmissionCaches(taskId, rollNumber)
+  await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
 
   return jsonResponse({
     success: true,
@@ -239,7 +230,7 @@ export async function handleUnmarkSubmission(
     .eq('roll_number', rollNumber)
 
   if (error) return errorResponse(`Failed to unmark submission: ${error.message}`, 500)
-  await invalidateSubmissionCaches(taskId, rollNumber)
+  await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
   return jsonResponse({ success: true, submitted: false, submissionDate: null })
 }
 
@@ -272,7 +263,7 @@ export async function handleUpdateSubmissionDate(
       .eq('roll_number', rollNumber)
 
     if (error) return errorResponse(`Failed to remove submission: ${error.message}`, 500)
-    await invalidateSubmissionCaches(taskId, rollNumber)
+    await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
     return jsonResponse({ success: true, submitted: false, submissionDate: null })
   }
 
@@ -300,6 +291,6 @@ export async function handleUpdateSubmissionDate(
     )
 
   if (error) return errorResponse(`Failed to update submission date: ${error.message}`, 500)
-  await invalidateSubmissionCaches(taskId, rollNumber)
+  await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
   return jsonResponse({ success: true, submitted: true, submissionDate: dateToUse })
 }

@@ -2,11 +2,16 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
 import { matchRollAgainstCRList, type CRProfileRow } from "../utils/rollMatcher.ts"
 import {
-  CACHE_TTLS,
+  acquireLock,
   cacheGet,
   cacheKeys,
   cacheMGet,
   cacheSet,
+  cacheSetAdd,
+  getOrInitActiveCycle,
+  getRemainingCycleTtlSeconds,
+  releaseLock,
+  type ActiveCacheCycle,
 } from "../../_shared/cache.ts"
 
 interface RollAliasEntry {
@@ -17,11 +22,15 @@ interface RollAliasEntry {
 interface CachedDashboardEntry {
   payload: Record<string, unknown>
   _meta: {
+    cycleId?: string
     deptEpoch: number
     globalEpoch: number
-    cachedAt: number
+    updatedAtMs?: number
+    cachedAt?: number
   }
 }
+
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export async function handleGetDashboard(
   supabaseAdmin: SupabaseClient,
@@ -38,66 +47,101 @@ export async function handleGetDashboard(
   // 0. Shared Redis cache lookup (via canonical roll alias)
   const alias = await cacheGet<RollAliasEntry>(cacheKeys.rollAlias(cleanRoll))
   const candidateRoll = alias?.canonicalRoll || cleanRoll.toUpperCase()
+  const activeCycle = await getOrInitActiveCycle()
 
-  const epochKeys = alias?.departmentId
-    ? [cacheKeys.studentDashboard(candidateRoll), cacheKeys.deptEpoch(alias.departmentId), cacheKeys.globalEpoch()]
-    : [cacheKeys.studentDashboard(candidateRoll), cacheKeys.globalEpoch()]
+  const readCachedDashboard = async (): Promise<CachedDashboardEntry | null> => {
+    const epochKeys = alias?.departmentId
+      ? [cacheKeys.studentDashboard(candidateRoll), cacheKeys.deptEpoch(alias.departmentId), cacheKeys.globalEpoch()]
+      : [cacheKeys.studentDashboard(candidateRoll), cacheKeys.globalEpoch()]
 
-  const cacheRes = await cacheMGet<[CachedDashboardEntry, number, number]>(...epochKeys)
-  const cachedEntry = cacheRes[0] as CachedDashboardEntry | null
-  const currentDeptEpoch = alias?.departmentId ? Number(cacheRes[1] ?? 0) : null
-  const currentGlobalEpoch = Number((alias?.departmentId ? cacheRes[2] : cacheRes[1]) ?? 0)
+    const cacheRes = await cacheMGet<[CachedDashboardEntry, number, number]>(...epochKeys)
+    const cachedEntry = cacheRes[0] as CachedDashboardEntry | null
+    const currentDeptEpoch = alias?.departmentId ? Number(cacheRes[1] ?? 0) : null
+    const currentGlobalEpoch = Number((alias?.departmentId ? cacheRes[2] : cacheRes[1]) ?? 0)
 
-  if (cachedEntry && cachedEntry.payload) {
-    const meta = cachedEntry._meta || { deptEpoch: 0, globalEpoch: 0 }
-    const deptMatches = currentDeptEpoch === null || meta.deptEpoch === currentDeptEpoch
-    const globalMatches = meta.globalEpoch === currentGlobalEpoch
-    if (deptMatches && globalMatches) {
-      return jsonResponse(cachedEntry.payload, 200, { 'X-Cache': 'HIT' })
+    if (cachedEntry && cachedEntry.payload) {
+      const meta = cachedEntry._meta || { deptEpoch: 0, globalEpoch: 0 }
+      const cycleMatches = !meta.cycleId || meta.cycleId === activeCycle.cycleId
+      const deptMatches = currentDeptEpoch === null || meta.deptEpoch === currentDeptEpoch
+      const globalMatches = meta.globalEpoch === currentGlobalEpoch
+      if (cycleMatches && deptMatches && globalMatches) {
+        return cachedEntry
+      }
+    }
+    return null
+  }
+
+  const initialHit = await readCachedDashboard()
+  if (initialHit) {
+    return jsonResponse(initialHit.payload, 200, { 'X-Cache': 'HIT' })
+  }
+
+  // Stampede protection: acquire single-flight lock for this roll
+  const lockKey = cacheKeys.fillLock(`dash:${candidateRoll}`)
+  const lockToken = await acquireLock(lockKey, 5)
+  if (!lockToken) {
+    for (const waitMs of [80, 140]) {
+      await delay(waitMs)
+      const awaitedHit = await readCachedDashboard()
+      if (awaitedHit) {
+        return jsonResponse(awaitedHit.payload, 200, { 'X-Cache': 'HIT' })
+      }
     }
   }
 
-  const persistDashboardCache = async (payload: Record<string, unknown>) => {
+  const persistDashboardCache = async (payload: Record<string, unknown>, cycle: ActiveCacheCycle) => {
+    const ttl = getRemainingCycleTtlSeconds(cycle)
     const studentObj = payload.student as { rollNumber?: string; departmentId?: string | null } | undefined
     const canonicalRoll = (studentObj?.rollNumber || cleanRoll).trim().toUpperCase()
     const departmentId = studentObj?.departmentId ?? null
+    const tasksList = Array.isArray(payload.tasks) ? (payload.tasks as { id?: string }[]) : []
 
     const [deptEp, globalEp] = await cacheMGet<[number, number]>(
       departmentId ? cacheKeys.deptEpoch(departmentId) : cacheKeys.globalEpoch(),
       cacheKeys.globalEpoch()
     )
 
-    const tasks: Promise<unknown>[] = [
+    const ops: Promise<unknown>[] = [
       cacheSet(
         cacheKeys.rollAlias(cleanRoll),
         { canonicalRoll, departmentId } satisfies RollAliasEntry,
-        CACHE_TTLS.ROLL_ALIAS
+        ttl
       ),
       cacheSet(
         cacheKeys.studentDashboard(canonicalRoll),
         {
           payload,
           _meta: {
+            cycleId: cycle.cycleId,
             deptEpoch: departmentId ? Number(deptEp ?? 0) : 0,
             globalEpoch: Number(globalEp ?? 0),
-            cachedAt: Date.now(),
+            updatedAtMs: Date.now(),
           },
         } satisfies CachedDashboardEntry,
-        CACHE_TTLS.STUDENT_DASHBOARD
+        ttl
       ),
     ]
     if (canonicalRoll !== cleanRoll.toUpperCase()) {
-      tasks.push(
+      ops.push(
         cacheSet(
           cacheKeys.rollAlias(canonicalRoll),
           { canonicalRoll, departmentId } satisfies RollAliasEntry,
-          CACHE_TTLS.ROLL_ALIAS
+          ttl
         )
       )
     }
-    await Promise.all(tasks)
+    if (departmentId) {
+      ops.push(cacheSetAdd(cacheKeys.deptStudents(departmentId), [canonicalRoll], ttl))
+    }
+    for (const t of tasksList) {
+      if (t?.id) {
+        ops.push(cacheSetAdd(cacheKeys.taskStudents(t.id), [canonicalRoll], ttl))
+      }
+    }
+    await Promise.all(ops)
   }
 
+  try {
   // 1. Primary path: authoritative RPC
   try {
     const { data, error } = await supabaseAdmin.rpc('get_student_dashboard_data', {
@@ -106,7 +150,7 @@ export async function handleGetDashboard(
 
     if (!error && data && data.found) {
       const payload = { success: true, ...data }
-      await persistDashboardCache(payload)
+      await persistDashboardCache(payload, activeCycle)
       return jsonResponse(payload, 200, { 'X-Cache': 'MISS' })
     }
   } catch {
@@ -229,6 +273,9 @@ export async function handleGetDashboard(
     tasks: rawTasks,
     submissions: rawSubmissions,
   }
-  await persistDashboardCache(payload)
+  await persistDashboardCache(payload, activeCycle)
   return jsonResponse(payload, 200, { 'X-Cache': 'MISS' })
+  } finally {
+    await releaseLock(lockKey, lockToken)
+  }
 }

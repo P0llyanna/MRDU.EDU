@@ -2,21 +2,28 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
 import { calculateClassSize } from "../utils/rollMatcher.ts"
 import {
-  CACHE_TTLS,
+  acquireLock,
   cacheGet,
   cacheKeys,
   cacheMGet,
   cacheSet,
+  cacheSetAdd,
+  getOrInitActiveCycle,
+  getRemainingCycleTtlSeconds,
+  releaseLock,
 } from "../../_shared/cache.ts"
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 interface CachedTaskDetailsEntry {
   payload: Record<string, unknown>
   _meta: {
+    cycleId?: string
     taskEpoch: number
     globalEpoch: number
-    cachedAt: number
+    updatedAtMs?: number
+    cachedAt?: number
   }
 }
 
@@ -44,40 +51,69 @@ export async function handleGetTaskDetails(
     : null
   const cacheRoll = alias?.canonicalRoll || (cleanRoll ? cleanRoll.toUpperCase() : null)
   const detailKey = cacheKeys.studentTaskDetails(cleanTaskId, cacheRoll)
+  const activeCycle = await getOrInitActiveCycle()
 
-  const [cachedEntry, currentTaskEpoch, currentGlobalEpoch] = await cacheMGet<
-    [CachedTaskDetailsEntry, number, number]
-  >(detailKey, cacheKeys.taskEpoch(cleanTaskId), cacheKeys.globalEpoch())
+  const readCachedDetails = async (): Promise<CachedTaskDetailsEntry | null> => {
+    const [cachedEntry, currentTaskEpoch, currentGlobalEpoch] = await cacheMGet<
+      [CachedTaskDetailsEntry, number, number]
+    >(detailKey, cacheKeys.taskEpoch(cleanTaskId), cacheKeys.globalEpoch())
 
-  if (cachedEntry && cachedEntry.payload) {
-    const meta = cachedEntry._meta || { taskEpoch: 0, globalEpoch: 0 }
-    if (
-      meta.taskEpoch === Number(currentTaskEpoch ?? 0) &&
-      meta.globalEpoch === Number(currentGlobalEpoch ?? 0)
-    ) {
-      return jsonResponse(cachedEntry.payload, 200, { 'X-Cache': 'HIT' })
+    if (cachedEntry && cachedEntry.payload) {
+      const meta = cachedEntry._meta || { taskEpoch: 0, globalEpoch: 0 }
+      const cycleMatches = !meta.cycleId || meta.cycleId === activeCycle.cycleId
+      if (
+        cycleMatches &&
+        meta.taskEpoch === Number(currentTaskEpoch ?? 0) &&
+        meta.globalEpoch === Number(currentGlobalEpoch ?? 0)
+      ) {
+        return cachedEntry
+      }
+    }
+    return null
+  }
+
+  const initialHit = await readCachedDetails()
+  if (initialHit) {
+    return jsonResponse(initialHit.payload, 200, { 'X-Cache': 'HIT' })
+  }
+
+  const lockKey = cacheKeys.fillLock(`task:${cleanTaskId}:${cacheRoll || 'ANON'}`)
+  const lockToken = await acquireLock(lockKey, 5)
+  if (!lockToken) {
+    for (const waitMs of [80, 140]) {
+      await delay(waitMs)
+      const awaitedHit = await readCachedDetails()
+      if (awaitedHit) {
+        return jsonResponse(awaitedHit.payload, 200, { 'X-Cache': 'HIT' })
+      }
     }
   }
 
   const persistTaskDetailsCache = async (payload: Record<string, unknown>) => {
+    const ttl = getRemainingCycleTtlSeconds(activeCycle)
     const [taskEp, globalEp] = await cacheMGet<[number, number]>(
       cacheKeys.taskEpoch(cleanTaskId),
       cacheKeys.globalEpoch()
     )
-    await cacheSet(
-      detailKey,
-      {
-        payload,
-        _meta: {
-          taskEpoch: Number(taskEp ?? 0),
-          globalEpoch: Number(globalEp ?? 0),
-          cachedAt: Date.now(),
-        },
-      } satisfies CachedTaskDetailsEntry,
-      CACHE_TTLS.TASK_DETAILS
-    )
+    await Promise.all([
+      cacheSet(
+        detailKey,
+        {
+          payload,
+          _meta: {
+            cycleId: activeCycle.cycleId,
+            taskEpoch: Number(taskEp ?? 0),
+            globalEpoch: Number(globalEp ?? 0),
+            updatedAtMs: Date.now(),
+          },
+        } satisfies CachedTaskDetailsEntry,
+        ttl
+      ),
+      cacheSetAdd(cacheKeys.taskDetailRolls(cleanTaskId), [cacheRoll || "ANON"], ttl),
+    ])
   }
 
+  try {
   // 1. Primary path: authoritative RPC
   try {
     const { data, error } = await supabaseAdmin.rpc('get_student_task_details', {
@@ -163,4 +199,7 @@ export async function handleGetTaskDetails(
   }
   await persistTaskDetailsCache(payload)
   return jsonResponse(payload, 200, { 'X-Cache': 'MISS' })
+  } finally {
+    await releaseLock(lockKey, lockToken)
+  }
 }

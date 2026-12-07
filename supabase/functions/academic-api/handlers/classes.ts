@@ -2,7 +2,6 @@ import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { AcademicCallerContext, canAccessDepartment } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
 import {
-  CACHE_TTLS,
   cacheGet,
   cacheKeys,
   cacheSet,
@@ -82,7 +81,7 @@ export async function handleGetClasses(
     .map(mapDbRowToClass)
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }))
 
-  await cacheSet(cacheKey, sorted, CACHE_TTLS.ACADEMIC_META)
+  await cacheSet(cacheKey, sorted)
   return jsonResponse({ success: true, data: sorted }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -204,7 +203,7 @@ export async function handleGetStudentsForClass(
 
   const byClassId = allStudents.filter((s) => s.classId === classId)
   if (byClassId.length > 0) {
-    await cacheSet(cacheKey, byClassId, CACHE_TTLS.STUDENT_ROSTER)
+    await cacheSet(cacheKey, byClassId)
     return jsonResponse({ success: true, data: byClassId }, 200, { 'X-Cache': 'MISS' })
   }
 
@@ -212,14 +211,14 @@ export async function handleGetStudentsForClass(
   if (Array.isArray(assignedRolls) && assignedRolls.length > 0) {
     const rollSet = new Set(assignedRolls.map((r: string) => String(r).toUpperCase()))
     const matched = allStudents.filter((s) => rollSet.has(s.rollNumber.toUpperCase()))
-    await cacheSet(cacheKey, matched, CACHE_TTLS.STUDENT_ROSTER)
+    await cacheSet(cacheKey, matched)
     return jsonResponse({
       success: true,
       data: matched,
     }, 200, { 'X-Cache': 'MISS' })
   }
 
-  await cacheSet(cacheKey, [], CACHE_TTLS.STUDENT_ROSTER)
+  await cacheSet(cacheKey, [])
   return jsonResponse({ success: true, data: [] }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -501,7 +500,6 @@ export async function handleSaveClassSettings(
       cacheKeys.studentsByDeptYear(departmentId, yearId),
       cacheKeys.studentsForClass(departmentId, classId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
 
   return jsonResponse({ success: true, data: mapDbRowToClass(data) })
@@ -539,7 +537,6 @@ export async function handleDeleteClass(
       cacheKeys.studentsByDeptYear(departmentId, yearId),
       cacheKeys.studentsForClass(departmentId, classId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
 
   return jsonResponse({ success: true })
@@ -566,7 +563,6 @@ export async function handleDeleteClassesForYear(
       cacheKeys.studentsByDept(departmentId),
       cacheKeys.studentsByDeptYear(departmentId, yearId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
   return jsonResponse({ success: true })
 }

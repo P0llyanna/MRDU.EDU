@@ -2,33 +2,13 @@ import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { TaskCallerContext, canAccessTaskRow } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
 import {
-  CACHE_TTLS,
   cacheGet,
   cacheKeys,
   cacheSet,
-  invalidateCache,
+  getOrInitActiveCycle,
+  getRemainingCycleTtlSeconds,
 } from "../../_shared/cache.ts"
-
-async function resolveTaskDeptEpoch(
-  supabaseAdmin: SupabaseClient,
-  ctx: TaskCallerContext,
-  subjectId?: string | null
-): Promise<string> {
-  if (subjectId) {
-    const { data: subj } = await supabaseAdmin
-      .from('subjects')
-      .select('department_id')
-      .eq('id', subjectId)
-      .maybeSingle()
-    if (subj?.department_id) {
-      return cacheKeys.deptEpoch(subj.department_id)
-    }
-  }
-  if (ctx.departmentId) {
-    return cacheKeys.deptEpoch(ctx.departmentId)
-  }
-  return cacheKeys.globalEpoch()
-}
+import { refreshTaskCaches } from "../../_shared/targetedUpdates.ts"
 
 export function mapRowToTask(row: any) {
   const classId =
@@ -108,7 +88,8 @@ export async function handleGetTaskById(
   if (!allowed) return errorResponse('Unauthorized: Cannot access this task.', 403)
 
   const mapped = mapRowToTask(data)
-  await cacheSet(cacheKey, mapped, CACHE_TTLS.TASK_ITEM)
+  const cycle = await getOrInitActiveCycle()
+  await cacheSet(cacheKey, mapped, getRemainingCycleTtlSeconds(cycle))
   return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -278,8 +259,11 @@ export async function handleCreateTask(
   created.classId = targetClassId || created.classId
   created.classIds = targetClassIds.length > 0 ? targetClassIds : created.classIds
 
-  const epochKey = await resolveTaskDeptEpoch(supabaseAdmin, ctx, created.subjectId)
-  await invalidateCache({ epochs: [epochKey] })
+  await refreshTaskCaches(supabaseAdmin, created.id, 'create', {
+    departmentId: ctx.departmentId,
+    subjectId: created.subjectId,
+    crId: created.crId,
+  })
 
   return jsonResponse({ success: true, data: created }, 201)
 }
@@ -338,10 +322,10 @@ export async function handleUpdateTask(
     return errorResponse(`Failed to update task: ${error?.message || 'Database error'}`, 500)
   }
 
-  const epochKey = await resolveTaskDeptEpoch(supabaseAdmin, ctx, data.subject_id)
-  await invalidateCache({
-    keys: [cacheKeys.taskById(taskId)],
-    epochs: [cacheKeys.taskEpoch(taskId), epochKey],
+  await refreshTaskCaches(supabaseAdmin, taskId, 'update', {
+    departmentId: ctx.departmentId,
+    subjectId: data.subject_id,
+    crId: data.cr_id,
   })
 
   return jsonResponse({ success: true, data: mapRowToTask(data) })
@@ -369,10 +353,10 @@ export async function handleDeleteTask(
   const { error } = await supabaseAdmin.from('tasks').delete().eq('id', taskId)
   if (error) return errorResponse(`Failed to delete task: ${error.message}`, 500)
 
-  const epochKey = await resolveTaskDeptEpoch(supabaseAdmin, ctx, existing.subject_id)
-  await invalidateCache({
-    keys: [cacheKeys.taskById(taskId), cacheKeys.taskSubmissions(taskId)],
-    epochs: [cacheKeys.taskEpoch(taskId), epochKey],
+  await refreshTaskCaches(supabaseAdmin, taskId, 'delete', {
+    departmentId: ctx.departmentId,
+    subjectId: existing.subject_id,
+    crId: existing.cr_id,
   })
 
   return jsonResponse({ success: true })

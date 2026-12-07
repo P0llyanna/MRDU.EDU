@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "jsr:@supabase/supabase-js@2"
 import { verifyRedisConnection } from "../_shared/redis.ts"
-import { cacheGet, cacheKeys, invalidateCache } from "../_shared/cache.ts"
+import { cacheGet, cacheKeys, getCacheFailures, invalidateCache } from "../_shared/cache.ts"
 import { prewarmStudentCaches } from "../_shared/prewarm.ts"
 
 const corsHeaders = {
@@ -1078,8 +1078,12 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === 'cache-status' || (req.method === 'GET' && resource === 'cache-status')) {
-      const lastPrewarm = await cacheGet(cacheKeys.prewarmStatus())
-      return jsonResponse({ success: true, lastPrewarm })
+      const [lastPrewarm, activeCycle, failures] = await Promise.all([
+        cacheGet(cacheKeys.prewarmStatus()),
+        cacheGet(cacheKeys.activeCycle()),
+        getCacheFailures(25),
+      ])
+      return jsonResponse({ success: true, lastPrewarm, activeCycle, failures })
     }
 
     return errorResponse(`Endpoint not found: ${req.method} ${url.pathname}`, 404)

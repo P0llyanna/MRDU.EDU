@@ -2,12 +2,12 @@ import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { AcademicCallerContext, canAccessDepartment } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
 import {
-  CACHE_TTLS,
   cacheGet,
   cacheKeys,
   cacheSet,
   invalidateCache,
 } from "../../_shared/cache.ts"
+import { refreshSubjectCaches } from "../../_shared/targetedUpdates.ts"
 
 function mapSubject(row: any, yearId?: string) {
   return {
@@ -58,7 +58,7 @@ export async function handleGetSubjects(
 
   const mapped = (data || []).map((r: any) => mapSubject(r))
   if (targetDeptId && targetDeptId !== 'all') {
-    await cacheSet(cacheKeys.subjectsByDept(targetDeptId), mapped, CACHE_TTLS.ACADEMIC_META)
+    await cacheSet(cacheKeys.subjectsByDept(targetDeptId), mapped)
   }
   return jsonResponse({ success: true, data: mapped }, 200, {
     'X-Cache': targetDeptId && targetDeptId !== 'all' ? 'MISS' : 'BYPASS',
@@ -231,10 +231,7 @@ export async function handleUpdateSubject(
     return errorResponse(`Failed to update subject: ${error?.message || 'Database error'}`, 500)
   }
 
-  await invalidateCache({
-    keys: [cacheKeys.subjectsByDept(data.department_id)],
-    epochs: [cacheKeys.deptEpoch(data.department_id)],
-  })
+  await refreshSubjectCaches(supabaseAdmin, data.department_id)
 
   return jsonResponse({ success: true, data: mapSubject(data) })
 }
@@ -261,10 +258,11 @@ export async function handleDeleteSubject(
   const { error } = await supabaseAdmin.from('subjects').delete().eq('id', id)
   if (error) return errorResponse(`Failed to delete subject: ${error.message}`, 500)
 
-  await invalidateCache({
-    keys: departmentId ? [cacheKeys.subjectsByDept(departmentId)] : [],
-    epochs: [departmentId ? cacheKeys.deptEpoch(departmentId) : cacheKeys.globalEpoch()],
-  })
+  if (departmentId) {
+    await refreshSubjectCaches(supabaseAdmin, departmentId)
+  } else {
+    await invalidateCache({ keys: [cacheKeys.subjectsByDept('all')] })
+  }
 
   return jsonResponse({ success: true })
 }
@@ -285,9 +283,6 @@ export async function handleDeleteSubjectsForYear(
     .eq('year_id', yearId)
 
   if (error) return errorResponse(`Failed to delete year subject mappings: ${error.message}`, 500)
-  await invalidateCache({
-    keys: [cacheKeys.subjectsByDept(departmentId)],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
-  })
+  await refreshSubjectCaches(supabaseAdmin, departmentId)
   return jsonResponse({ success: true })
 }

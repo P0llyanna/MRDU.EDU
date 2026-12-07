@@ -2,12 +2,12 @@ import { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { AcademicCallerContext, canAccessDepartment } from "../middleware/authorization.ts"
 import { errorResponse, jsonResponse } from "../utils/response.ts"
 import {
-  CACHE_TTLS,
   cacheGet,
   cacheKeys,
   cacheSet,
   invalidateCache,
 } from "../../_shared/cache.ts"
+import { refreshSingleStudentCache } from "../../_shared/targetedUpdates.ts"
 
 function mapStudent(row: any) {
   return {
@@ -48,7 +48,7 @@ export async function handleGetStudentsByDepartment(
 
   if (error) return errorResponse(`Failed to load students: ${error.message}`, 500)
   const mapped = (data || []).map(mapStudent)
-  await cacheSet(cacheKey, mapped, CACHE_TTLS.STUDENT_ROSTER)
+  await cacheSet(cacheKey, mapped)
   return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -78,7 +78,7 @@ export async function handleGetStudentsByDepartmentAndYear(
 
   if (error) return errorResponse(`Failed to load students: ${error.message}`, 500)
   const mapped = (data || []).map(mapStudent)
-  await cacheSet(cacheKey, mapped, CACHE_TTLS.STUDENT_ROSTER)
+  await cacheSet(cacheKey, mapped)
   return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
 }
 
@@ -170,7 +170,6 @@ export async function handleAddStudentsBatch(
       cacheKeys.studentsByDept(departmentId),
       cacheKeys.studentsByDeptYear(departmentId, yearId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
 
   return jsonResponse({ success: true, batchSuccess: true, addedCount })
@@ -216,13 +215,7 @@ export async function handleUpdateStudent(
     return errorResponse(`Failed to update student: ${error?.message || 'Database error'}`, 500)
   }
 
-  const keysToInvalidate = [
-    cacheKeys.studentsByDept(departmentId),
-    cacheKeys.studentDashboard(data.roll_number),
-  ]
-  if (data.year_id) keysToInvalidate.push(cacheKeys.studentsByDeptYear(departmentId, data.year_id))
-  if (data.class_id) keysToInvalidate.push(cacheKeys.studentsForClass(departmentId, data.class_id))
-  await invalidateCache({ keys: keysToInvalidate })
+  await refreshSingleStudentCache(supabaseAdmin, departmentId, data)
 
   return jsonResponse({ success: true, data: mapStudent(data) })
 }
@@ -258,7 +251,7 @@ export async function handleDeleteStudent(
   }
   if (existingDel?.year_id) delKeys.push(cacheKeys.studentsByDeptYear(departmentId, existingDel.year_id))
   if (existingDel?.class_id) delKeys.push(cacheKeys.studentsForClass(departmentId, existingDel.class_id))
-  await invalidateCache({ keys: delKeys, epochs: [cacheKeys.deptEpoch(departmentId)] })
+  await invalidateCache({ keys: delKeys })
 
   return jsonResponse({ success: true })
 }
@@ -293,7 +286,6 @@ export async function handleDeleteStudentsForYear(
       cacheKeys.studentsByDept(departmentId),
       cacheKeys.studentsByDeptYear(departmentId, yearId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
 
   return jsonResponse({ success: true, removedCount: (data || []).length })
@@ -340,7 +332,6 @@ export async function handleAssignStudentsToClass(
       cacheKeys.studentsForClass(departmentId, classId),
       cacheKeys.classesByDeptYear(departmentId, yearId),
     ],
-    epochs: [cacheKeys.deptEpoch(departmentId)],
   })
 
   return jsonResponse({ success: true })
