@@ -17,6 +17,15 @@ import {
   handleSaveAssignments,
   handleToggleStatus,
 } from "./handlers/assignments.ts"
+import {
+  handleAcquireAttendanceLock,
+  handleFetchAttendance,
+  handleGetAttendanceClasses,
+  handleGetAttendanceLockStatus,
+  handleReleaseAttendanceLock,
+  handleRenewAttendanceLock,
+  handleSubmitAttendance,
+} from "./handlers/attendance.ts"
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -112,6 +121,24 @@ Deno.serve(async (req: Request) => {
           String(body.id || ''),
           body.setActive !== undefined ? Boolean(body.setActive) : undefined
         )
+      case 'get-attendance-classes':
+        return await handleGetAttendanceClasses(
+          supabaseAdmin,
+          auth.ctx,
+          body.facultyId ? String(body.facultyId) : undefined
+        )
+      case 'acquire-attendance-lock':
+        return await handleAcquireAttendanceLock(supabaseAdmin, auth.ctx, body)
+      case 'renew-attendance-lock':
+        return await handleRenewAttendanceLock(supabaseAdmin, auth.ctx, body)
+      case 'release-attendance-lock':
+        return await handleReleaseAttendanceLock(supabaseAdmin, auth.ctx, body)
+      case 'submit-attendance':
+        return await handleSubmitAttendance(supabaseAdmin, auth.ctx, body)
+      case 'fetch-attendance':
+        return await handleFetchAttendance(supabaseAdmin, auth.ctx, body)
+      case 'get-attendance-lock-status':
+        return await handleGetAttendanceLockStatus(supabaseAdmin, auth.ctx, body)
       default:
         return errorResponse(`Unknown action: "${action}"`, 404)
     }

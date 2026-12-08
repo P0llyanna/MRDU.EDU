@@ -13,6 +13,7 @@ import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import { StatusLegend } from '../components/StatusLegend'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
+import { FacultyAttendanceManager } from '../components/attendance/FacultyAttendanceManager'
 import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber } from '../utils/rollNumber'
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
@@ -1659,6 +1660,15 @@ export const FacultyDashboardPage: React.FC = () => {
                 )}
               </div>
             ) : null}
+
+            {/* Take Attendance & Fetch Attendance Sections */}
+            {facultyProfile?.id && (
+              <FacultyAttendanceManager
+                facultyId={facultyProfile.id}
+                facultyName={facultyProfile.name}
+                defaultClassId={selectedClassId}
+              />
+            )}
 
             {/* Submission Status Legend Bar (with Date Selector & Uncheck Toggle) */}
             <StatusLegend

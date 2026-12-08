@@ -1,5 +1,19 @@
 import { supabase } from '@/services/supabase';
 
+export class EdgeApiError extends Error {
+  code?: string;
+  conflict?: boolean;
+  session?: any;
+
+  constructor(message: string, details?: { code?: string; conflict?: boolean; session?: any }) {
+    super(message);
+    this.name = 'EdgeApiError';
+    this.code = details?.code;
+    this.conflict = details?.conflict;
+    this.session = details?.session;
+  }
+}
+
 /**
  * Invokes a Supabase Edge Function with the caller's active Supabase Auth JWT attached
  * and normalizes error payloads across all mobile API services.
@@ -23,19 +37,28 @@ export async function invokeEdgeApi<T = any>(
 
   if (error) {
     let errorMsg = error.message;
+    let errJson: any = null;
     try {
       if ('context' in error && (error as any).context) {
-        const errJson = await (error as any).context.json();
+        errJson = await (error as any).context.json();
         if (errJson?.error) errorMsg = errJson.error;
       }
     } catch {
       // Response body may not be JSON
     }
-    throw new Error(errorMsg || `${functionName} operation "${action}" failed.`);
+    throw new EdgeApiError(errorMsg || `${functionName} operation "${action}" failed.`, {
+      code: errJson?.code,
+      conflict: errJson?.conflict,
+      session: errJson?.session,
+    });
   }
 
   if (data && data.success === false) {
-    throw new Error(data.error || `${functionName} operation "${action}" failed.`);
+    throw new EdgeApiError(data.error || `${functionName} operation "${action}" failed.`, {
+      code: data.code,
+      conflict: data.conflict,
+      session: data.session,
+    });
   }
 
   return data as T;

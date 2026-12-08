@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 
 import {
@@ -10,17 +10,32 @@ import {
   LockIcon,
   UserIcon,
 } from '@/components/AuthPortalShell';
+import { facultyService } from '@/services/facultyService';
 
 export default function FacultySignInScreen() {
   const [facultyUsername, setFacultyUsername] = useState('');
   const [facultyPassword, setFacultyPassword] = useState('');
   const [focusedField, setFocusedField] = useState<'username' | 'password' | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isLoading) return;
     setErrorMessage(null);
     if (!facultyUsername.trim() || !facultyPassword) {
       setErrorMessage('Please enter both username and password.');
+      return;
+    }
+
+    try {
+      setIsLoading(true);
+      await facultyService.signIn(facultyUsername, facultyPassword);
+      router.replace('/faculty-dashboard');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid username or password.';
+      setErrorMessage(msg);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -121,15 +136,26 @@ export default function FacultySignInScreen() {
 
         <Pressable
           onPress={handleSubmit}
+          disabled={isLoading}
           accessibilityRole="button"
           accessibilityLabel="Sign In as Faculty"
           style={({ pressed }) => [
             styles.submitBtn,
+            isLoading && { opacity: 0.7 },
             pressed && styles.submitBtnPressed,
           ]}
         >
-          <Text style={styles.submitBtnText}>Sign In as Faculty</Text>
-          <ArrowRightIcon color="#FFFFFF" size={16} />
+          {isLoading ? (
+            <>
+              <ActivityIndicator size="small" color="#FFFFFF" />
+              <Text style={styles.submitBtnText}>Signing In...</Text>
+            </>
+          ) : (
+            <>
+              <Text style={styles.submitBtnText}>Sign In as Faculty</Text>
+              <ArrowRightIcon color="#FFFFFF" size={16} />
+            </>
+          )}
         </Pressable>
       </View>
 
