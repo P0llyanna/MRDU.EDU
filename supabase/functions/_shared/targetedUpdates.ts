@@ -392,10 +392,30 @@ export async function refreshTaskCaches(
           : "Class CR",
       subjectId: taskRow.subject_id,
       subjectName: taskRow.subjects?.name || null,
+      classId: mappedTask.classId,
+      classIds: mappedTask.classIds,
       integrationType: taskRow.integration_type,
       integrationUrl: taskRow.integration_url,
       createdAt: taskRow.created_at,
       updatedAt: taskRow.updated_at,
+    }
+
+    // If task is scoped to specific class(es), resolve eligible student roll numbers
+    const hasClassScope = Boolean(mappedTask.classId) || mappedTask.classIds.length > 0
+    let eligibleRollSet: Set<string> | null = null
+    if (operation === "create" && hasClassScope) {
+      const targetClassIdSet = Array.from(
+        new Set([mappedTask.classId, ...mappedTask.classIds].filter(Boolean).map(String))
+      )
+      if (targetClassIdSet.length > 0) {
+        const { data: classStudents } = await supabaseAdmin
+          .from("students")
+          .select("roll_number")
+          .in("class_id", targetClassIdSet)
+        eligibleRollSet = new Set(
+          (classStudents || []).map((s: any) => String(s.roll_number || "").trim().toUpperCase()).filter(Boolean)
+        )
+      }
     }
 
     // Update cached student dashboards in bounded batches
@@ -409,6 +429,7 @@ export async function refreshTaskCaches(
 
       existingList.forEach((entry, idx) => {
         if (!entry?.payload) return
+        const rollKey = slice[idx].trim().toUpperCase()
         const currentTasks: any[] = Array.isArray(entry.payload.tasks) ? entry.payload.tasks : []
         const existsIdx = currentTasks.findIndex((t) => t.id === taskId)
         let nextTasks: any[]
@@ -417,6 +438,9 @@ export async function refreshTaskCaches(
           nextTasks[existsIdx] = studentTaskItem
           includedRolls.push(slice[idx])
         } else if (operation === "create") {
+          if (eligibleRollSet && !eligibleRollSet.has(rollKey)) {
+            return
+          }
           nextTasks = [...currentTasks, studentTaskItem]
           includedRolls.push(slice[idx])
         } else {

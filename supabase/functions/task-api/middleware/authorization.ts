@@ -6,6 +6,7 @@ export interface TaskCallerContext {
   isAdmin: boolean
   departmentId: string | null
   facultyId: string | null
+  facultyName: string | null
   facultySubjectIds: string[]
 }
 
@@ -32,6 +33,7 @@ export async function authorizeTaskCaller(
         isAdmin: true,
         departmentId: null,
         facultyId: null,
+        facultyName: null,
         facultySubjectIds: [],
       },
     }
@@ -50,6 +52,7 @@ export async function authorizeTaskCaller(
         isAdmin: true,
         departmentId: null,
         facultyId: null,
+        facultyName: null,
         facultySubjectIds: [],
       },
     }
@@ -69,6 +72,7 @@ export async function authorizeTaskCaller(
         isAdmin: true,
         departmentId: null,
         facultyId: null,
+        facultyName: null,
         facultySubjectIds: [],
       },
     }
@@ -82,6 +86,7 @@ export async function authorizeTaskCaller(
         isAdmin: false,
         departmentId: crProfile.department_id || null,
         facultyId: null,
+        facultyName: null,
         facultySubjectIds: [],
       },
     }
@@ -89,7 +94,7 @@ export async function authorizeTaskCaller(
 
   const { data: facultyProfile } = await supabaseAdmin
     .from('faculty_profiles')
-    .select('id, is_active')
+    .select('id, name, is_active')
     .eq('user_id', user.id)
     .maybeSingle()
 
@@ -109,6 +114,7 @@ export async function authorizeTaskCaller(
         isAdmin: false,
         departmentId: null,
         facultyId: facultyProfile.id,
+        facultyName: facultyProfile.name || null,
         facultySubjectIds: (subjs || []).map((s: any) => s.subject_id),
       },
     }

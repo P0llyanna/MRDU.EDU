@@ -365,7 +365,15 @@ export async function prewarmStudentCaches(
 
           const studentTasks = allTasks.filter((t: any) => {
             if (t.crId === cr.id) return true
-            if (t.subjectId && deptSubjectIds.has(t.subjectId)) return true
+            if (t.subjectId && deptSubjectIds.has(t.subjectId)) {
+              const hasClassScope = Boolean(t.classId) || (Array.isArray(t.classIds) && t.classIds.length > 0)
+              if (!hasClassScope) return true
+              const targetIds = new Set<string>(
+                [t.classId, ...(Array.isArray(t.classIds) ? t.classIds : [])].filter(Boolean).map(String)
+              )
+              if (st.classId && targetIds.has(String(st.classId))) return true
+              if (cr.section_id && targetIds.has(String(cr.section_id))) return true
+            }
             return false
           })
           const taskIdSet = new Set(studentTasks.map((t: any) => t.id))

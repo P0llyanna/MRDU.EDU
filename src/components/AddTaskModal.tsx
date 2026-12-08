@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck } from 'lucide-react'
+import { CustomDatePicker } from './ui/CustomDatePicker'
 import type { CreateTaskInput, Subject } from '../types'
 
 interface AddTaskModalProps {
@@ -253,13 +254,11 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               <Calendar className="w-3.5 h-3.5 text-slate-500" />
               Due Date <span className="text-slate-400 font-normal lowercase">(optional)</span>
             </label>
-            <input
+            <CustomDatePicker
               id="task-date-input"
-              type="date"
               value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
+              onChange={setDueDate}
               disabled={isLoading}
-              className="w-full px-3.5 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-slate-900 disabled:opacity-50 transition-all cursor-pointer"
             />
           </div>
 

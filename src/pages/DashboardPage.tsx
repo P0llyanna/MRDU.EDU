@@ -25,6 +25,7 @@ import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { CRSidebar } from '../components/CRSidebar'
 import { AddTaskModal } from '../components/AddTaskModal'
+import { CustomDatePicker } from '../components/ui/CustomDatePicker'
 import { OverviewDashboard } from '../components/OverviewDashboard'
 import { SubjectDetailView } from '../components/SubjectDetailView'
 import { SubjectExcelSheet } from '../components/SubjectExcelSheet'
@@ -1502,15 +1503,14 @@ export const DashboardPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 sm:gap-3 self-start sm:self-center">
                   {/* Due Date with Edit Control */}
                   {isEditingDueDate ? (
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-emerald-400 ring-2 ring-emerald-500/20 text-xs font-semibold shadow-2xs">
-                      <Calendar className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <input
-                        type="date"
-                        value={editDueDateValue}
-                        onChange={(e) => setEditDueDateValue(e.target.value)}
-                        className="bg-transparent text-xs font-mono font-bold text-slate-800 focus:outline-none"
-                        autoFocus
-                      />
+                    <div className="inline-flex items-center gap-1.5 px-2 py-1 rounded-xl bg-slate-50 border border-emerald-400 ring-2 ring-emerald-500/20 text-xs font-semibold shadow-2xs">
+                      <div className="w-40">
+                        <CustomDatePicker
+                          value={editDueDateValue}
+                          onChange={setEditDueDateValue}
+                          aria-label="Edit Due Date"
+                        />
+                      </div>
                       <button
                         type="button"
                         onClick={handleSaveDueDate}

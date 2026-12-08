@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
-  Calendar,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -19,6 +18,7 @@ import { supabase } from '../../services/supabase'
 import { attendanceApiService } from '../../services/api/attendanceApiService'
 import { EdgeApiError } from '../../services/api/edgeClient'
 import { AttendanceGrid } from './AttendanceGrid'
+import { CustomDatePicker } from '../ui/CustomDatePicker'
 import { buildUniformStatusMap, toggleStudentAttendanceStatus } from '../../utils/attendanceState'
 import type {
   AttendanceClassOption,
@@ -33,6 +33,7 @@ interface FacultyAttendanceManagerProps {
   facultyId: string
   facultyName: string
   defaultClassId?: string | null
+  activeTab?: 'take' | 'fetch' | 'all'
 }
 
 interface ActiveLockState {
@@ -109,6 +110,7 @@ function buildStatusMap(
 export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> = ({
   facultyId,
   defaultClassId,
+  activeTab = 'all',
 }) => {
   const [classes, setClasses] = useState<AttendanceClassOption[]>([])
   const [isLoadingClasses, setIsLoadingClasses] = useState(true)
@@ -723,11 +725,15 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
     activeLock.attendanceDate === fetchedData.attendanceDate &&
     activeLock.sessionType === fetchedData.sessionType
 
+  const showTake = activeTab === 'all' || activeTab === 'take'
+  const showFetch = activeTab === 'all' || activeTab === 'fetch'
+
   return (
     <div className="space-y-6">
       {/* ============================================================
           SECTION 1: TAKE ATTENDANCE
          ============================================================ */}
+      {showTake && (
       <section
         id="take-attendance-section"
         className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5"
@@ -829,22 +835,18 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
             >
               Date (Asia/Kolkata)
             </label>
-            <div className="relative">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="take-attendance-date"
-                type="date"
-                value={takeDate}
-                disabled={isSubmittingTake}
-                onChange={(e) => {
-                  setTakeDate(e.target.value)
-                  setTakeError(null)
-                  setTakeSuccess(null)
-                  setSubmittedTakeSession(null)
-                }}
-                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            <CustomDatePicker
+              id="take-attendance-date"
+              value={takeDate}
+              disabled={isSubmittingTake}
+              required
+              onChange={(newDate) => {
+                setTakeDate(newDate)
+                setTakeError(null)
+                setTakeSuccess(null)
+                setSubmittedTakeSession(null)
+              }}
+            />
           </div>
 
           <div>
@@ -1014,10 +1016,12 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
             </div>
           )}
       </section>
+      )}
 
       {/* ============================================================
           SECTION 2: FETCH ATTENDANCE
          ============================================================ */}
+      {showFetch && (
       <section
         id="fetch-attendance-section"
         className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5"
@@ -1045,20 +1049,16 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
             >
               Date
             </label>
-            <div className="relative">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                id="fetch-attendance-date"
-                type="date"
-                value={fetchDate}
-                onChange={(e) => {
-                  setFetchDate(e.target.value)
-                  setFetchError(null)
-                  setFetchEmptyMessage(null)
-                }}
-                className="w-full pl-9 pr-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
+            <CustomDatePicker
+              id="fetch-attendance-date"
+              value={fetchDate}
+              required
+              onChange={(newDate) => {
+                setFetchDate(newDate)
+                setFetchError(null)
+                setFetchEmptyMessage(null)
+              }}
+            />
           </div>
 
           <div>
@@ -1277,6 +1277,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
           </div>
         )}
       </section>
+      )}
     </div>
   )
 }

@@ -207,16 +207,53 @@ export async function handleCreateTask(
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
   }
 
-  const effectiveOwnerId = crId && (ctx.isAdmin || crId === ctx.userId || crId === ctx.facultyId)
-    ? crId
-    : (ctx.facultyId || ctx.userId)
+  const effectiveOwnerId =
+    ctx.role === 'faculty'
+      ? ctx.userId
+      : crId && (ctx.isAdmin || crId === ctx.userId)
+        ? crId
+        : ctx.userId
 
   const submitToClean = input.assignedTo?.trim()
-  const dbSubmitTo = submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null
+  const dbSubmitTo =
+    ctx.role === 'faculty'
+      ? (ctx.facultyName?.trim() || null)
+      : (submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null)
 
   const targetClassId = input.classId || (input.classIds && input.classIds.length > 0 ? input.classIds[0] : null)
-  const targetClassIds =
+  const rawClassIds =
     input.classIds && input.classIds.length > 0 ? input.classIds : targetClassId ? [targetClassId] : []
+  const targetClassIds = Array.from(new Set(rawClassIds.filter(Boolean)))
+
+  if (ctx.role === 'faculty' && targetClassId && ctx.facultyId) {
+    const { data: cls } = await supabaseAdmin
+      .from('department_classes')
+      .select('id, department_id, year_id')
+      .eq('id', targetClassId)
+      .maybeSingle()
+
+    if (cls) {
+      const [yearMatchRes, classMatchRes] = await Promise.all([
+        supabaseAdmin
+          .from('faculty_year_assignments')
+          .select('id')
+          .eq('faculty_id', ctx.facultyId)
+          .eq('department_id', cls.department_id)
+          .eq('year_id', cls.year_id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('faculty_class_assignments')
+          .select('id')
+          .eq('faculty_id', ctx.facultyId)
+          .eq('class_id', targetClassId)
+          .maybeSingle(),
+      ])
+
+      if (!yearMatchRes.data && !classMatchRes.data) {
+        return errorResponse('Unauthorized: Target class is outside your assigned department and academic year.', 403)
+      }
+    }
+  }
 
   const insertPayload: Record<string, any> = {
     cr_id: effectiveOwnerId,

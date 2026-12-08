@@ -82,27 +82,39 @@ async function verifyFacultyClassAuthorization(
     assigned_roll_numbers: string[] | null
   }
 }> {
-  const [assignRes, classRes] = await Promise.all([
+  const { data: classRow } = await supabaseAdmin
+    .from('department_classes')
+    .select('id, department_id, year_id, name, assigned_roll_numbers')
+    .eq('id', classId)
+    .maybeSingle()
+
+  if (!classRow) {
+    return { authorized: false }
+  }
+
+  const [yearAssignRes, classAssignRes] = await Promise.all([
+    supabaseAdmin
+      .from('faculty_year_assignments')
+      .select('id')
+      .eq('faculty_id', facultyId)
+      .eq('department_id', classRow.department_id)
+      .eq('year_id', classRow.year_id)
+      .maybeSingle(),
     supabaseAdmin
       .from('faculty_class_assignments')
       .select('id')
       .eq('faculty_id', facultyId)
       .eq('class_id', classId)
       .maybeSingle(),
-    supabaseAdmin
-      .from('department_classes')
-      .select('id, department_id, year_id, name, assigned_roll_numbers')
-      .eq('id', classId)
-      .maybeSingle(),
   ])
 
-  if (!assignRes.data || !classRes.data) {
+  if (!yearAssignRes.data && !classAssignRes.data) {
     return { authorized: false }
   }
 
   return {
     authorized: true,
-    classRow: classRes.data as any,
+    classRow: classRow as any,
   }
 }
 
@@ -172,24 +184,66 @@ export async function handleGetAttendanceClasses(
   const fac = await resolveActiveFaculty(supabaseAdmin, ctx, requestedFacultyId)
   if ('error' in fac) return errorResponse(fac.error, fac.status)
 
-  const { data: assignments, error: assignErr } = await supabaseAdmin
-    .from('faculty_class_assignments')
-    .select('class_id')
-    .eq('faculty_id', fac.facultyId)
+  const [yearAssignRes, classAssignRes] = await Promise.all([
+    supabaseAdmin
+      .from('faculty_year_assignments')
+      .select('department_id, year_id')
+      .eq('faculty_id', fac.facultyId),
+    supabaseAdmin
+      .from('faculty_class_assignments')
+      .select('class_id')
+      .eq('faculty_id', fac.facultyId),
+  ])
 
-  if (assignErr) return errorResponse(assignErr.message, 500)
+  if (yearAssignRes.error) return errorResponse(yearAssignRes.error.message, 500)
+  if (classAssignRes.error) return errorResponse(classAssignRes.error.message, 500)
 
-  const classIds = Array.from(new Set((assignments || []).map((a: any) => a.class_id).filter(Boolean)))
-  if (classIds.length === 0) {
+  const yearPairs = new Set(
+    (yearAssignRes.data || []).map((y: any) => `${y.department_id}::${y.year_id}`)
+  )
+  const assignedDeptIds = Array.from(
+    new Set((yearAssignRes.data || []).map((y: any) => y.department_id).filter(Boolean))
+  )
+  const assignedYearIds = Array.from(
+    new Set((yearAssignRes.data || []).map((y: any) => y.year_id).filter(Boolean))
+  )
+  const legacyClassIds = Array.from(
+    new Set((classAssignRes.data || []).map((a: any) => a.class_id).filter(Boolean))
+  )
+
+  if (assignedDeptIds.length === 0 && legacyClassIds.length === 0) {
     return jsonResponse({ success: true, data: [] })
   }
 
-  const { data: classes, error: clsErr } = await supabaseAdmin
-    .from('department_classes')
-    .select('id, department_id, year_id, name, student_count')
-    .in('id', classIds)
+  const [deptYearClassesRes, legacyClassesRes] = await Promise.all([
+    assignedDeptIds.length > 0 && assignedYearIds.length > 0
+      ? supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, year_id, name, student_count')
+          .in('department_id', assignedDeptIds)
+          .in('year_id', assignedYearIds)
+      : Promise.resolve({ data: [], error: null }),
+    legacyClassIds.length > 0
+      ? supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, year_id, name, student_count')
+          .in('id', legacyClassIds)
+      : Promise.resolve({ data: [], error: null }),
+  ])
 
-  if (clsErr) return errorResponse(clsErr.message, 500)
+  if (deptYearClassesRes.error) return errorResponse(deptYearClassesRes.error.message, 500)
+  if (legacyClassesRes.error) return errorResponse(legacyClassesRes.error.message, 500)
+
+  const classMap = new Map<string, any>()
+  for (const c of deptYearClassesRes.data || []) {
+    if (yearPairs.has(`${c.department_id}::${c.year_id}`)) {
+      classMap.set(c.id, c)
+    }
+  }
+  for (const c of legacyClassesRes.data || []) {
+    classMap.set(c.id, c)
+  }
+  const classes = Array.from(classMap.values())
 
   const deptIds = Array.from(new Set((classes || []).map((c: any) => c.department_id).filter(Boolean)))
   const yearIds = Array.from(new Set((classes || []).map((c: any) => c.year_id).filter(Boolean)))

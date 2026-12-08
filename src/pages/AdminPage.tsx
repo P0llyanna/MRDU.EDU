@@ -15,7 +15,6 @@ import type {
   FacultyProfile,
   FacultyAssignment,
   AcademicYear,
-  DepartmentClass,
 } from '../types'
 import {
   Shield,
@@ -388,12 +387,10 @@ export const AdminPage: React.FC = () => {
   const [selectedDeptIds, setSelectedDeptIds] = useState<string[]>([])
   const [selectedYearIds, setSelectedYearIds] = useState<{ deptId: string; yearId: string }[]>([])
   const [selectedSubjIds, setSelectedSubjIds] = useState<{ deptId: string; yearId: string; subjectId: string }[]>([])
-  const [selectedClassIds, setSelectedClassIds] = useState<{ deptId: string; yearId: string; classId: string }[]>([])
 
   // Dependent Options Caches
   const [academicYearsMap, setAcademicYearsMap] = useState<Record<string, AcademicYear[]>>({})
   const [subjectsMap, setSubjectsMap] = useState<Record<string, Subject[]>>({})
-  const [classesMap, setClassesMap] = useState<Record<string, DepartmentClass[]>>({})
   const [loadingDeptYears, setLoadingDeptYears] = useState<Record<string, boolean>>({})
   const [loadingYearDetails, setLoadingYearDetails] = useState<Record<string, boolean>>({})
 
@@ -665,14 +662,10 @@ export const AdminPage: React.FC = () => {
     const key = `${deptId}:${yearId}`
     setLoadingYearDetails((prev) => ({ ...prev, [key]: true }))
     try {
-      const [subjs, cls] = await Promise.all([
-        adminService.getSubjectsForYear(deptId, yearId),
-        adminService.getClassesForYear(deptId, yearId),
-      ])
+      const subjs = await adminService.getSubjectsForYear(deptId, yearId)
       setSubjectsMap((prev) => ({ ...prev, [key]: subjs }))
-      setClassesMap((prev) => ({ ...prev, [key]: cls }))
     } catch (err) {
-      console.error(`Failed to load subjects and classes for ${key}:`, err)
+      console.error(`Failed to load subjects for ${key}:`, err)
     } finally {
       setLoadingYearDetails((prev) => ({ ...prev, [key]: false }))
     }
@@ -686,7 +679,6 @@ export const AdminPage: React.FC = () => {
     setSelectedDeptIds([])
     setSelectedYearIds([])
     setSelectedSubjIds([])
-    setSelectedClassIds([])
     setFacultyFormError(null)
     setEditTargetFaculty(null)
     setIsAddFacultyModalOpen(true)
@@ -703,7 +695,6 @@ export const AdminPage: React.FC = () => {
 
       const yList: { deptId: string; yearId: string }[] = []
       const sList: { deptId: string; yearId: string; subjectId: string }[] = []
-      const cList: { deptId: string; yearId: string; classId: string }[] = []
 
       for (const a of faculty.assignments) {
         if (a.yearId) {
@@ -715,17 +706,11 @@ export const AdminPage: React.FC = () => {
               sList.push({ deptId: a.departmentId, yearId: a.yearId, subjectId: a.subjectId })
             }
           }
-          if (a.classId) {
-            if (!cList.some((c) => c.deptId === a.departmentId && c.yearId === a.yearId && c.classId === a.classId)) {
-              cList.push({ deptId: a.departmentId, yearId: a.yearId, classId: a.classId })
-            }
-          }
         }
       }
 
       setSelectedYearIds(yList)
       setSelectedSubjIds(sList)
-      setSelectedClassIds(cList)
       setFacultyFormError(null)
       setIsAddFacultyModalOpen(true)
 
@@ -747,7 +732,6 @@ export const AdminPage: React.FC = () => {
       if (isSelected) {
         setSelectedYearIds((yPrev) => yPrev.filter((y) => y.deptId !== deptId))
         setSelectedSubjIds((sPrev) => sPrev.filter((s) => s.deptId !== deptId))
-        setSelectedClassIds((cPrev) => cPrev.filter((c) => c.deptId !== deptId))
         return prev.filter((id) => id !== deptId)
       } else {
         loadOptionsForDept(deptId)
@@ -761,7 +745,6 @@ export const AdminPage: React.FC = () => {
       const exists = prev.some((y) => y.deptId === deptId && y.yearId === yearId)
       if (exists) {
         setSelectedSubjIds((sPrev) => sPrev.filter((s) => !(s.deptId === deptId && s.yearId === yearId)))
-        setSelectedClassIds((cPrev) => cPrev.filter((c) => !(c.deptId === deptId && c.yearId === yearId)))
         return prev.filter((y) => !(y.deptId === deptId && y.yearId === yearId))
       } else {
         loadOptionsForYear(deptId, yearId)
@@ -781,17 +764,6 @@ export const AdminPage: React.FC = () => {
     })
   }
 
-  const handleToggleClass = (deptId: string, yearId: string, classId: string) => {
-    setSelectedClassIds((prev) => {
-      const exists = prev.some((c) => c.deptId === deptId && c.yearId === yearId && c.classId === classId)
-      if (exists) {
-        return prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId && c.classId === classId))
-      } else {
-        return [...prev, { deptId, yearId, classId }]
-      }
-    })
-  }
-
   const handleSelectAllSubjects = (deptId: string, yearId: string, subjs: Subject[]) => {
     setSelectedSubjIds((prev) => {
       const existing = prev.filter((s) => !(s.deptId === deptId && s.yearId === yearId))
@@ -802,18 +774,6 @@ export const AdminPage: React.FC = () => {
 
   const handleClearSubjects = (deptId: string, yearId: string) => {
     setSelectedSubjIds((prev) => prev.filter((s) => !(s.deptId === deptId && s.yearId === yearId)))
-  }
-
-  const handleSelectAllClasses = (deptId: string, yearId: string, classes: DepartmentClass[]) => {
-    setSelectedClassIds((prev) => {
-      const existing = prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId))
-      const toAdd = classes.map((c) => ({ deptId, yearId, classId: c.id }))
-      return [...existing, ...toAdd]
-    })
-  }
-
-  const handleClearClasses = (deptId: string, yearId: string) => {
-    setSelectedClassIds((prev) => prev.filter((c) => !(c.deptId === deptId && c.yearId === yearId)))
   }
 
   const handleSaveFaculty = async (e: React.FormEvent) => {
@@ -868,7 +828,6 @@ export const AdminPage: React.FC = () => {
 
       for (const y of deptYears) {
         const ySubjs = selectedSubjIds.filter((s) => s.deptId === deptId && s.yearId === y.yearId)
-        const yClasses = selectedClassIds.filter((c) => c.deptId === deptId && c.yearId === y.yearId)
 
         for (const s of ySubjs) {
           assignments.push({
@@ -877,15 +836,8 @@ export const AdminPage: React.FC = () => {
             subjectId: s.subjectId,
           })
         }
-        for (const c of yClasses) {
-          assignments.push({
-            departmentId: deptId,
-            yearId: y.yearId,
-            classId: c.classId,
-          })
-        }
 
-        if (ySubjs.length === 0 && yClasses.length === 0) {
+        if (ySubjs.length === 0) {
           assignments.push({
             departmentId: deptId,
             yearId: y.yearId,
@@ -2249,7 +2201,7 @@ export const AdminPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Manage faculty members, credentials, and departmental/subject/class assignments.
+                    Manage faculty members, credentials, and departmental, academic year, and subject assignments.
                   </p>
                 </div>
 
@@ -2338,21 +2290,20 @@ export const AdminPage: React.FC = () => {
                       <th className="py-3 px-4">Status</th>
                       <th className="py-3 px-4">Assigned Departments</th>
                       <th className="py-3 px-4">Assigned Subjects</th>
-                      <th className="py-3 px-4">Assigned Classes</th>
                       <th className="py-3 px-4 sm:px-6 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-xs">
                     {isLoadingFaculty && facultyList.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-500">
+                        <td colSpan={5} className="py-12 text-center text-slate-500">
                           <Loader2 className="w-6 h-6 animate-spin text-emerald-600 mx-auto mb-2" />
                           Loading faculty accounts...
                         </td>
                       </tr>
                     ) : filteredFaculty.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-12 text-center text-slate-400">
+                        <td colSpan={5} className="py-12 text-center text-slate-400">
                           <div className="max-w-sm mx-auto space-y-2">
                             <GraduationCap className="w-8 h-8 text-slate-300 mx-auto" />
                             <p className="font-semibold text-slate-700">No faculty accounts found</p>
@@ -2376,7 +2327,6 @@ export const AdminPage: React.FC = () => {
                       filteredFaculty.map((fac) => {
                         const assignedDepts = departments.filter((d) => fac.departmentIds.includes(d.id))
                         const subjectCount = fac.subjectIds.length
-                        const classCount = fac.classIds.length
 
                         return (
                           <tr key={fac.id} className="hover:bg-slate-50/50 transition-colors">
@@ -2445,21 +2395,6 @@ export const AdminPage: React.FC = () => {
                                   }`}
                                 >
                                   {subjectCount} {subjectCount === 1 ? 'Subject' : 'Subjects'}
-                                </span>
-                              </div>
-                            </td>
-
-                            {/* Assigned Classes */}
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${
-                                    classCount > 0
-                                      ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                                      : 'bg-slate-100 text-slate-500'
-                                  }`}
-                                >
-                                  {classCount} {classCount === 1 ? 'Class' : 'Classes'}
                                 </span>
                               </div>
                             </td>
@@ -3742,8 +3677,8 @@ export const AdminPage: React.FC = () => {
                   </h3>
                   <p className="text-xs text-slate-500">
                     {editTargetFaculty
-                      ? 'Update faculty details and department, year, subject, and class assignments.'
-                      : 'Configure credentials and assign authorized departments, years, subjects, and classes.'}
+                      ? 'Update faculty details and department, year, and subject assignments.'
+                      : 'Configure credentials and assign authorized departments, academic years, and subjects.'}
                   </p>
                 </div>
               </div>
@@ -3910,15 +3845,15 @@ export const AdminPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* Step 2 & 3: Department-Scoped Year, Subject & Class Selections */}
+                {/* Step 2 & 3: Department-Scoped Year & Subject Selections */}
                 {selectedDeptIds.length === 0 ? (
                   <div className="p-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-center text-xs text-slate-400">
-                    Select one or more departments above to configure their academic years, subjects, and classes.
+                    Select one or more departments above to configure their academic years and subjects.
                   </div>
                 ) : (
                   <div className="space-y-4 pt-2">
                     <label className="text-xs font-bold text-slate-700 block">
-                      2. Configure Academic Years, Subjects &amp; Classes for Selected Departments
+                      2. Configure Academic Years &amp; Subjects for Selected Departments
                     </label>
 
                     {selectedDeptIds.map((deptId) => {
@@ -3994,14 +3929,10 @@ export const AdminPage: React.FC = () => {
                                 const year = deptYears.find((y) => y.id === yearId)
                                 const yearKey = `${deptId}:${yearId}`
                                 const yearSubjs = subjectsMap[yearKey] || []
-                                const yearClasses = classesMap[yearKey] || []
                                 const isLoadingDetails = loadingYearDetails[yearKey]
 
                                 const selectedSubjsForThisYear = selectedSubjIds.filter(
                                   (s) => s.deptId === deptId && s.yearId === yearId
-                                )
-                                const selectedClassesForThisYear = selectedClassIds.filter(
-                                  (c) => c.deptId === deptId && c.yearId === yearId
                                 )
 
                                 return (
@@ -4024,10 +3955,10 @@ export const AdminPage: React.FC = () => {
                                     {isLoadingDetails ? (
                                       <div className="flex items-center gap-2 text-xs text-slate-500 py-3 justify-center">
                                         <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
-                                        <span>Loading subjects and classes...</span>
+                                        <span>Loading subjects...</span>
                                       </div>
                                     ) : (
-                                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                      <div className="space-y-2">
                                         {/* Subjects Box */}
                                         <div className="space-y-2">
                                           <div className="flex items-center justify-between">
@@ -4083,63 +4014,6 @@ export const AdminPage: React.FC = () => {
                                                         {sub.code}
                                                       </span>
                                                     )}
-                                                  </label>
-                                                )
-                                              })}
-                                            </div>
-                                          )}
-                                        </div>
-
-                                        {/* Classes Box */}
-                                        <div className="space-y-2">
-                                          <div className="flex items-center justify-between">
-                                            <span className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
-                                              <Users className="w-3 h-3 text-slate-400" />
-                                              <span>Classes ({selectedClassesForThisYear.length}/{yearClasses.length})</span>
-                                            </span>
-                                            {yearClasses.length > 0 && (
-                                              <div className="flex items-center gap-2 text-[10px]">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleSelectAllClasses(deptId, yearId, yearClasses)}
-                                                  className="text-emerald-600 hover:text-emerald-700 font-semibold cursor-pointer"
-                                                >
-                                                  Select all
-                                                </button>
-                                                <span className="text-slate-300">|</span>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleClearClasses(deptId, yearId)}
-                                                  className="text-slate-500 hover:text-slate-700 cursor-pointer"
-                                                >
-                                                  Clear
-                                                </button>
-                                              </div>
-                                            )}
-                                          </div>
-
-                                          {yearClasses.length === 0 ? (
-                                            <div className="text-[11px] text-slate-400 italic bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                                              No classes in this academic year yet.
-                                            </div>
-                                          ) : (
-                                            <div className="max-h-36 overflow-y-auto space-y-1 pr-1 border border-slate-100 rounded-lg p-1.5 bg-slate-50/50">
-                                              {yearClasses.map((cls) => {
-                                                const checked = selectedClassesForThisYear.some((c) => c.classId === cls.id)
-                                                return (
-                                                  <label
-                                                    key={cls.id}
-                                                    className="flex items-center gap-2 p-1.5 rounded-md hover:bg-white text-xs cursor-pointer select-none transition-colors"
-                                                  >
-                                                    <input
-                                                      type="checkbox"
-                                                      checked={checked}
-                                                      onChange={() => handleToggleClass(deptId, yearId, cls.id)}
-                                                      className="rounded text-emerald-600 focus:ring-emerald-500 cursor-pointer"
-                                                    />
-                                                    <span className="text-slate-800 font-medium truncate flex-1">
-                                                      {cls.name}
-                                                    </span>
                                                   </label>
                                                 )
                                               })}

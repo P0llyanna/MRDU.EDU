@@ -189,8 +189,8 @@ export async function handleGetDashboard(
     }
   }
 
-  // Fetch subjects for department & student's own completed submissions in parallel
-  const [subjectsRes, subsRes] = await Promise.all([
+  // Fetch subjects for department, student's class_id, & student's own completed submissions in parallel
+  const [subjectsRes, studentRowRes, subsRes] = await Promise.all([
     departmentId
       ? supabaseAdmin
           .from('subjects')
@@ -199,11 +199,20 @@ export async function handleGetDashboard(
           .order('name', { ascending: true })
       : Promise.resolve({ data: [], error: null }),
     supabaseAdmin
+      .from('students')
+      .select('class_id')
+      .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
+      .limit(1)
+      .maybeSingle(),
+    supabaseAdmin
       .from('task_submissions')
       .select('id, task_id, roll_number, submitted, submission_date, status')
       .eq('submitted', true)
       .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
   ])
+
+  const studentClassId: string | null = studentRowRes.data?.class_id ? String(studentRowRes.data.class_id) : null
+  const studentSectionId: string | null = matchedCr.section_id ? String(matchedCr.section_id) : null
 
   const rawSubjects = (subjectsRes.data || []).map((s: any) => ({
     id: s.id,
@@ -229,18 +238,30 @@ export async function handleGetDashboard(
 
   const { data: loadedTasks = [] } = await taskQuery
 
-  const rawTasks = (loadedTasks || []).map((t: any) => ({
-    id: t.id,
-    crId: t.cr_id,
-    name: t.name,
-    description: t.description,
-    dueDate: t.due_date,
-    assignedTo: t.assigned_to,
-    subjectId: t.subject_id,
-    subjectName: t.subjects?.name || null,
-    classId: t.class_id,
-    classIds: t.class_ids,
-  }))
+  const rawTasks = (loadedTasks || [])
+    .filter((t: any) => {
+      if (crId && t.cr_id === crId) return true
+      const hasClassScope = Boolean(t.class_id) || (Array.isArray(t.class_ids) && t.class_ids.length > 0)
+      if (!hasClassScope) return true
+      const targetIds = new Set<string>(
+        [t.class_id, ...(Array.isArray(t.class_ids) ? t.class_ids : [])].filter(Boolean).map(String)
+      )
+      if (studentClassId && targetIds.has(studentClassId)) return true
+      if (studentSectionId && targetIds.has(studentSectionId)) return true
+      return false
+    })
+    .map((t: any) => ({
+      id: t.id,
+      crId: t.cr_id,
+      name: t.name,
+      description: t.description,
+      dueDate: t.due_date,
+      assignedTo: t.assigned_to,
+      subjectId: t.subject_id,
+      subjectName: t.subjects?.name || null,
+      classId: t.class_id,
+      classIds: t.class_ids,
+    }))
 
   const taskIdSet = new Set(rawTasks.map((t: any) => t.id))
   const rawSubmissions = (subsRes.data || [])

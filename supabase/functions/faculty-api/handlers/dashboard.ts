@@ -106,7 +106,7 @@ export async function handleGetAuthorizedDashboardData(
     }
   }
 
-  // 4. Authorized classes
+  // 4. Authorized classes (all classes belonging to the faculty's assigned departments and academic years)
   const authorizedClasses: {
     id: string
     departmentId: string
@@ -115,14 +115,21 @@ export async function handleGetAuthorizedDashboardData(
     studentCount?: number
   }[] = []
 
-  if (faculty.classIds.length > 0 && authorizedYears.length > 0) {
+  if (faculty.departmentIds.length > 0 && authorizedYears.length > 0) {
+    const authorizedYearPairs = new Set(
+      authorizedYears.map((y) => `${y.departmentId}::${y.id}`)
+    )
     const { data: classes } = await supabaseAdmin
       .from('department_classes')
       .select('id, department_id, year_id, name, student_count')
-      .in('id', faculty.classIds)
+      .in('department_id', faculty.departmentIds)
       .in('year_id', authorizedYears.map((y) => y.id))
 
-    const sorted = (classes || []).sort((a: any, b: any) =>
+    const matching = (classes || []).filter((cls: any) =>
+      authorizedYearPairs.has(`${cls.department_id}::${cls.year_id}`)
+    )
+
+    const sorted = matching.sort((a: any, b: any) =>
       String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' })
     )
 
@@ -173,10 +180,42 @@ export async function handleVerifyAccess(
     return jsonResponse({ success: true, authorized: false })
   }
 
+  if (scope === 'class') {
+    const { data: cls } = await supabaseAdmin
+      .from('department_classes')
+      .select('id, department_id, year_id')
+      .eq('id', targetId)
+      .maybeSingle()
+
+    if (!cls) {
+      return jsonResponse({ success: true, authorized: false })
+    }
+
+    const [yearMatchRes, classMatchRes] = await Promise.all([
+      supabaseAdmin
+        .from('faculty_year_assignments')
+        .select('id')
+        .eq('faculty_id', facultyId)
+        .eq('department_id', cls.department_id)
+        .eq('year_id', cls.year_id)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('faculty_class_assignments')
+        .select('id')
+        .eq('faculty_id', facultyId)
+        .eq('class_id', targetId)
+        .maybeSingle(),
+    ])
+
+    return jsonResponse({
+      success: true,
+      authorized: !!(yearMatchRes.data || classMatchRes.data),
+    })
+  }
+
   const tableMap = {
     department: { table: 'faculty_department_assignments', col: 'department_id' },
     subject: { table: 'faculty_subject_assignments', col: 'subject_id' },
-    class: { table: 'faculty_class_assignments', col: 'class_id' },
   } as const
 
   const target = tableMap[scope]

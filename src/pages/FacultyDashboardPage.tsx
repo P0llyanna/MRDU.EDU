@@ -14,6 +14,7 @@ import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import { StatusLegend } from '../components/StatusLegend'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { FacultyAttendanceManager } from '../components/attendance/FacultyAttendanceManager'
+import { CustomDatePicker } from '../components/ui/CustomDatePicker'
 import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber } from '../utils/rollNumber'
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
@@ -44,8 +45,12 @@ import {
   UserCheck,
   Trash2,
   Check,
+  ClipboardCheck,
+  Menu,
 } from 'lucide-react'
 import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
+
+type FacultyNavSection = 'subject-tasks' | 'take-attendance' | 'fetch-attendance'
 
 export const FacultyDashboardPage: React.FC = () => {
   const { facultyProfile, signOut } = useAuth()
@@ -55,6 +60,8 @@ export const FacultyDashboardPage: React.FC = () => {
   const [dashboardData, setDashboardData] = useState<FacultyDashboardData | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [activeSection, setActiveSection] = useState<FacultyNavSection>('subject-tasks')
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
 
   // URL Query Parameters
   const urlDeptId = searchParams.get('department')
@@ -252,6 +259,8 @@ export const FacultyDashboardPage: React.FC = () => {
     setSelectedYearId(yearId)
     setSelectedSubjectId(subjectId)
     setSelectedClassId(classId)
+    setSelectedTaskId(null)
+    setSelectedStudentForDetail(null)
 
     const params: Record<string, string> = {}
     if (deptId) params.department = deptId
@@ -335,7 +344,7 @@ export const FacultyDashboardPage: React.FC = () => {
           setSubmissions(allTaskSubs)
           setSelectedTaskId((prev) => {
             if (prev && subjectTasks.some((t) => t.id === prev)) return prev
-            return subjectTasks[0]?.id || null
+            return null
           })
         }
       } catch (err) {
@@ -506,26 +515,11 @@ export const FacultyDashboardPage: React.FC = () => {
     )
   }, [dashboardData, selectedDeptId, selectedYearId])
 
-  // Classes assigned to the signed-in faculty member for the selected subject and year
+  // Classes belonging to the faculty member's selected department and academic year
   const eligibleClassesForTask = useMemo(() => {
     if (!availableClasses || availableClasses.length === 0) return []
-    if (!facultyProfile) return availableClasses
-
-    // Check if faculty has granular assignments linking this specific subject to specific classes
-    const subjectSpecificAssignments = facultyProfile.assignments?.filter(
-      (a) =>
-        a.departmentId === selectedDeptId &&
-        a.yearId === selectedYearId &&
-        a.subjectId === selectedSubjectId &&
-        a.classId
-    )
-    if (subjectSpecificAssignments && subjectSpecificAssignments.length > 0) {
-      const allowedClassIds = new Set(subjectSpecificAssignments.map((a) => a.classId))
-      return availableClasses.filter((c) => allowedClassIds.has(c.id))
-    }
-
     return availableClasses
-  }, [availableClasses, facultyProfile, selectedDeptId, selectedYearId, selectedSubjectId])
+  }, [availableClasses])
 
   const currentSubject = useMemo(() => {
     return availableSubjects.find((s) => s.id === selectedSubjectId) || null
@@ -551,10 +545,10 @@ export const FacultyDashboardPage: React.FC = () => {
     )
   }, [students, searchTerm])
 
-  // Active Selected Task
+  // Active Selected Task (only when explicitly selected by the faculty member)
   const currentActiveTask = useMemo(() => {
-    if (!selectedTaskId) return tasks[0] || null
-    return tasks.find((t) => t.id === selectedTaskId) || tasks[0] || null
+    if (!selectedTaskId) return null
+    return tasks.find((t) => t.id === selectedTaskId) || null
   }, [tasks, selectedTaskId])
 
   // Stats calculation based on current active coursework task
@@ -913,20 +907,27 @@ export const FacultyDashboardPage: React.FC = () => {
 
   // Toggle Handlers for Create For Multi-Select
   const handleToggleAllClasses = () => {
-    setIsAllClassesForTask(true)
-    setSelectedClassIdsForTask([])
     setCreateTaskError(null)
+    if (isAllClassesForTask) {
+      setIsAllClassesForTask(false)
+      setSelectedClassIdsForTask([])
+    } else {
+      setIsAllClassesForTask(true)
+      setSelectedClassIdsForTask(eligibleClassesForTask.map((c) => c.id))
+    }
   }
 
   const handleToggleClassForTask = (classId: string) => {
-    setIsAllClassesForTask(false)
     setCreateTaskError(null)
     setSelectedClassIdsForTask((prev) => {
-      if (prev.includes(classId)) {
-        return prev.filter((id) => id !== classId)
-      } else {
-        return [...prev, classId]
-      }
+      const base = isAllClassesForTask ? eligibleClassesForTask.map((c) => c.id) : prev
+      const next = base.includes(classId)
+        ? base.filter((id) => id !== classId)
+        : Array.from(new Set([...base, classId]))
+      setIsAllClassesForTask(
+        eligibleClassesForTask.length > 0 && next.length === eligibleClassesForTask.length
+      )
+      return next
     })
   }
 
@@ -944,13 +945,14 @@ export const FacultyDashboardPage: React.FC = () => {
       return
     }
     if (eligibleClassesForTask.length === 0) {
-      setCreateTaskError('No classes are assigned to you for this subject and year.')
+      setCreateTaskError('No classes are available for this department and academic year.')
       return
     }
 
+    const selectedIdSet = new Set(selectedClassIdsForTask)
     const targetClasses = isAllClassesForTask
       ? eligibleClassesForTask
-      : eligibleClassesForTask.filter((c) => selectedClassIdsForTask.includes(c.id))
+      : eligibleClassesForTask.filter((c) => selectedIdSet.has(c.id))
 
     if (targetClasses.length === 0) {
       setCreateTaskError('Please select at least one class to receive this coursework.')
@@ -959,7 +961,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
     try {
       setIsSubmittingTask(true)
-      const assignedLabel = `Faculty ${facultyProfile?.name || ''}`.trim()
+      const assignedLabel = facultyProfile?.name?.trim() || ''
       const createdTasks: Task[] = []
 
       for (const targetClass of targetClasses) {
@@ -991,19 +993,11 @@ export const FacultyDashboardPage: React.FC = () => {
         createdTasks.push(newTask)
       }
 
-      // Re-fetch tasks for currently selected class scope
+      // Re-fetch tasks for currently selected class scope (do not auto-select the newly created task)
       const currentClassObj = availableClasses.find((c) => c.id === selectedClassId)
       const classAliases = currentClassObj ? [currentClassObj.id, currentClassObj.name] : []
       const freshTasks = await taskService.getTasksBySubject(selectedSubjectId, selectedClassId, classAliases)
       setTasks(freshTasks)
-
-      // Set active task if created task is in the current class scope
-      const activeForCurrentScope = freshTasks.find((t) => createdTasks.some((ct) => ct.id === t.id))
-      if (activeForCurrentScope) {
-        setSelectedTaskId(activeForCurrentScope.id)
-      } else if (createdTasks.length > 0 && !selectedTaskId) {
-        setSelectedTaskId(createdTasks[0].id)
-      }
 
       setIsCreateTaskModalOpen(false)
       setTaskName('')
@@ -1016,7 +1010,7 @@ export const FacultyDashboardPage: React.FC = () => {
       setToastMessage({
         type: 'success',
         text: `Coursework task "${taskName.trim()}" published successfully for ${
-          isAllClassesForTask ? `all assigned classes (${classNames})` : classNames
+          isAllClassesForTask ? `all classes (${classNames})` : classNames
         }.`,
       })
     } catch (err: unknown) {
@@ -1110,12 +1104,112 @@ export const FacultyDashboardPage: React.FC = () => {
     )
   }
 
+  const navItems: Array<{
+    id: FacultyNavSection
+    label: string
+    icon: React.ReactNode
+    badge?: number
+  }> = [
+    {
+      id: 'subject-tasks',
+      label: 'Subject Tasks',
+      icon: <BookOpen className="w-4 h-4 shrink-0" />,
+      badge: tasks.length,
+    },
+    {
+      id: 'take-attendance',
+      label: 'Take Attendance',
+      icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+    },
+    {
+      id: 'fetch-attendance',
+      label: 'Fetch Attendance',
+      icon: <Search className="w-4 h-4 shrink-0" />,
+    },
+  ]
+
+  const renderSidebarContent = () => (
+    <div className="p-4 space-y-5 flex-1 overflow-y-auto select-none">
+      {/* Faculty Identity Card */}
+      <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/90 shadow-2xs space-y-2">
+        <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+          Faculty Workspace
+        </div>
+        <div className="space-y-0.5">
+          <div className="text-sm font-bold text-slate-900 leading-snug truncate">
+            {facultyProfile?.name || 'Faculty'}
+          </div>
+          <div className="text-xs font-medium text-slate-500 font-mono truncate">
+            @{facultyProfile?.username}
+          </div>
+        </div>
+        <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-600">
+          <span>{dashboardData?.subjects.length || 0} Subjects</span>
+          <span className="text-slate-300">•</span>
+          <span>{dashboardData?.classes.length || 0} Classes</span>
+        </div>
+      </div>
+
+      {/* Primary Sidebar Navigation */}
+      <nav className="space-y-1" aria-label="Faculty Dashboard Navigation">
+        <div className="px-2 pb-1 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+          Navigation
+        </div>
+        {navItems.map((item) => {
+          const isActive = activeSection === item.id
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                if (item.id !== activeSection) {
+                  setSelectedTaskId(null)
+                  setSelectedStudentForDetail(null)
+                }
+                setActiveSection(item.id)
+                setIsMobileSidebarOpen(false)
+              }}
+              aria-current={isActive ? 'page' : undefined}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+                isActive
+                  ? 'text-white bg-emerald-600 shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.badge !== undefined && (
+                <span
+                  className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          )
+        })}
+      </nav>
+    </div>
+  )
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
       {/* Top Header */}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs">
         <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
+              aria-label="Toggle navigation sidebar"
+              className="lg:hidden p-2 -ml-1 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
             <img
               src={mrLogo}
               alt="Malla Reddy University Logo"
@@ -1164,8 +1258,42 @@ export const FacultyDashboardPage: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Body */}
-      <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+      {/* Dashboard Shell: Persistent Left Sidebar + Main Content Area */}
+      <div className="flex-1 flex relative">
+        {/* Desktop Persistent Left Sidebar */}
+        <aside
+          className="hidden lg:flex w-64 xl:w-72 shrink-0 flex-col bg-white border-r border-slate-200 sticky top-16 h-[calc(100vh-4rem)]"
+          data-purpose="faculty-navigation-sidebar"
+        >
+          {renderSidebarContent()}
+        </aside>
+
+        {/* Mobile Collapsible Drawer Sidebar */}
+        {isMobileSidebarOpen && (
+          <div className="fixed inset-0 z-40 lg:hidden flex">
+            <div
+              className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+              onClick={() => setIsMobileSidebarOpen(false)}
+            />
+            <aside className="relative z-50 w-72 max-w-[82vw] bg-white border-r border-slate-200 flex flex-col h-full shadow-xl">
+              <div className="flex items-center justify-between px-4 h-16 border-b border-slate-100">
+                <span className="font-extrabold text-sm text-slate-900">Faculty Menu</span>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileSidebarOpen(false)}
+                  aria-label="Close navigation sidebar"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {renderSidebarContent()}
+            </aside>
+          </div>
+        )}
+
+        {/* Main Content Area */}
+        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Security Warning if user tried unauthorized access */}
         {unauthorizedAccessAttempt && (
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs leading-relaxed shadow-xs">
@@ -1177,6 +1305,21 @@ export const FacultyDashboardPage: React.FC = () => {
           </div>
         )}
 
+        {/* Take Attendance / Fetch Attendance (kept mounted so locks & realtime sync persist across tab switches) */}
+        {facultyProfile?.id && (
+          <div className={activeSection === 'subject-tasks' ? 'hidden' : undefined}>
+            <FacultyAttendanceManager
+              facultyId={facultyProfile.id}
+              facultyName={facultyProfile.name}
+              defaultClassId={selectedClassId}
+              activeTab={activeSection === 'fetch-attendance' ? 'fetch' : 'take'}
+            />
+          </div>
+        )}
+
+        {/* Subject Tasks Section */}
+        {activeSection === 'subject-tasks' && (
+        <>
         {/* Scope Selection Card */}
         <section className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
@@ -1343,7 +1486,7 @@ export const FacultyDashboardPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setIsAllClassesForTask(true)
-                      setSelectedClassIdsForTask([])
+                      setSelectedClassIdsForTask(eligibleClassesForTask.map((c) => c.id))
                       setCreateTaskError(null)
                       setTaskName('')
                       setTaskDescription('')
@@ -1446,7 +1589,10 @@ export const FacultyDashboardPage: React.FC = () => {
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => setSelectedTaskId(t.id)}
+                        onClick={() => {
+                          setSelectedTaskId((prev) => (prev === t.id ? null : t.id))
+                          setSelectedStudentForDetail(null)
+                        }}
                         className={`shrink-0 text-left px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer ${
                           isSelected
                             ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/20 shadow-xs'
@@ -1496,6 +1642,14 @@ export const FacultyDashboardPage: React.FC = () => {
                   There are no coursework tasks for {currentSubject.name} yet. Click &quot;Create Coursework Task&quot; above to publish an assignment and track student submissions.
                 </p>
               </div>
+            ) : !currentActiveTask ? (
+              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
+                <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
+                <h4 className="text-sm font-bold text-slate-800">Select a Coursework Task</h4>
+                <p className="text-xs text-slate-500 max-w-md mx-auto">
+                  Click any coursework task above to open its task analysis and student submission grid.
+                </p>
+              </div>
             ) : students.length === 0 ? (
               <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
                 <Users className="w-10 h-10 text-slate-300 mx-auto" />
@@ -1504,7 +1658,7 @@ export const FacultyDashboardPage: React.FC = () => {
                   No student records were found enrolled in class {currentClass?.name || 'this selection'}. Task analytics will appear once students are enrolled.
                 </p>
               </div>
-            ) : currentActiveTask ? (
+            ) : (
               <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-6">
                 {/* Panel Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
@@ -1659,17 +1813,11 @@ export const FacultyDashboardPage: React.FC = () => {
                   </div>
                 )}
               </div>
-            ) : null}
-
-            {/* Take Attendance & Fetch Attendance Sections */}
-            {facultyProfile?.id && (
-              <FacultyAttendanceManager
-                facultyId={facultyProfile.id}
-                facultyName={facultyProfile.name}
-                defaultClassId={selectedClassId}
-              />
             )}
 
+            {/* Student Submission Controls & Grid — visible ONLY when a specific task is explicitly selected */}
+            {currentActiveTask && (
+            <>
             {/* Submission Status Legend Bar (with Date Selector & Uncheck Toggle) */}
             <StatusLegend
               selectedDate={selectedDate}
@@ -1949,6 +2097,8 @@ export const FacultyDashboardPage: React.FC = () => {
                 </div>
               </div>
             )}
+            </>
+            )}
           </section>
         ) : (
           <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
@@ -1959,7 +2109,10 @@ export const FacultyDashboardPage: React.FC = () => {
             </p>
           </div>
         )}
-      </main>
+        </>
+        )}
+        </main>
+      </div>
 
       {/* Change Password Modal */}
       {isPasswordModalOpen && (
@@ -2118,7 +2271,7 @@ export const FacultyDashboardPage: React.FC = () => {
                   </label>
                   <span className="text-[11px] font-semibold text-slate-500">
                     {isAllClassesForTask
-                      ? `All assigned classes (${eligibleClassesForTask.length})`
+                      ? `All classes (${eligibleClassesForTask.length})`
                       : `${
                           eligibleClassesForTask.filter((c) =>
                             selectedClassIdsForTask.includes(c.id)
@@ -2127,17 +2280,17 @@ export const FacultyDashboardPage: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Select which assigned classes receive this coursework task.
+                  Select which classes in this department and academic year receive this coursework task.
                 </p>
 
                 {eligibleClassesForTask.length === 0 ? (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-                    <span>No classes are assigned to you for this subject and year.</span>
+                    <span>No classes are available for this department and academic year.</span>
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    {/* "All" Option */}
+                    {/* "All Classes" Option */}
                     <button
                       type="button"
                       id="create-for-all-classes"
@@ -2158,7 +2311,7 @@ export const FacultyDashboardPage: React.FC = () => {
                         >
                           {isAllClassesForTask && <Check className="w-3 h-3 stroke-[3]" />}
                         </div>
-                        <span>All Assigned Classes</span>
+                        <span>All Classes</span>
                       </div>
                       <span
                         className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
@@ -2175,7 +2328,7 @@ export const FacultyDashboardPage: React.FC = () => {
                     <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
                       {eligibleClassesForTask.map((cls) => {
                         const isSelected =
-                          !isAllClassesForTask && selectedClassIdsForTask.includes(cls.id)
+                          isAllClassesForTask || selectedClassIdsForTask.includes(cls.id)
                         return (
                           <button
                             key={cls.id}
@@ -2213,6 +2366,24 @@ export const FacultyDashboardPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Submit To (Read-only, automatically populated from authenticated faculty profile) */}
+              <div>
+                <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+                  Submit To
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  disabled
+                  value={facultyProfile?.name || ''}
+                  aria-label="Submit To"
+                  className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 cursor-not-allowed select-none"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Automatically set to your faculty profile name.
+                </p>
+              </div>
+
               <div>
                 <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Description (Optional)
@@ -2230,12 +2401,11 @@ export const FacultyDashboardPage: React.FC = () => {
                 <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Due Date
                 </label>
-                <input
-                  type="date"
-                  required
+                <CustomDatePicker
                   value={taskDueDate}
-                  onChange={(e) => setTaskDueDate(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  onChange={setTaskDueDate}
+                  required
+                  aria-label="Due Date"
                 />
               </div>
 
@@ -2341,13 +2511,11 @@ export const FacultyDashboardPage: React.FC = () => {
                 <label className="block font-bold uppercase tracking-wider text-slate-700 text-xs mb-1.5">
                   Due Date
                 </label>
-                <div className="relative max-w-xs">
-                  <Calendar className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="date"
+                <div className="max-w-xs">
+                  <CustomDatePicker
                     value={editTaskDueDate}
-                    onChange={(e) => setEditTaskDueDate(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                    onChange={setEditTaskDueDate}
+                    aria-label="Edit Due Date"
                   />
                 </div>
               </div>
