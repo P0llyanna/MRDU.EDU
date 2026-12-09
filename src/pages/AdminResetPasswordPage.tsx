@@ -40,13 +40,14 @@ function parseUrlAuthError(): string | null {
 
 export const AdminResetPasswordPage: React.FC = () => {
   const navigate = useNavigate()
-  const { isLoading: authLoading, isPasswordRecovery } = useAuth()
+  const { isLoading: authLoading, isPasswordRecovery, recoveryUserId, user, signOut } = useAuth()
 
   const [initialUrlError] = useState<string | null>(() => parseUrlAuthError())
   const [status, setStatus] = useState<RecoveryStatus>(() =>
     initialUrlError ? 'invalid' : 'verifying'
   )
   const [statusError, setStatusError] = useState<string | null>(() => initialUrlError)
+  const [signOutWarning, setSignOutWarning] = useState<string | null>(null)
 
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -75,7 +76,11 @@ export const AdminResetPasswordPage: React.FC = () => {
       const isAdmin = await authService.verifyAdminSession()
       if (!isMounted) return
 
-      if (isAdmin && (isPasswordRecovery || hasRecoveryParams)) {
+      const hasVerifiedRecoverySession =
+        isPasswordRecovery && Boolean(recoveryUserId) && (!user || user.id === recoveryUserId)
+
+      if (isAdmin && hasVerifiedRecoverySession) {
+        setStatusError(null)
         setStatus('valid')
         return
       }
@@ -111,15 +116,15 @@ export const AdminResetPasswordPage: React.FC = () => {
       isMounted = false
       subscription.unsubscribe()
     }
-  }, [authLoading, isPasswordRecovery, initialUrlError])
+  }, [authLoading, isPasswordRecovery, recoveryUserId, user, initialUrlError])
 
   useEffect(() => {
-    if (status !== 'success') return
+    if (status !== 'success' || signOutWarning) return
     const timer = window.setTimeout(() => {
       navigate('/admin', { replace: true })
     }, 2500)
     return () => window.clearTimeout(timer)
-  }, [status, navigate])
+  }, [status, signOutWarning, navigate])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -142,7 +147,12 @@ export const AdminResetPasswordPage: React.FC = () => {
 
     setIsUpdating(true)
     try {
-      await authService.completeAdminPasswordReset(newPassword)
+      const result = await authService.completeAdminPasswordReset(newPassword, recoveryUserId)
+      if (!result.signedOut) {
+        setSignOutWarning(
+          'Your administrator password has been updated, but the temporary recovery session could not be signed out automatically. Please sign out manually or close this browser tab before signing in again.'
+        )
+      }
       setStatus('success')
     } catch (err: unknown) {
       const msg =
@@ -219,24 +229,49 @@ export const AdminResetPasswordPage: React.FC = () => {
 
           {status === 'success' && (
             <div className="space-y-5 text-center">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-6 h-6" />
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center mx-auto ${
+                  signOutWarning
+                    ? 'bg-amber-50 text-amber-600'
+                    : 'bg-emerald-50 text-emerald-600'
+                }`}
+              >
+                {signOutWarning ? (
+                  <AlertCircle className="w-6 h-6" />
+                ) : (
+                  <CheckCircle2 className="w-6 h-6" />
+                )}
               </div>
               <div className="space-y-1.5">
                 <h3 className="text-base font-bold text-slate-900">
-                  Password Updated Successfully
+                  {signOutWarning
+                    ? 'Password Updated — Manual Cleanup Needed'
+                    : 'Password Updated Successfully'}
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Your administrator password has been updated. Redirecting you to the Admin Login
-                  page...
+                  {signOutWarning ||
+                    'Your administrator password has been updated. Redirecting you to the Admin Login page...'}
                 </p>
               </div>
-              <Link
-                to="/admin"
-                className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all"
-              >
-                <span>Go to Admin Login</span>
-              </Link>
+              {signOutWarning ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut()
+                    navigate('/admin', { replace: true })
+                  }}
+                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer"
+                >
+                  <span>Sign Out &amp; Go to Admin Login</span>
+                </button>
+              ) : (
+                <Link
+                  to="/admin"
+                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all"
+                >
+                  <span>Go to Admin Login</span>
+                </Link>
+              )}
             </div>
           )}
 

@@ -5,6 +5,34 @@ import type { Database } from '../types/database'
 
 const INTERNAL_DOMAIN = 'seer.app'
 const ADMIN_SESSION_STORAGE_KEY = 'seer_admin_session_active'
+const PASSWORD_RECOVERY_USER_KEY = 'seer_password_recovery_user_id'
+
+export function getPersistedRecoveryUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.sessionStorage.getItem(PASSWORD_RECOVERY_USER_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setPersistedRecoveryUserId(userId: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(PASSWORD_RECOVERY_USER_KEY, userId)
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+export function clearPersistedRecoveryUserId(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.removeItem(PASSWORD_RECOVERY_USER_KEY)
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 /**
  * Maps a username or email to an internal Supabase Auth email identity.
@@ -43,9 +71,15 @@ export const authService = {
     let email = resolveAuthIdentifier(identifier)
     const cleanInput = identifier.trim().toLowerCase().replace(/^@+/, '')
     if (cleanInput === 'admin' || cleanInput === `admin@${INTERNAL_DOMAIN}`) {
-      const { data: resolvedAdminEmail } = await (supabase.rpc as any)('resolve_admin_login_email', {
-        p_identifier: cleanInput,
-      })
+      const { data: resolvedAdminEmail, error: resolveError } = await (supabase.rpc as any)(
+        'resolve_admin_login_email',
+        {
+          p_identifier: cleanInput,
+        }
+      )
+      if (resolveError) {
+        throw new Error('Unable to resolve administrator login right now. Please try again later.')
+      }
       if (typeof resolvedAdminEmail === 'string' && resolvedAdminEmail.includes('@')) {
         email = resolvedAdminEmail
       }
@@ -269,6 +303,7 @@ export const authService = {
    * Sign out current Supabase Auth user.
    */
   async signOut(): Promise<void> {
+    clearPersistedRecoveryUserId()
     const { error } = await supabase.auth.signOut()
     if (error) {
       console.warn('SignOut error:', error)
@@ -430,10 +465,25 @@ export const authService = {
 
   /**
    * Completes the administrator password reset using the active Supabase recovery session.
+   * Verifies that the current session belongs to the verified recovery user and has admin role,
+   * and reports whether the temporary recovery session was cleanly signed out.
    */
-  async completeAdminPasswordReset(newPassword: string): Promise<void> {
+  async completeAdminPasswordReset(
+    newPassword: string,
+    expectedRecoveryUserId?: string | null
+  ): Promise<{ signedOut: boolean; signOutError?: string }> {
     if (!newPassword || newPassword.length < 8) {
       throw new Error('Password must be at least 8 characters long.')
+    }
+
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError || !session?.user) {
+      throw new Error('Your password recovery session is invalid or has expired. Please request a new reset link.')
+    }
+
+    const verifiedRecoveryUserId = expectedRecoveryUserId ?? getPersistedRecoveryUserId()
+    if (!verifiedRecoveryUserId || session.user.id !== verifiedRecoveryUserId) {
+      throw new Error('Your password recovery session could not be verified. Please open the reset link again or request a new one.')
     }
 
     const isAdmin = await this.verifyAdminSession()
@@ -449,8 +499,19 @@ export const authService = {
       throw new Error(error.message || 'Failed to update password. Please request a new reset link.')
     }
 
+    clearPersistedRecoveryUserId()
+
     // Sign out of the temporary recovery session so the admin signs in cleanly with the new password
-    await this.signOut()
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) {
+      console.warn('SignOut error after password reset:', signOutError)
+      return {
+        signedOut: false,
+        signOutError: signOutError.message || 'Unable to end temporary recovery session.',
+      }
+    }
+
+    return { signedOut: true }
   },
 
   /**

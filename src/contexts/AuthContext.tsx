@@ -1,7 +1,12 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../services/supabase'
-import { authService } from '../services/authService'
+import {
+  authService,
+  clearPersistedRecoveryUserId,
+  getPersistedRecoveryUserId,
+  setPersistedRecoveryUserId,
+} from '../services/authService'
 import { facultyService } from '../services/facultyService'
 import type { UserProfile, UserRole, UpdateCRProfileInput } from '../types/auth'
 import type { FacultyProfile } from '../types/faculty'
@@ -14,6 +19,7 @@ interface AuthContextType {
   isLoading: boolean
   isAdminDev: boolean
   isPasswordRecovery: boolean
+  recoveryUserId: string | null
   signIn: (identifier: string, password: string) => Promise<UserProfile | null>
   facultySignIn: (username: string, password: string) => Promise<FacultyProfile>
   signOut: () => Promise<void>
@@ -21,6 +27,20 @@ interface AuthContextType {
   adminLogout: () => void
   refreshProfile: () => Promise<UserProfile | null>
   updateProfile: (input: UpdateCRProfileInput) => Promise<UserProfile>
+}
+
+function hasRecoveryAmr(accessToken?: string): boolean {
+  if (!accessToken || typeof atob !== 'function') return false
+  try {
+    const parts = accessToken.split('.')
+    if (parts.length !== 3) return false
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=')
+    const payload = JSON.parse(atob(padded)) as { amr?: Array<{ method?: string }> }
+    return Array.isArray(payload.amr) && payload.amr.some((entry) => entry?.method === 'recovery')
+  } catch {
+    return false
+  }
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -32,12 +52,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     facultyService.getCurrentFacultySession()
   )
   const [isLoading, setIsLoading] = useState<boolean>(true)
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false
-    const hash = window.location.hash || ''
-    const search = window.location.search || ''
-    return hash.includes('type=recovery') || search.includes('type=recovery')
-  })
+  const [recoveryUserId, setRecoveryUserId] = useState<string | null>(() =>
+    getPersistedRecoveryUserId()
+  )
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() =>
+    Boolean(getPersistedRecoveryUserId())
+  )
 
   // Fetch and sync profile for a given user ID
   const fetchAndSetProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
@@ -94,9 +114,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (session?.user) {
+          const persistedId = getPersistedRecoveryUserId()
+          if (persistedId === session.user.id || hasRecoveryAmr(session.access_token)) {
+            setPersistedRecoveryUserId(session.user.id)
+            setRecoveryUserId(session.user.id)
+            setIsPasswordRecovery(true)
+          } else {
+            clearPersistedRecoveryUserId()
+            setRecoveryUserId(null)
+            setIsPasswordRecovery(false)
+          }
           setUser(session.user)
           await fetchAndSetProfile(session.user.id)
         } else {
+          clearPersistedRecoveryUserId()
+          setRecoveryUserId(null)
+          setIsPasswordRecovery(false)
           setUser(null)
           setProfile(null)
         }
@@ -121,6 +154,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (event === 'SIGNED_OUT') {
+          clearPersistedRecoveryUserId()
+          setRecoveryUserId(null)
           setUser(null)
           setProfile(null)
           setFacultyProfile(null)
@@ -131,16 +166,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (event === 'TOKEN_REFRESHED') {
           if (session?.user) {
+            if (getPersistedRecoveryUserId() !== session.user.id && !hasRecoveryAmr(session.access_token)) {
+              clearPersistedRecoveryUserId()
+              setRecoveryUserId(null)
+              setIsPasswordRecovery(false)
+            }
             setUser(session.user)
           }
           return
         }
 
         if (event === 'PASSWORD_RECOVERY') {
-          setIsPasswordRecovery(true)
           if (session?.user) {
+            setPersistedRecoveryUserId(session.user.id)
+            setRecoveryUserId(session.user.id)
+            setIsPasswordRecovery(true)
             setUser(session.user)
             await fetchAndSetProfile(session.user.id)
+          } else {
+            clearPersistedRecoveryUserId()
+            setRecoveryUserId(null)
+            setIsPasswordRecovery(false)
           }
           setIsLoading(false)
           return
@@ -148,6 +194,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
           if (event === 'USER_UPDATED') {
+            clearPersistedRecoveryUserId()
+            setRecoveryUserId(null)
+            setIsPasswordRecovery(false)
+          } else if (
+            session?.user &&
+            (getPersistedRecoveryUserId() === session.user.id || hasRecoveryAmr(session.access_token))
+          ) {
+            setPersistedRecoveryUserId(session.user.id)
+            setRecoveryUserId(session.user.id)
+            setIsPasswordRecovery(true)
+          } else {
+            clearPersistedRecoveryUserId()
+            setRecoveryUserId(null)
             setIsPasswordRecovery(false)
           }
           if (session?.user) {
@@ -168,6 +227,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signIn = async (identifier: string, password: string): Promise<UserProfile | null> => {
     setIsLoading(true)
     try {
+      clearPersistedRecoveryUserId()
+      setRecoveryUserId(null)
+      setIsPasswordRecovery(false)
       facultyService.clearFacultySession()
       setFacultyProfile(null)
       const data = await authService.signIn(identifier, password)
@@ -214,6 +276,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signOut = async () => {
     setIsLoading(true)
     try {
+      clearPersistedRecoveryUserId()
+      setRecoveryUserId(null)
+      setIsPasswordRecovery(false)
       facultyService.clearFacultySession()
       setFacultyProfile(null)
       authService.devAdminLogout()
@@ -228,6 +293,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const adminLogin = async (identifier: string, password: string): Promise<boolean> => {
     setIsLoading(true)
     try {
+      clearPersistedRecoveryUserId()
+      setRecoveryUserId(null)
+      setIsPasswordRecovery(false)
       facultyService.clearFacultySession()
       setFacultyProfile(null)
       const userProfile = await authService.adminLogin(identifier, password)
@@ -294,6 +362,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         isAdminDev: isCurrentAdmin,
         isPasswordRecovery,
+        recoveryUserId,
         signIn,
         facultySignIn,
         signOut,
