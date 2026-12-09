@@ -203,10 +203,6 @@ export async function handleCreateTask(
   const cleanName = (input.name || '').trim()
   if (!cleanName) return errorResponse('Task name is required.', 400)
 
-  const targetClassId = input.classId || (input.classIds && input.classIds.length > 0 ? input.classIds[0] : null)
-  const targetClassIds =
-    input.classIds && input.classIds.length > 0 ? input.classIds : targetClassId ? [targetClassId] : []
-
   if (ctx.role === 'faculty' && input.subjectId && !ctx.facultySubjectIds.includes(input.subjectId)) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
   }
