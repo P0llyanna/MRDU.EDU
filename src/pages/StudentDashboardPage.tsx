@@ -13,7 +13,9 @@ import {
 import mrLogo from '../assets/MRlogo.png'
 import { supabase } from '../services/supabase'
 import { studentService } from '../services/studentService'
+import { notificationService } from '../services/notificationService'
 import type { StudentDashboardData, StudentSubjectData, StudentTask } from '../types/student'
+import type { AppNotification } from '../types/notifications'
 import { StudentHeader } from '../components/student/StudentHeader'
 import { StudentSidebar } from '../components/student/StudentSidebar'
 import { StudentStats } from '../components/student/StudentStats'
@@ -34,6 +36,12 @@ export const StudentDashboardPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [activeFilter, setActiveFilter] = useState<string>('all')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+
+  // Notifications state
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [unreadCount, setUnreadCount] = useState<number>(0)
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState<boolean>(false)
+  const [studentClassId, setStudentClassId] = useState<string | null>(null)
 
   // Determine current active roll number from URL or stored session
   const rollFromUrl = searchParams.get('roll')
@@ -147,6 +155,85 @@ export const StudentDashboardPage: React.FC = () => {
       supabase.removeChannel(channel)
     }
   }, [dashboardData?.student?.rollNumber, activeRollNumber])
+
+  const loadNotifications = useCallback(async (roll: string, silent = false) => {
+    try {
+      if (!silent) setIsLoadingNotifications(true)
+      const res = await notificationService.getStudentNotifications(roll)
+      setNotifications(res.notifications || [])
+      setUnreadCount(res.unreadCount || 0)
+      if (res.classId) {
+        setStudentClassId(res.classId)
+      }
+    } catch (err) {
+      console.warn('Failed to load student notifications:', err)
+    } finally {
+      if (!silent) setIsLoadingNotifications(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const rollToLoad = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!rollToLoad) return
+    loadNotifications(rollToLoad)
+  }, [dashboardData?.student?.rollNumber, activeRollNumber, loadNotifications])
+
+  useEffect(() => {
+    const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!rollToWatch || !studentClassId) return
+
+    const channel = supabase
+      .channel(`student-notifications:${studentClassId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `class_id=eq.${studentClassId}`,
+        },
+        () => {
+          loadNotifications(rollToWatch, true)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [dashboardData?.student?.rollNumber, activeRollNumber, studentClassId, loadNotifications])
+
+  const handleMarkNotificationRead = async (notificationId: string) => {
+    const roll = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!roll) return
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
+    )
+    setUnreadCount((prev) => Math.max(0, prev - 1))
+    try {
+      await notificationService.markStudentNotificationRead(roll, notificationId, false)
+    } catch {
+      loadNotifications(roll, true)
+    }
+  }
+
+  const handleMarkAllNotificationsRead = async () => {
+    const roll = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!roll) return
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+    setUnreadCount(0)
+    try {
+      await notificationService.markStudentNotificationRead(roll, undefined, true)
+    } catch {
+      loadNotifications(roll, true)
+    }
+  }
+
+  const handleSelectNotification = (notif: AppNotification) => {
+    if (notif.taskId) {
+      handleSelectTask(notif.taskId)
+    }
+  }
 
   const handleSignOut = () => {
     studentService.clearStudentSession()
@@ -316,25 +403,32 @@ export const StudentDashboardPage: React.FC = () => {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         onSignOut={handleSignOut}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        isLoadingNotifications={isLoadingNotifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onSelectNotification={handleSelectNotification}
+        onRefreshNotifications={() => activeRollNumber && loadNotifications(activeRollNumber, true)}
       />
 
       {/* Mobile Top Bar with Navigation Toggle */}
-      <div className="md:hidden bg-white border-b border-slate-200 px-4 py-2 flex items-center justify-between">
+      <div className="md:hidden bg-white border-b border-slate-200 px-3 sm:px-4 py-2 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setIsMobileSidebarOpen(true)}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
-          <Menu className="w-4 h-4" />
+          <Menu className="w-4 h-4 shrink-0" />
           <span>Student Menu</span>
         </button>
-        <span className="text-xs font-bold text-slate-800">
+        <span className="text-xs font-bold text-slate-800 truncate whitespace-nowrap">
           {student.sectionName} • {student.rollNumber}
         </span>
       </div>
 
       {/* Main Layout Container */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex min-w-0">
         {/* Left Desktop Sidebar */}
         <div className="hidden md:flex">
           <StudentSidebar
@@ -388,7 +482,7 @@ export const StudentDashboardPage: React.FC = () => {
 
         {/* Main Content Area */}
         <main
-          className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-7 space-y-6"
+          className="flex-1 min-w-0 overflow-y-auto p-3.5 sm:p-6 lg:p-7 space-y-5 sm:space-y-6"
           data-purpose="student-dashboard-main"
         >
           {/* Department Overview & Greeting Header */}
@@ -396,33 +490,33 @@ export const StudentDashboardPage: React.FC = () => {
             className="space-y-1.5 select-none"
             data-purpose="dashboard-greeting-banner"
           >
-            <div className="flex items-center space-x-2">
-              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                <GraduationCap className="w-3.5 h-3.5 mr-1" />
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
+                <GraduationCap className="w-3.5 h-3.5 mr-1 shrink-0" />
                 Student Dashboard
               </span>
-              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+              <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">
                 {student.departmentName} • {student.sectionName}
               </span>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
-              <div>
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+              <div className="min-w-0">
+                <h2 className="text-xl sm:text-2xl font-extrabold sm:font-black text-slate-900 tracking-tight leading-snug">
                   Department Overview &amp; Task Submissions
                 </h2>
-                <p className="text-xs sm:text-sm text-slate-500">
+                <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                   Track your coursework assignments, other tasks, submissions, and approaching deadlines in real time.
                 </p>
               </div>
 
               {/* Action Buttons */}
-              <div className="flex items-center space-x-2.5 shrink-0">
+              <div className="flex items-center space-x-2.5 shrink-0 self-start sm:self-auto">
                 <button
                   type="button"
                   onClick={() => activeRollNumber && loadData(activeRollNumber)}
                   disabled={isLoading}
-                  className="inline-flex items-center px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-lg text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                   title="Reload data from database"
                 >
                   <RefreshCw
@@ -486,7 +580,7 @@ export const StudentDashboardPage: React.FC = () => {
                     No subject assignments match the selected filter.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                     {displayedSubjects.map((subject) => (
                       <SubjectCard
                         key={subject.id}
@@ -510,7 +604,7 @@ export const StudentDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-5">
                   {displayedOther && (
                     <OtherCard
                       other={displayedOther}

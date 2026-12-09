@@ -973,6 +973,8 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
                 isReadOnly={false}
                 onTileClick={(std) => handleTileClick(std, 'take')}
                 classNameLabel={activeLock.className}
+                attendanceDate={activeLock.attendanceDate}
+                sessionType={activeLock.sessionType}
               />
             )}
           </div>
@@ -1012,6 +1014,8 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
                 statusMap={submittedTakeSession.statusMap}
                 isReadOnly={true}
                 classNameLabel={submittedTakeSession.className}
+                attendanceDate={submittedTakeSession.session.attendance_date}
+                sessionType={submittedTakeSession.session.session_type}
               />
             </div>
           )}
@@ -1273,6 +1277,8 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
               isReadOnly={!isEditingInFetch}
               onTileClick={(std) => handleTileClick(std, 'fetch')}
               classNameLabel={fetchedData.className}
+              attendanceDate={fetchedData.attendanceDate}
+              sessionType={fetchedData.sessionType}
             />
           </div>
         )}

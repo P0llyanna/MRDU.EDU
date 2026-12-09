@@ -31,23 +31,23 @@ export const OtherCard: React.FC<OtherCardProps> = ({ other, filter, onSelectTas
     >
       <div>
         {/* Card Header */}
-        <div className="p-4 border-b border-slate-100 flex items-start justify-between gap-3">
-          <div className="flex items-start space-x-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center border border-indigo-200 shrink-0 mt-0.5">
+        <div className="p-3.5 sm:p-4 border-b border-slate-100 flex items-start justify-between gap-2.5 sm:gap-3">
+          <div className="flex items-start space-x-2.5 sm:space-x-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs flex items-center justify-center border border-indigo-200 shrink-0 mt-0.5">
               <FolderKanban className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <span className="text-[11px] font-bold text-slate-500 font-mono uppercase tracking-wider block">
+              <span className="text-[11px] font-bold text-slate-500 font-mono uppercase tracking-wider block truncate">
                 General Tasks
               </span>
-              <h3 className="text-base font-bold text-slate-900 leading-snug truncate">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 leading-snug truncate">
                 Other
               </h3>
             </div>
           </div>
 
           <span
-            className={`text-xs font-bold border px-2.5 py-1 rounded-full shrink-0 ${
+            className={`text-[11px] sm:text-xs font-bold border px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full shrink-0 whitespace-nowrap ${
               isAllComplete
                 ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
                 : other.submittedCount > 0
@@ -60,7 +60,7 @@ export const OtherCard: React.FC<OtherCardProps> = ({ other, filter, onSelectTas
         </div>
 
         {/* Tasks List */}
-        <div className="p-4 space-y-3">
+        <div className="p-3.5 sm:p-4 space-y-2.5 sm:space-y-3">
           {other.tasks.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400 bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
               No other tasks posted yet

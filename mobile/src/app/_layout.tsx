@@ -28,6 +28,7 @@ export default function RootLayout() {
           <Stack.Screen name="sign-in" />
           <Stack.Screen name="sign-in-student" />
           <Stack.Screen name="sign-in-faculty" />
+          <Stack.Screen name="faculty-dashboard" />
           <Stack.Screen name="sign-in-cr" />
           <Stack.Screen name="cr-dashboard" />
           <Stack.Screen name="faculty-dashboard" />

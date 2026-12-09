@@ -696,7 +696,7 @@ export default function CrDashboardScreen() {
           </View>
           <View style={styles.headerTitleCol}>
             <Text style={styles.headerTitle} numberOfLines={1}>
-              CR Task Tracker
+              MRDU.EDU
             </Text>
             <Text style={styles.headerSubtitle} numberOfLines={1}>
               {[profile.department_name, profile.class_name].filter(Boolean).join(' • ') ||

@@ -178,9 +178,12 @@ export const studentService = {
    * via the `student-api` Edge Function.
    */
   async getStudentDashboardData(rollNumber: string): Promise<StudentDashboardData> {
-    const cleanRoll = rollNumber.trim();
+    const cleanRoll = rollNumber.trim().toUpperCase();
     if (!cleanRoll) {
-      throw new Error('Please enter a valid roll number.');
+      throw new Error('Please enter your complete roll number.');
+    }
+    if (/^\d+$/.test(cleanRoll) || !/^[A-Z0-9]*[A-Z]\d+$/.test(cleanRoll)) {
+      throw new Error('Please enter your complete roll number (e.g. 25EU05R0001). Partial or digit-only roll numbers are not accepted.');
     }
 
     const res = await callStudentApi<any>('get-dashboard', { rollNumber: cleanRoll });

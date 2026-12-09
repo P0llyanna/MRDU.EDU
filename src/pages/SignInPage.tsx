@@ -79,9 +79,13 @@ export const SignInPage: React.FC = () => {
     e.preventDefault()
     setStudentErrorMessage(null)
 
-    const cleanRoll = rollNumber.trim()
+    const cleanRoll = rollNumber.trim().toUpperCase()
     if (!cleanRoll) {
-      setStudentErrorMessage('Please enter your roll number.')
+      setStudentErrorMessage('Please enter your complete roll number.')
+      return
+    }
+    if (/^\d+$/.test(cleanRoll) || !/^[A-Z0-9]*[A-Z]\d+$/.test(cleanRoll)) {
+      setStudentErrorMessage('Please enter your complete roll number (e.g. 25EU05R0001). Partial or digit-only roll numbers are not accepted.')
       return
     }
 
@@ -339,12 +343,12 @@ export const SignInPage: React.FC = () => {
                     autoFocus
                     value={rollNumber}
                     onChange={(e) => setRollNumber(e.target.value)}
-                    placeholder="e.g. 25EU05R123 or 123"
+                    placeholder="e.g. 25EU05R0001"
                     className="block w-full pl-10 pr-3 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono transition-all uppercase"
                   />
                 </div>
                 <p className="text-[11px] text-slate-400 mt-1.5">
-                  Enter your assigned roll number (e.g. 25EU05R123 or 123).
+                  Enter your complete assigned roll number (e.g. 25EU05R0001).
                 </p>
               </div>
 

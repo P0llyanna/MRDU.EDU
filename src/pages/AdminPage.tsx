@@ -39,13 +39,6 @@ import {
   Building2,
   Plus,
   ChevronRight,
-  GraduationCap,
-  UserCheck,
-  UserX,
-  Layers,
-  Calendar,
-  Eye,
-  EyeOff,
   Database,
   UploadCloud,
   RefreshCw,
@@ -57,7 +50,7 @@ import {
   padRollNumber,
 } from '../utils/rollNumber'
 
-type AdminTab = 'crs' | 'departments' | 'faculty'
+type AdminTab = 'crs' | 'departments'
 
 interface RollNumbersPreviewProps {
   deptCode: string
@@ -225,15 +218,6 @@ export const AdminPage: React.FC = () => {
   const [sections, setSections] = useState<DepartmentSection[]>([])
   const [isLoadingDepts, setIsLoadingDepts] = useState(false)
   const [deptError, setDeptError] = useState<string | null>(null)
-
-  // Faculty Accounts State
-  const [facultyList, setFacultyList] = useState<FacultyProfile[]>([])
-  const [isLoadingFaculty, setIsLoadingFaculty] = useState(false)
-  const [facultyError, setFacultyError] = useState<string | null>(null)
-  const [facultySearchQuery, setFacultySearchQuery] = useState('')
-  const [facultyDeptFilter, setFacultyDeptFilter] = useState<string>('all')
-  const [facultyStatusFilter, setFacultyStatusFilter] = useState<'all' | 'active' | 'deactivated'>('all')
-  const [togglingFacultyId, setTogglingFacultyId] = useState<string | null>(null)
 
   // Toast / Alert banner
   const [dashboardAlert, setDashboardAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
@@ -441,24 +425,10 @@ export const AdminPage: React.FC = () => {
     }
   }, [])
 
-  const loadFaculty = useCallback(async () => {
-    try {
-      setIsLoadingFaculty(true)
-      setFacultyError(null)
-      const data = await adminService.getFacultyList()
-      setFacultyList(data)
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to fetch faculty accounts.'
-      setFacultyError(msg)
-    } finally {
-      setIsLoadingFaculty(false)
-    }
-  }, [])
-
   const loadAllData = useCallback(async () => {
-    await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty()])
+    await Promise.all([loadCRUsers(), loadDepartmentsAndSections()])
     setMigrationSummary(adminService.checkLocalAdminData())
-  }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty])
+  }, [loadCRUsers, loadDepartmentsAndSections])
 
   useEffect(() => {
     if (isAdminDev || role === 'admin') {
@@ -1373,24 +1343,6 @@ export const AdminPage: React.FC = () => {
     )
   })
 
-  // Filtered Faculty
-  const filteredFaculty = useMemo(() => {
-    return facultyList.filter((fac) => {
-      if (facultySearchQuery.trim()) {
-        const q = facultySearchQuery.toLowerCase()
-        const matchesName = fac.name.toLowerCase().includes(q)
-        const matchesUser = fac.username.toLowerCase().includes(q)
-        if (!matchesName && !matchesUser) return false
-      }
-      if (facultyDeptFilter !== 'all') {
-        if (!fac.departmentIds.includes(facultyDeptFilter)) return false
-      }
-      if (facultyStatusFilter === 'active' && !fac.isActive) return false
-      if (facultyStatusFilter === 'deactivated' && fac.isActive) return false
-      return true
-    })
-  }, [facultyList, facultySearchQuery, facultyDeptFilter, facultyStatusFilter])
-
   // Auth Loading
   if (authLoading) {
     return (
@@ -1482,7 +1434,7 @@ export const AdminPage: React.FC = () => {
             />
             <div>
               <span className="font-extrabold text-xl tracking-tight text-slate-900 block">
-                CR Tracker Admin
+                MRDU.EDU Admin
               </span>
               <span className="text-xs text-slate-500 block">Restricted Administrator Portal</span>
             </div>
@@ -1677,26 +1629,6 @@ export const AdminPage: React.FC = () => {
                 {departments.length}
               </span>
             </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('faculty')}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-                activeTab === 'faculty'
-                  ? 'bg-slate-900 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
-            >
-              <GraduationCap className="w-4 h-4" />
-              <span>Faculty</span>
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] ${
-                  activeTab === 'faculty' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {facultyList.length}
-              </span>
-            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -1719,17 +1651,6 @@ export const AdminPage: React.FC = () => {
               >
                 <Plus className="w-4 h-4" />
                 <span>+ Create Department</span>
-              </button>
-            )}
-
-            {activeTab === 'faculty' && (
-              <button
-                type="button"
-                onClick={handleOpenAddFaculty}
-                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>+ Add Faculty</span>
               </button>
             )}
 

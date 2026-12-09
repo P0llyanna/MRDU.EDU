@@ -57,7 +57,7 @@ export const LandingPage: React.FC = () => {
               className="w-10 h-10 object-contain rounded-xl shadow-xs"
             />
             <span className="font-bold text-base tracking-tight text-slate-900">
-              CR Tracker
+              MRDU.EDU
             </span>
           </div>
 
@@ -163,7 +163,7 @@ export const LandingPage: React.FC = () => {
 
       {/* Clean Minimal Footer */}
       <footer className="border-t border-slate-100 py-8 bg-white text-center text-xs text-slate-400">
-        <p>© 2026 CR Task Tracker • Green & White Theme</p>
+        <p>© 2026 MRDU.EDU • Green & White Theme</p>
       </footer>
     </div>
   )

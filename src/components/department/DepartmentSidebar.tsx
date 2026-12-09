@@ -18,8 +18,11 @@ import { EXAMPLE_ACADEMIC_YEARS } from '../../services/academicYearService'
 interface DepartmentSidebarProps {
   department: Department
   years: AcademicYear[]
-  selectedYearId: string | null // null indicates Overview
+  selectedYearId: string | null // null indicates Overview or Faculty
+  activeSection?: 'overview' | 'faculty'
+  facultyCount?: number
   onSelectOverview: () => void
+  onSelectFaculty: () => void
   onSelectYear: (yearId: string) => void
   onOpenAddYear: () => void
   onQuickAddExampleYear: (yearName: string) => void
@@ -33,7 +36,10 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
   department,
   years,
   selectedYearId,
+  activeSection = 'overview',
+  facultyCount = 0,
   onSelectOverview,
+  onSelectFaculty,
   onSelectYear,
   onOpenAddYear,
   onQuickAddExampleYear,
@@ -42,7 +48,8 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
   isMobileOpen = false,
   onCloseMobile,
 }) => {
-  const isOverviewActive = selectedYearId === null
+  const isOverviewActive = selectedYearId === null && activeSection === 'overview'
+  const isFacultyActive = selectedYearId === null && activeSection === 'faculty'
 
   // Compute which example years have not yet been added
   const existingNamesLower = new Set(years.map((y) => y.name.trim().toLowerCase()))
@@ -52,6 +59,11 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
 
   const handleOverviewClick = () => {
     onSelectOverview()
+    if (onCloseMobile) onCloseMobile()
+  }
+
+  const handleFacultyClick = () => {
+    onSelectFaculty()
     if (onCloseMobile) onCloseMobile()
   }
 
@@ -151,6 +163,28 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
                   isOverviewActive ? 'text-slate-400 translate-x-0.5' : 'text-slate-300 opacity-0 group-hover:opacity-100'
                 }`}
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFacultyClick}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                isFacultyActive
+                  ? 'bg-slate-900 text-white shadow-xs'
+                  : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <GraduationCap className={`w-4 h-4 ${isFacultyActive ? 'text-emerald-400' : 'text-slate-400'}`} />
+                <span>Faculty</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                  isFacultyActive ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                }`}
+              >
+                {facultyCount}
+              </span>
             </button>
           </div>
 

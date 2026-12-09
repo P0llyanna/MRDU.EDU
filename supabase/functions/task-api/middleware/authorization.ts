@@ -8,6 +8,7 @@ export interface TaskCallerContext {
   facultyId: string | null
   facultyName: string | null
   facultySubjectIds: string[]
+  facultyClassIds: string[]
 }
 
 export async function authorizeTaskCaller(
@@ -35,6 +36,7 @@ export async function authorizeTaskCaller(
         facultyId: null,
         facultyName: null,
         facultySubjectIds: [],
+        facultyClassIds: [],
       },
     }
   }
@@ -54,6 +56,7 @@ export async function authorizeTaskCaller(
         facultyId: null,
         facultyName: null,
         facultySubjectIds: [],
+        facultyClassIds: [],
       },
     }
   }
@@ -74,6 +77,7 @@ export async function authorizeTaskCaller(
         facultyId: null,
         facultyName: null,
         facultySubjectIds: [],
+        facultyClassIds: [],
       },
     }
   }
@@ -88,6 +92,7 @@ export async function authorizeTaskCaller(
         facultyId: null,
         facultyName: null,
         facultySubjectIds: [],
+        facultyClassIds: [],
       },
     }
   }
@@ -102,10 +107,16 @@ export async function authorizeTaskCaller(
     if (!facultyProfile.is_active) {
       return { error: 'Faculty account is deactivated.', status: 403 }
     }
-    const { data: subjs } = await supabaseAdmin
-      .from('faculty_subject_assignments')
-      .select('subject_id')
-      .eq('faculty_id', facultyProfile.id)
+    const [{ data: subjs }, { data: classes }] = await Promise.all([
+      supabaseAdmin
+        .from('faculty_subject_assignments')
+        .select('subject_id')
+        .eq('faculty_id', facultyProfile.id),
+      supabaseAdmin
+        .from('faculty_class_assignments')
+        .select('class_id')
+        .eq('faculty_id', facultyProfile.id),
+    ])
 
     return {
       ctx: {
@@ -116,6 +127,7 @@ export async function authorizeTaskCaller(
         facultyId: facultyProfile.id,
         facultyName: facultyProfile.name || null,
         facultySubjectIds: (subjs || []).map((s: any) => s.subject_id),
+        facultyClassIds: (classes || []).map((c: any) => c.class_id),
       },
     }
   }

@@ -14,7 +14,9 @@ import type {
 import { taskService, mapRowToTask, mapRowToSubmission, doesTaskMatchClass } from '../services/taskService'
 import { subjectService } from '../services/subjectService'
 import { departmentClassService } from '../services/departmentClassService'
+import { notificationService } from '../services/notificationService'
 import { supabase } from '../services/supabase'
+import type { AppNotification } from '../types/notifications'
 import type { Database } from '../types/database'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import { Header } from '../components/Header'
@@ -182,6 +184,74 @@ export const DashboardPage: React.FC = () => {
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
   const [isDeletingTask, setIsDeletingTask] = useState<boolean>(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+
+  // CR Notifications state
+  const [crNotifications, setCrNotifications] = useState<AppNotification[]>([])
+  const [crUnreadCount, setCrUnreadCount] = useState<number>(0)
+  const [isLoadingCrNotifications, setIsLoadingCrNotifications] = useState<boolean>(false)
+
+  const loadCrNotifications = useCallback(async (silent = false) => {
+    if (!user?.id) return
+    try {
+      if (!silent) setIsLoadingCrNotifications(true)
+      const res = await notificationService.getCRNotifications(user.id)
+      setCrNotifications(res.notifications || [])
+      setCrUnreadCount(res.unreadCount || 0)
+    } catch (err) {
+      console.warn('Failed to load CR notifications:', err)
+    } finally {
+      if (!silent) setIsLoadingCrNotifications(false)
+    }
+  }, [user?.id])
+
+  useEffect(() => {
+    if (!user?.id) return
+    loadCrNotifications()
+
+    const channel = supabase
+      .channel(`cr-notifications:${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `cr_id=eq.${user.id}`,
+        },
+        () => {
+          loadCrNotifications(true)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [user?.id, loadCrNotifications])
+
+  const handleMarkCrNotificationRead = async (notificationId: string) => {
+    if (!user?.id) return
+    setCrNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
+    )
+    setCrUnreadCount((prev) => Math.max(0, prev - 1))
+    try {
+      await notificationService.markCRNotificationRead(user.id, notificationId, false)
+    } catch {
+      loadCrNotifications(true)
+    }
+  }
+
+  const handleMarkAllCrNotificationsRead = async () => {
+    if (!user?.id) return
+    setCrNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+    setCrUnreadCount(0)
+    try {
+      await notificationService.markCRNotificationRead(user.id, undefined, true)
+    } catch {
+      loadCrNotifications(true)
+    }
+  }
 
   // Task Details Editing State
   const [isEditingDueDate, setIsEditingDueDate] = useState<boolean>(false)
@@ -1374,6 +1444,17 @@ export const DashboardPage: React.FC = () => {
         <Header
           onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
           onOpenProfile={handleOpenProfile}
+          notifications={crNotifications}
+          unreadCount={crUnreadCount}
+          isLoadingNotifications={isLoadingCrNotifications}
+          onMarkNotificationRead={handleMarkCrNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllCrNotificationsRead}
+          onSelectNotification={(notif) => {
+            if (notif.taskId) {
+              handleSelectTask(notif.taskId, 'grid')
+            }
+          }}
+          onRefreshNotifications={() => loadCrNotifications(true)}
         />
 
         <main className="flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 space-y-6">
@@ -1815,6 +1896,7 @@ export const DashboardPage: React.FC = () => {
                   {/* Existing Roll Number Grid (Task-Specific Data) */}
                   <RollNumberGrid
                     students={currentTaskStudents}
+                    taskName={selectedTask.name}
                     onToggleStudent={handleToggleStudent}
                     updatingStudentId={updatingStudentId}
                     selectedStudent={selectedStudent}

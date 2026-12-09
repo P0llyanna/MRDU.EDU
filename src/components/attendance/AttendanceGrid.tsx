@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react'
-import { Search, Filter } from 'lucide-react'
-import type { AttendanceFilter, AttendanceStatus, AttendanceStudent } from '../../types/attendance'
+import React, { useEffect, useMemo, useState } from 'react'
+import { Search, Filter, Copy, Check, AlertCircle } from 'lucide-react'
+import type { AttendanceFilter, AttendanceSessionType, AttendanceStatus, AttendanceStudent } from '../../types/attendance'
 import { getGridRollNumber, matchesRollNumberSearch, sortStudentsByRollNumberGridOrder } from '../../utils/rollNumber'
+import { copyTextToClipboard } from '../../utils/clipboardRollNumbers'
+import { formatAttendanceForClipboard } from '../../utils/clipboardAttendance'
 
 interface AttendanceGridProps {
   students: AttendanceStudent[]
@@ -9,6 +11,8 @@ interface AttendanceGridProps {
   isReadOnly: boolean
   onTileClick?: (student: AttendanceStudent) => void
   classNameLabel?: string
+  attendanceDate?: string
+  sessionType?: AttendanceSessionType
 }
 
 export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
@@ -17,10 +21,32 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
   isReadOnly,
   onTileClick,
   classNameLabel,
+  attendanceDate,
+  sessionType,
 }) => {
   const [filter, setFilter] = useState<AttendanceFilter>('all')
   const [searchQuery, setSearchQuery] = useState('')
   const [hoveredStudentId, setHoveredStudentId] = useState<string | null>(null)
+  const [copyFeedback, setCopyFeedback] = useState<'idle' | 'copied' | 'error'>('idle')
+
+  useEffect(() => {
+    if (copyFeedback === 'idle') return
+    const timer = setTimeout(() => setCopyFeedback('idle'), 2500)
+    return () => clearTimeout(timer)
+  }, [copyFeedback])
+
+  const handleCopyAttendance = async () => {
+    if (!attendanceDate || !sessionType) return
+    const text = formatAttendanceForClipboard({
+      className: classNameLabel,
+      attendanceDate,
+      sessionType,
+      students,
+      statusMap,
+    })
+    const ok = await copyTextToClipboard(text)
+    setCopyFeedback(ok ? 'copied' : 'error')
+  }
 
   const sortedStudents = useMemo(
     () => sortStudentsByRollNumberGridOrder(students),
@@ -116,8 +142,67 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
               Absent ({counts.absent})
             </button>
           </div>
+
+          {attendanceDate && sessionType && (
+            <button
+              type="button"
+              onClick={handleCopyAttendance}
+              disabled={students.length === 0}
+              aria-label="Copy Attendance"
+              title="Copy formatted attendance summary to clipboard"
+              className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
+                copyFeedback === 'copied'
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                  : copyFeedback === 'error'
+                  ? 'bg-rose-50 border-rose-300 text-rose-700'
+                  : 'bg-white hover:bg-slate-50 border-slate-200 hover:border-slate-300 text-slate-700 shadow-2xs'
+              }`}
+            >
+              {copyFeedback === 'copied' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span>Copied!</span>
+                </>
+              ) : copyFeedback === 'error' ? (
+                <>
+                  <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                  <span>Copy Failed</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>Copy Attendance</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Clipboard Feedback Toast */}
+      {copyFeedback !== 'idle' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:max-w-sm z-50 px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-bottom-4 duration-200 ${
+            copyFeedback === 'copied'
+              ? 'bg-emerald-950 text-white border-emerald-700'
+              : 'bg-rose-950 text-white border-rose-700'
+          }`}
+        >
+          {copyFeedback === 'copied' ? (
+            <>
+              <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>Attendance summary copied to clipboard.</span>
+            </>
+          ) : (
+            <>
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>Unable to access clipboard. Please allow clipboard permissions and try again.</span>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Roll Number Grid */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6">

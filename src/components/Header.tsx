@@ -3,15 +3,31 @@ import { Link, useNavigate } from 'react-router-dom'
 import { LogOut, User, Menu } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
 import { useAuth } from '../contexts/AuthContext'
+import { NotificationBell } from './NotificationBell'
+import type { AppNotification } from '../types/notifications'
 
 interface HeaderProps {
   onToggleMobileSidebar?: () => void
   onOpenProfile?: () => void
+  notifications?: AppNotification[]
+  unreadCount?: number
+  isLoadingNotifications?: boolean
+  onMarkNotificationRead?: (id: string) => void | Promise<void>
+  onMarkAllNotificationsRead?: () => void | Promise<void>
+  onSelectNotification?: (notification: AppNotification) => void
+  onRefreshNotifications?: () => void
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onToggleMobileSidebar,
   onOpenProfile,
+  notifications,
+  unreadCount = 0,
+  isLoadingNotifications = false,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onSelectNotification,
+  onRefreshNotifications,
 }) => {
   const navigate = useNavigate()
   const { user, profile, signOut } = useAuth()
@@ -49,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
             />
             <div>
               <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
-                CR Task Tracker
+                MRDU.EDU
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block">
                 Class Representative Management Dashboard
@@ -63,6 +79,19 @@ export const Header: React.FC<HeaderProps> = ({
 
           {user && (
             <>
+              {notifications && onMarkNotificationRead && onMarkAllNotificationsRead && onSelectNotification && (
+                <NotificationBell
+                  notifications={notifications}
+                  unreadCount={unreadCount}
+                  isLoading={isLoadingNotifications}
+                  onMarkAsRead={onMarkNotificationRead}
+                  onMarkAllRead={onMarkAllNotificationsRead}
+                  onSelectNotification={onSelectNotification}
+                  onRefresh={onRefreshNotifications}
+                  emptySubtitle="Pending submission alerts and completion updates from the last 3 days will appear here."
+                />
+              )}
+
               {/* Non-editable User Profile Status Element */}
               <button
                 type="button"

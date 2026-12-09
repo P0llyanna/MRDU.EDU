@@ -16,20 +16,20 @@ export const StudentGuidelines: React.FC<StudentGuidelinesProps> = ({
   return (
     <>
       <section
-        className="bg-white rounded-2xl p-5 border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4 select-none"
+        className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5 sm:gap-4 select-none"
         data-purpose="submission-guidelines"
       >
-        <div className="flex items-center space-x-3.5">
-          <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-            <Info className="w-5 h-5 text-emerald-600" />
+        <div className="flex items-start sm:items-center space-x-3 sm:space-x-3.5 min-w-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
+            <Info className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600" />
           </div>
-          <div>
+          <div className="min-w-0">
             <h4 className="text-xs sm:text-sm font-bold text-slate-800">
               Format Instructions &amp; Class Guidelines
             </h4>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
               Files must be named{' '}
-              <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] font-mono font-semibold text-slate-700">
+              <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] font-mono font-semibold text-slate-700 break-all sm:break-normal">
                 {rollNumber}_Subject_AssgnX.pdf
               </code>{' '}
               or shared via verified cloud link before the due date.
@@ -37,18 +37,18 @@ export const StudentGuidelines: React.FC<StudentGuidelinesProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center space-x-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto">
           <button
             type="button"
             onClick={() => setShowRulesModal(true)}
-            className="px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+            className="px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200 cursor-pointer whitespace-nowrap"
           >
             View Portal Rules
           </button>
           <button
             type="button"
             onClick={() => setShowHelpModal(true)}
-            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer"
+            className="px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
           >
             Ask CR Representative
           </button>

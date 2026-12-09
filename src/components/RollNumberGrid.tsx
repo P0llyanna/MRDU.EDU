@@ -1,11 +1,13 @@
 import React, { useState } from 'react'
 import type { Student } from '../types'
 import { StudentCircleButton } from './StudentCircleButton'
+import { CopyRollNumbersButton } from './CopyRollNumbersButton'
 import { Search, Filter, Eye, Pencil } from 'lucide-react'
 import { matchesRollNumberSearch, sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
 
 interface RollNumberGridProps {
   students: Student[]
+  taskName?: string
   onToggleStudent: (student: Student) => Promise<void>
   updatingStudentId: string | null
   selectedStudent: Student | null
@@ -21,6 +23,7 @@ type FilterType = 'all' | 'submitted' | 'pending'
 
 export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   students,
+  taskName = 'Task',
   onToggleStudent,
   updatingStudentId,
   selectedStudent,
@@ -34,21 +37,29 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<FilterType>('all')
 
-  const filteredStudents = sortStudentsByRollNumberGridOrder(
-    students.filter((student) => {
-      // Filter by search query (supports both canonical full roll number and shortened grid representation)
-      if (searchQuery.trim() !== '') {
-        const match = matchesRollNumberSearch(student.rollNumber, searchQuery)
-        if (!match) return false
-      }
+  const orderedStudents = sortStudentsByRollNumberGridOrder(students)
 
-      // Filter by submission status
-      if (statusFilter === 'submitted') return student.submitted
-      if (statusFilter === 'pending') return !student.submitted
+  const filteredStudents = orderedStudents.filter((student) => {
+    // Filter by search query (supports both canonical full roll number and shortened grid representation)
+    if (searchQuery.trim() !== '') {
+      const match = matchesRollNumberSearch(student.rollNumber, searchQuery)
+      if (!match) return false
+    }
 
-      return true
-    })
-  )
+    // Filter by submission status
+    if (statusFilter === 'submitted') return student.submitted
+    if (statusFilter === 'pending') return !student.submitted
+
+    return true
+  })
+
+  // Copy uses all matching students for the active tab (independent of search/pagination)
+  const copyTargetRolls =
+    statusFilter === 'submitted'
+      ? orderedStudents.filter((s) => s.submitted).map((s) => s.rollNumber)
+      : statusFilter === 'pending'
+      ? orderedStudents.filter((s) => !s.submitted).map((s) => s.rollNumber)
+      : []
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm space-y-0">
@@ -183,9 +194,17 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Pending
+                Not Submitted
               </button>
             </div>
+
+            {statusFilter !== 'all' && (
+              <CopyRollNumbersButton
+                statusTab={statusFilter}
+                taskName={taskName}
+                orderedRollNumbers={copyTargetRolls}
+              />
+            )}
           </div>
         </div>
 

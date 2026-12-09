@@ -5,6 +5,7 @@ import { supabase } from '../services/supabase'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
 import type { Database } from '../types/database'
 import { facultyService } from '../services/facultyService'
+import { notificationService } from '../services/notificationService'
 import { taskService, mapRowToTask, mapRowToSubmission, doesTaskMatchClass } from '../services/taskService'
 import { departmentStudentService } from '../services/departmentStudentService'
 import { departmentClassService } from '../services/departmentClassService'
@@ -12,12 +13,15 @@ import { StudentCircleButton } from '../components/StudentCircleButton'
 import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import { StatusLegend } from '../components/StatusLegend'
+import { NotificationBell } from '../components/NotificationBell'
+import { CopyRollNumbersButton } from '../components/CopyRollNumbersButton'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { FacultyAttendanceManager } from '../components/attendance/FacultyAttendanceManager'
 import { CustomDatePicker } from '../components/ui/CustomDatePicker'
 import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber } from '../utils/rollNumber'
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
+import type { AppNotification } from '../types/notifications'
 import type { Task, TaskSubmission, DepartmentStudent, Student } from '../types'
 import mrLogo from '../assets/MRlogo.png'
 
@@ -53,7 +57,7 @@ import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
 type FacultyNavSection = 'subject-tasks' | 'take-attendance' | 'fetch-attendance'
 
 export const FacultyDashboardPage: React.FC = () => {
-  const { facultyProfile, signOut } = useAuth()
+  const { user, facultyProfile, signOut } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
   // Authorized Dashboard Data
@@ -114,6 +118,7 @@ export const FacultyDashboardPage: React.FC = () => {
   // View Mode: Grid or Excel
   const [viewMode, setViewMode] = useState<'grid' | 'excel'>('grid')
   const [searchTerm, setSearchTerm] = useState<string>('')
+  const [gridStatusFilter, setGridStatusFilter] = useState<'all' | 'submitted' | 'pending'>('all')
 
   // View/Edit Mode control state
   const [gridMode, setGridMode] = useState<'view' | 'edit'>('view')
@@ -184,6 +189,86 @@ export const FacultyDashboardPage: React.FC = () => {
   const [selectedClassIdsForTask, setSelectedClassIdsForTask] = useState<string[]>([])
   const [createTaskError, setCreateTaskError] = useState<string | null>(null)
   const [isSubmittingTask, setIsSubmittingTask] = useState<boolean>(false)
+
+  // Notifications state
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [unreadCount, setUnreadCount] = useState<number>(0)
+  const [isLoadingNotifications, setIsLoadingNotifications] = useState<boolean>(false)
+
+  const loadFacultyNotifications = useCallback(async (silent = false) => {
+    if (!facultyProfile?.id) return
+    try {
+      if (!silent) setIsLoadingNotifications(true)
+      const res = await notificationService.getFacultyNotifications()
+      setNotifications(res.notifications || [])
+      setUnreadCount(res.unreadCount || 0)
+    } catch (err) {
+      console.warn('Failed to load faculty notifications:', err)
+    } finally {
+      if (!silent) setIsLoadingNotifications(false)
+    }
+  }, [facultyProfile?.id])
+
+  useEffect(() => {
+    if (!facultyProfile?.id) return
+    loadFacultyNotifications()
+
+    const channel = supabase
+      .channel(`faculty-notifications:${facultyProfile.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `faculty_id=eq.${facultyProfile.id}`,
+        },
+        () => {
+          loadFacultyNotifications(true)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(channel)
+    }
+  }, [facultyProfile?.id, loadFacultyNotifications])
+
+  const handleMarkFacultyNotificationRead = async (notificationId: string) => {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
+    )
+    setUnreadCount((prev) => Math.max(0, prev - 1))
+    try {
+      await notificationService.markFacultyNotificationRead(notificationId, false)
+    } catch {
+      loadFacultyNotifications(true)
+    }
+  }
+
+  const handleMarkAllFacultyNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+    setUnreadCount(0)
+    try {
+      await notificationService.markFacultyNotificationRead(undefined, true)
+    } catch {
+      loadFacultyNotifications(true)
+    }
+  }
+
+  const handleSelectFacultyNotification = (notif: AppNotification) => {
+    if (notif.classId && dashboardData?.classes) {
+      const targetClass = dashboardData.classes.find((c) => c.id === notif.classId)
+      if (targetClass) {
+        setSelectedDeptId(targetClass.departmentId)
+        setSelectedYearId(targetClass.yearId)
+        setSelectedClassId(targetClass.id)
+      }
+    }
+    if (notif.taskId) {
+      setSelectedTaskId(notif.taskId)
+    }
+  }
 
   // 1. Initial Load: Fetch ONLY authorized faculty data
   const loadAuthorizedData = useCallback(async () => {
@@ -551,6 +636,42 @@ export const FacultyDashboardPage: React.FC = () => {
     return tasks.find((t) => t.id === selectedTaskId) || null
   }, [tasks, selectedTaskId])
 
+  // Canonical roll-number lists for CopyRollNumbersButton (independent of search/filter)
+  const { orderedSubmittedRolls, orderedPendingRolls } = useMemo(() => {
+    const ordered = sortStudentsByRollNumberGridOrder(students)
+    if (!currentActiveTask) {
+      return { orderedSubmittedRolls: [] as string[], orderedPendingRolls: [] as string[] }
+    }
+    const submittedSet = new Set(
+      submissions
+        .filter((s) => s.taskId === currentActiveTask.id && s.submitted)
+        .map((s) => String(s.rollNumber ?? '').toUpperCase())
+    )
+    const submittedRolls: string[] = []
+    const pendingRolls: string[] = []
+    for (const std of ordered) {
+      if (submittedSet.has(String(std.rollNumber ?? '').toUpperCase())) {
+        submittedRolls.push(std.rollNumber)
+      } else {
+        pendingRolls.push(std.rollNumber)
+      }
+    }
+    return { orderedSubmittedRolls: submittedRolls, orderedPendingRolls: pendingRolls }
+  }, [students, submissions, currentActiveTask])
+
+  const gridFilteredStudents = useMemo(() => {
+    if (gridStatusFilter === 'all' || !currentActiveTask) return filteredStudents
+    const submittedSet = new Set(
+      submissions
+        .filter((s) => s.taskId === currentActiveTask.id && s.submitted)
+        .map((s) => String(s.rollNumber ?? '').toUpperCase())
+    )
+    return filteredStudents.filter((std) => {
+      const isSub = submittedSet.has(String(std.rollNumber ?? '').toUpperCase())
+      return gridStatusFilter === 'submitted' ? isSub : !isSub
+    })
+  }, [filteredStudents, gridStatusFilter, currentActiveTask, submissions])
+
   // Stats calculation based on current active coursework task
   const stats = useMemo(() => {
     const totalStudents = students.length
@@ -744,10 +865,10 @@ export const FacultyDashboardPage: React.FC = () => {
         setSelectedStudentForDetail((prev) =>
           prev
             ? {
-                ...prev,
-                submitted: true,
-                submissionDate: res.submissionDate,
-              }
+              ...prev,
+              submitted: true,
+              submissionDate: res.submissionDate,
+            }
             : null
         )
       }
@@ -988,7 +1109,7 @@ export const FacultyDashboardPage: React.FC = () => {
             classId: targetClass.id,
             classIds: [targetClass.id, targetClass.name],
           },
-          facultyProfile?.id || 'faculty'
+          user?.id || facultyProfile?.userId || ''
         )
         createdTasks.push(newTask)
       }
@@ -1009,9 +1130,8 @@ export const FacultyDashboardPage: React.FC = () => {
       const classNames = targetClasses.map((c) => c.name).join(', ')
       setToastMessage({
         type: 'success',
-        text: `Coursework task "${taskName.trim()}" published successfully for ${
-          isAllClassesForTask ? `all classes (${classNames})` : classNames
-        }.`,
+        text: `Coursework task "${taskName.trim()}" published successfully for ${isAllClassesForTask ? `all classes (${classNames})` : classNames
+          }.`,
       })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create task.'
@@ -1110,23 +1230,23 @@ export const FacultyDashboardPage: React.FC = () => {
     icon: React.ReactNode
     badge?: number
   }> = [
-    {
-      id: 'subject-tasks',
-      label: 'Subject Tasks',
-      icon: <BookOpen className="w-4 h-4 shrink-0" />,
-      badge: tasks.length,
-    },
-    {
-      id: 'take-attendance',
-      label: 'Take Attendance',
-      icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
-    },
-    {
-      id: 'fetch-attendance',
-      label: 'Fetch Attendance',
-      icon: <Search className="w-4 h-4 shrink-0" />,
-    },
-  ]
+      {
+        id: 'subject-tasks',
+        label: 'Subject Tasks',
+        icon: <BookOpen className="w-4 h-4 shrink-0" />,
+        badge: tasks.length,
+      },
+      {
+        id: 'take-attendance',
+        label: 'Take Attendance',
+        icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
+      },
+      {
+        id: 'fetch-attendance',
+        label: 'Fetch Attendance',
+        icon: <Search className="w-4 h-4 shrink-0" />,
+      },
+    ]
 
   const renderSidebarContent = () => (
     <div className="p-4 space-y-5 flex-1 overflow-y-auto select-none">
@@ -1170,11 +1290,10 @@ export const FacultyDashboardPage: React.FC = () => {
                 setIsMobileSidebarOpen(false)
               }}
               aria-current={isActive ? 'page' : undefined}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
-                isActive
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${isActive
                   ? 'text-white bg-emerald-600 shadow-sm'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
+                }`}
             >
               <span className="flex items-center gap-2.5 min-w-0">
                 {item.icon}
@@ -1182,9 +1301,8 @@ export const FacultyDashboardPage: React.FC = () => {
               </span>
               {item.badge !== undefined && (
                 <span
-                  className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                    isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
+                  className={`text-xs px-2 py-0.5 rounded-full font-bold ${isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
                 >
                   {item.badge}
                 </span>
@@ -1226,6 +1344,16 @@ export const FacultyDashboardPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            <NotificationBell
+              notifications={notifications}
+              unreadCount={unreadCount}
+              isLoading={isLoadingNotifications}
+              onMarkAsRead={handleMarkFacultyNotificationRead}
+              onMarkAllRead={handleMarkAllFacultyNotificationsRead}
+              onSelectNotification={handleSelectFacultyNotification}
+              onRefresh={() => loadFacultyNotifications(true)}
+            />
+
             <button
               type="button"
               onClick={() => {
@@ -1291,823 +1419,885 @@ export const FacultyDashboardPage: React.FC = () => {
 
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
-        {/* Security Warning if user tried unauthorized access */}
-        {unauthorizedAccessAttempt && (
-          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs leading-relaxed shadow-xs">
-            <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <strong className="block font-bold">Access Restricted</strong>
-              <span>{unauthorizedAccessAttempt} You may only view coursework and students for your explicitly assigned subjects and classes.</span>
+          {/* Security Warning if user tried unauthorized access */}
+          {unauthorizedAccessAttempt && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs leading-relaxed shadow-xs">
+              <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="block font-bold">Access Restricted</strong>
+                <span>{unauthorizedAccessAttempt} You may only view coursework and students for your explicitly assigned subjects and classes.</span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Take Attendance / Fetch Attendance (kept mounted so locks & realtime sync persist across tab switches) */}
-        {facultyProfile?.id && (
-          <div className={activeSection === 'subject-tasks' ? 'hidden' : undefined}>
-            <FacultyAttendanceManager
-              facultyId={facultyProfile.id}
-              facultyName={facultyProfile.name}
-              defaultClassId={selectedClassId}
-              activeTab={activeSection === 'fetch-attendance' ? 'fetch' : 'take'}
-            />
-          </div>
-        )}
-
-        {/* Subject Tasks Section */}
-        {activeSection === 'subject-tasks' && (
-        <>
-        {/* Scope Selection Card */}
-        <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            <div>
-              <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
-                Assigned Teaching Scope
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Switch between your authorized departments, academic years, and classes.
-              </p>
+          {/* Take Attendance / Fetch Attendance (kept mounted so locks & realtime sync persist across tab switches) */}
+          {facultyProfile?.id && (
+            <div className={activeSection === 'subject-tasks' ? 'hidden' : undefined}>
+              <FacultyAttendanceManager
+                facultyId={facultyProfile.id}
+                facultyName={facultyProfile.name}
+                defaultClassId={selectedClassId}
+                activeTab={activeSection === 'fetch-attendance' ? 'fetch' : 'take'}
+              />
             </div>
+          )}
 
-            {/* Quick stats pills */}
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
-                <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                {dashboardData?.subjects.length || 0} Assigned Subjects
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
-                <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                {dashboardData?.classes.length || 0} Classes
-              </span>
-            </div>
-          </div>
+          {/* Subject Tasks Section */}
+          {activeSection === 'subject-tasks' && (
+            <>
+              {/* Scope Selection Card */}
+              <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
+                      Assigned Teaching Scope
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Switch between your authorized departments, academic years, and classes.
+                    </p>
+                  </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            {/* Department Selector */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Department
-              </label>
-              <select
-                value={selectedDeptId || ''}
-                onChange={(e) => {
-                  const newDept = e.target.value
-                  const deptYears = (dashboardData?.years || []).filter((y) => y.departmentId === newDept)
-                  const newYr = deptYears[0]?.id || null
-                  const deptSubs = (dashboardData?.subjects || []).filter(
-                    (s) => s.departmentId === newDept && s.yearId === newYr
-                  )
-                  const newSub = deptSubs[0]?.id || null
-                  const deptClasses = (dashboardData?.classes || []).filter(
-                    (c) => c.departmentId === newDept && c.yearId === newYr
-                  )
-                  const newCls = deptClasses[0]?.id || null
-                  updateSelections(newDept, newYr, newSub, newCls)
-                }}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                {(dashboardData?.departments || []).map((dept) => (
-                  <option key={dept.id} value={dept.id}>
-                    {dept.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Academic Year Selector */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Academic Year
-              </label>
-              <select
-                value={selectedYearId || ''}
-                onChange={(e) => {
-                  const newYr = e.target.value
-                  const yrSubs = (dashboardData?.subjects || []).filter(
-                    (s) => s.departmentId === selectedDeptId && s.yearId === newYr
-                  )
-                  const newSub = yrSubs[0]?.id || null
-                  const yrClasses = (dashboardData?.classes || []).filter(
-                    (c) => c.departmentId === selectedDeptId && c.yearId === newYr
-                  )
-                  const newCls = yrClasses[0]?.id || null
-                  updateSelections(selectedDeptId, newYr, newSub, newCls)
-                }}
-                disabled={availableYears.length === 0}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
-              >
-                {availableYears.map((yr) => (
-                  <option key={yr.id} value={yr.id}>
-                    {yr.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Subject Selector */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Subject
-              </label>
-              <select
-                value={selectedSubjectId || ''}
-                onChange={(e) => {
-                  updateSelections(selectedDeptId, selectedYearId, e.target.value, selectedClassId)
-                }}
-                disabled={availableSubjects.length === 0}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
-              >
-                {availableSubjects.map((sub) => (
-                  <option key={sub.id} value={sub.id}>
-                    {sub.name} {sub.code ? `(${sub.code})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Class / Section Selector */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Section / Class
-              </label>
-              <select
-                value={selectedClassId || ''}
-                onChange={(e) => {
-                  updateSelections(selectedDeptId, selectedYearId, selectedSubjectId, e.target.value)
-                }}
-                disabled={availableClasses.length === 0}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
-              >
-                {availableClasses.map((cls) => (
-                  <option key={cls.id} value={cls.id}>
-                    {cls.name} ({cls.studentCount || 0} students)
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </section>
-
-        {/* Content Display: Subject Details & Student Submission Grid */}
-        {currentSubject ? (
-          <section className="space-y-4 sm:space-y-6">
-            {/* Subject & Class Banner Card */}
-            <div className="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-8 shadow-sm">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <span className="px-2.5 py-1 rounded-xl bg-white/20 backdrop-blur-xs text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-100">
-                      {currentDept?.name || 'Department'}
+                  {/* Quick stats pills */}
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
+                      <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      {dashboardData?.subjects.length || 0} Assigned Subjects
                     </span>
-                    {currentSubject.code && (
-                      <span className="px-2.5 py-1 rounded-xl bg-emerald-500/30 text-[11px] sm:text-xs font-mono font-bold text-white">
-                        {currentSubject.code}
-                      </span>
-                    )}
-                    {currentClass && (
-                      <span className="px-2.5 py-1 rounded-xl bg-white/10 text-[11px] sm:text-xs font-medium text-emerald-100">
-                        Class: {currentClass.name}
-                      </span>
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
+                      <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      {dashboardData?.classes.length || 0} Classes
+                    </span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  {/* Department Selector */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Department
+                    </label>
+                    <select
+                      value={selectedDeptId || ''}
+                      onChange={(e) => {
+                        const newDept = e.target.value
+                        const deptYears = (dashboardData?.years || []).filter((y) => y.departmentId === newDept)
+                        const newYr = deptYears[0]?.id || null
+                        const deptSubs = (dashboardData?.subjects || []).filter(
+                          (s) => s.departmentId === newDept && s.yearId === newYr
+                        )
+                        const newSub = deptSubs[0]?.id || null
+                        const deptClasses = (dashboardData?.classes || []).filter(
+                          (c) => c.departmentId === newDept && c.yearId === newYr
+                        )
+                        const newCls = deptClasses[0]?.id || null
+                        updateSelections(newDept, newYr, newSub, newCls)
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    >
+                      {(dashboardData?.departments || []).map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Academic Year Selector */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Academic Year
+                    </label>
+                    <select
+                      value={selectedYearId || ''}
+                      onChange={(e) => {
+                        const newYr = e.target.value
+                        const yrSubs = (dashboardData?.subjects || []).filter(
+                          (s) => s.departmentId === selectedDeptId && s.yearId === newYr
+                        )
+                        const newSub = yrSubs[0]?.id || null
+                        const yrClasses = (dashboardData?.classes || []).filter(
+                          (c) => c.departmentId === selectedDeptId && c.yearId === newYr
+                        )
+                        const newCls = yrClasses[0]?.id || null
+                        updateSelections(selectedDeptId, newYr, newSub, newCls)
+                      }}
+                      disabled={availableYears.length === 0}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
+                    >
+                      {availableYears.map((yr) => (
+                        <option key={yr.id} value={yr.id}>
+                          {yr.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Subject Selector */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Subject
+                    </label>
+                    <select
+                      value={selectedSubjectId || ''}
+                      onChange={(e) => {
+                        updateSelections(selectedDeptId, selectedYearId, e.target.value, selectedClassId)
+                      }}
+                      disabled={availableSubjects.length === 0}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
+                    >
+                      {availableSubjects.map((sub) => (
+                        <option key={sub.id} value={sub.id}>
+                          {sub.name} {sub.code ? `(${sub.code})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Class / Section Selector */}
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                      Section / Class
+                    </label>
+                    <select
+                      value={selectedClassId || ''}
+                      onChange={(e) => {
+                        updateSelections(selectedDeptId, selectedYearId, selectedSubjectId, e.target.value)
+                      }}
+                      disabled={availableClasses.length === 0}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-50"
+                    >
+                      {availableClasses.map((cls) => (
+                        <option key={cls.id} value={cls.id}>
+                          {cls.name} ({cls.studentCount || 0} students)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </section>
+
+              {/* Content Display: Subject Details & Student Submission Grid */}
+              {currentSubject ? (
+                <section className="space-y-4 sm:space-y-6">
+                  {/* Subject & Class Banner Card */}
+                  <div className="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-8 shadow-sm">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+                      <div className="space-y-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                          <span className="px-2.5 py-1 rounded-xl bg-white/20 backdrop-blur-xs text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-100">
+                            {currentDept?.name || 'Department'}
+                          </span>
+                          {currentSubject.code && (
+                            <span className="px-2.5 py-1 rounded-xl bg-emerald-500/30 text-[11px] sm:text-xs font-mono font-bold text-white">
+                              {currentSubject.code}
+                            </span>
+                          )}
+                          {currentClass && (
+                            <span className="px-2.5 py-1 rounded-xl bg-white/10 text-[11px] sm:text-xs font-medium text-emerald-100">
+                              Class: {currentClass.name}
+                            </span>
+                          )}
+                        </div>
+                        <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight break-words">
+                          {currentSubject.name}
+                        </h1>
+                        <p className="text-xs text-emerald-100/80 max-w-xl leading-relaxed">
+                          Viewing coursework assignments and student submission compliance for your assigned section.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAllClassesForTask(true)
+                            setSelectedClassIdsForTask(eligibleClassesForTask.map((c) => c.id))
+                            setCreateTaskError(null)
+                            setTaskName('')
+                            setTaskDescription('')
+                            setTaskDueDate(getCurrentDateFormatted())
+                            setIsCreateTaskModalOpen(true)
+                          }}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-xs shadow-sm transition-all cursor-pointer"
+                        >
+                          <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
+                          <span>Create Coursework Task</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExportCSV}
+                          disabled={students.length === 0}
+                          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700/60 hover:bg-emerald-700 text-white font-semibold text-xs border border-emerald-500/40 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <FileSpreadsheet className="w-4 h-4 shrink-0" />
+                          <span>Export Excel / CSV</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Statistics Overview */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mt-5 sm:mt-6 pt-5 sm:pt-6 border-t border-emerald-700/50">
+                      <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                        <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Total Students</span>
+                        <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalStudents}</p>
+                      </div>
+                      <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                        <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Coursework Tasks</span>
+                        <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalTasks}</p>
+                      </div>
+                      <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                        <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Submitted</span>
+                        <p className="text-xl sm:text-2xl font-extrabold mt-1 text-emerald-300">{stats.submittedCount}</p>
+                      </div>
+                      <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                        <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Completion Rate</span>
+                        <div className="flex items-center gap-2 mt-1">
+                          <p className="text-xl sm:text-2xl font-extrabold">{stats.percentage}%</p>
+                          <div className="flex-1 bg-white/20 rounded-full h-2 overflow-hidden min-w-[32px]">
+                            <div
+                              className="bg-emerald-400 h-full rounded-full transition-all duration-500"
+                              style={{ width: `${stats.percentage}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Coursework Tasks Bar */}
+                  <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          Subject Tasks ({tasks.length})
+                        </h3>
+                        <span className="text-[11px] text-slate-400">
+                          Shared between CR &amp; Faculty
+                        </span>
+                      </div>
+
+                      {currentActiveTask && (
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                          <button
+                            type="button"
+                            onClick={() => openEditTaskModal(currentActiveTask)}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <span>Edit Active Task</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTask(currentActiveTask)}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer"
+                            title="Delete this task"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            <span>Delete Task</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {tasks.length === 0 ? (
+                      <div className="py-4 text-center text-slate-500 text-xs space-y-1">
+                        <p className="font-semibold text-slate-700">No coursework tasks created for this subject yet.</p>
+                        <p className="text-[11px]">Click "Create Coursework Task" above to publish a task for both CR and Faculty.</p>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2.5 overflow-x-auto pb-1 pt-1 no-scrollbar">
+                        {tasks.map((t) => {
+                          const isSelected = currentActiveTask?.id === t.id
+                          const taskSubs = submissions.filter((s) => s.taskId === t.id && s.submitted).length
+                          return (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedTaskId((prev) => (prev === t.id ? null : t.id))
+                                setSelectedStudentForDetail(null)
+                              }}
+                              className={`shrink-0 text-left px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer ${isSelected
+                                  ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/20 shadow-xs'
+                                  : 'bg-slate-50/70 hover:bg-slate-100 border-slate-200 text-slate-700'
+                                }`}
+                            >
+                              <div className="flex items-center gap-2">
+                                <span className={`text-xs font-bold truncate max-w-[200px] ${isSelected ? 'text-emerald-950' : 'text-slate-800'}`}>
+                                  {t.name}
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isSelected
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-slate-200 text-slate-700'
+                                    }`}
+                                >
+                                  {taskSubs}/{students.length}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
+                                {t.dueDate && (
+                                  <span className="flex items-center gap-1 font-medium">
+                                    <Calendar className="w-3 h-3 text-slate-400" />
+                                    Due {formatDisplayDate(t.dueDate)}
+                                  </span>
+                                )}
+                                {t.assignedTo && (
+                                  <span className="truncate max-w-[120px] font-medium text-slate-500">
+                                    • {t.assignedTo}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          )
+                        })}
+                      </div>
                     )}
                   </div>
-                  <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight break-words">
-                    {currentSubject.name}
-                  </h1>
-                  <p className="text-xs text-emerald-100/80 max-w-xl leading-relaxed">
-                    Viewing coursework assignments and student submission compliance for your assigned section.
+
+                  {/* Task Analytics Panel for the Selected Task */}
+                  {tasks.length === 0 ? (
+                    <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
+                      <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
+                      <h4 className="text-sm font-bold text-slate-800">No Coursework Tasks Created</h4>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        There are no coursework tasks for {currentSubject.name} yet. Click &quot;Create Coursework Task&quot; above to publish an assignment and track student submissions.
+                      </p>
+                    </div>
+                  ) : !currentActiveTask ? (
+                    <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
+                      <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
+                      <h4 className="text-sm font-bold text-slate-800">Select a Coursework Task</h4>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        Click any coursework task above to open its task analysis and student submission grid.
+                      </p>
+                    </div>
+                  ) : students.length === 0 ? (
+                    <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
+                      <Users className="w-10 h-10 text-slate-300 mx-auto" />
+                      <h4 className="text-sm font-bold text-slate-800">No Students Enrolled</h4>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto">
+                        No student records were found enrolled in class {currentClass?.name || 'this selection'}. Task analytics will appear once students are enrolled.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-6">
+                      {/* Panel Header */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-slate-100">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              <BarChart3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                              Selected Task Analytics
+                            </span>
+                            {currentActiveTask.dueDate && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                                Due: {formatDisplayDate(currentActiveTask.dueDate)}
+                              </span>
+                            )}
+                            {currentActiveTask.assignedTo && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
+                                <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
+                                Submit to: {getSubmitTo(currentActiveTask.assignedTo)}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-base sm:text-xl font-black text-slate-900 tracking-tight break-words">
+                            {currentActiveTask.name}
+                          </h3>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditTaskModal(currentActiveTask)}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shadow-2xs"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                            <span>Edit Active Task</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteTask(currentActiveTask)}
+                            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer shadow-2xs"
+                            title="Delete this task"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                            <span>Delete Task</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* 4 Metric Summary Cards */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                        {/* Metric 1: Total Students */}
+                        <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              Total Students
+                            </p>
+                            <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                              {stats.totalStudents}
+                            </p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              In {currentClass?.name || 'Class'}
+                            </p>
+                          </div>
+                          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
+                            <Users className="w-5 h-5" />
+                          </div>
+                        </div>
+
+                        {/* Metric 2: Submitted */}
+                        <div className="bg-emerald-50/50 rounded-2xl p-4 border border-emerald-200/80 flex items-center justify-between">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                              Students Submitted
+                            </p>
+                            <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">
+                              {stats.submittedCount}
+                            </p>
+                            <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
+                              {stats.percentage}% of class
+                            </p>
+                          </div>
+                          <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-xs shadow-emerald-500/20 shrink-0">
+                            <CheckCircle2 className="w-5 h-5" />
+                          </div>
+                        </div>
+
+                        {/* Metric 3: Pending */}
+                        <div className="bg-amber-50/40 rounded-2xl p-4 border border-amber-200/80 flex items-center justify-between">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+                              Students Pending
+                            </p>
+                            <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-1">
+                              {stats.pendingCount}
+                            </p>
+                            <p className="text-[11px] text-amber-600 font-medium mt-0.5">
+                              Awaiting submission
+                            </p>
+                          </div>
+                          <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center border border-amber-200 shrink-0">
+                            <Clock className="w-5 h-5" />
+                          </div>
+                        </div>
+
+                        {/* Metric 4: Latest Submission */}
+                        <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              Latest Submission
+                            </p>
+                            <p className="text-base sm:text-lg font-black text-slate-800 mt-1 truncate max-w-[150px]">
+                              {stats.latestSubmissionDate
+                                ? formatDisplayDate(stats.latestSubmissionDate)
+                                : 'None yet'}
+                            </p>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {stats.submittedCount > 0 ? 'Verified submission' : 'No records'}
+                            </p>
+                          </div>
+                          <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100 shrink-0">
+                            <Calendar className="w-5 h-5" />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="space-y-1.5 bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/80">
+                        <div className="flex items-center justify-between text-xs text-slate-600">
+                          <span className="font-semibold text-slate-700">Class Submission Rate</span>
+                          <span className="font-extrabold text-slate-900">
+                            {stats.percentage}% ({stats.submittedCount}/{stats.totalStudents})
+                          </span>
+                        </div>
+                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                          <div
+                            className="bg-emerald-500 h-full rounded-full transition-all duration-500 ease-out"
+                            style={{ width: `${stats.percentage}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Task Description / Question Rubric Display (Preserving whitespace & line breaks) */}
+                      {currentActiveTask.description && (
+                        <div className="pt-2 border-t border-slate-100 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
+                            <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Task Description &amp; Questions</span>
+                          </div>
+                          <div className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 max-h-64 overflow-y-auto select-text font-sans">
+                            {currentActiveTask.description}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Student Submission Controls & Grid — visible ONLY when a specific task is explicitly selected */}
+                  {currentActiveTask && (
+                    <>
+                      {/* Submission Status Legend Bar (with Date Selector & Uncheck Toggle) */}
+                      <StatusLegend
+                        selectedDate={selectedDate}
+                        onDateChange={(d) => setSelectedDate(d)}
+                        isUncheckEnabled={uncheckWithoutConfirmation}
+                        onToggleUncheck={(enabled) => setUncheckWithoutConfirmation(enabled)}
+                      />
+
+                      {/* View/Edit Mode Bar (Unified Layout & Mode Controls) */}
+                      <ViewEditModeBar
+                        taskViewMode={viewMode}
+                        onTaskViewModeChange={(mode) => setViewMode(mode)}
+                        gridMode={gridMode}
+                        onModeChange={(mode) => setGridMode(mode)}
+                        uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                        onToggleUncheckWithoutConfirmation={(enabled) =>
+                          setUncheckWithoutConfirmation(enabled)
+                        }
+                      />
+
+                      {/* Search and Student Count Bar */}
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
+                        <div className="flex items-center gap-2 text-xs text-slate-500">
+                          <span>
+                            Showing <strong>{filteredStudents.length}</strong> of{' '}
+                            <strong>{students.length}</strong> students in{' '}
+                            <strong>{currentClass?.name || 'class'}</strong>
+                          </span>
+                          {currentActiveTask && (
+                            <span className="hidden sm:inline text-slate-400">
+                              • Selected Task: <strong className="text-slate-700">{currentActiveTask.name}</strong>
+                            </span>
+                          )}
+                        </div>
+                        <div className="relative w-full sm:w-72">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            placeholder="Search roll number or name..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Students Display */}
+                      {isLoadingContent ? (
+                        <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center">
+                          <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mx-auto mb-2" />
+                          <p className="text-xs text-slate-500">Loading student records and submissions...</p>
+                        </div>
+                      ) : filteredStudents.length === 0 ? (
+                        <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
+                          <Users className="w-12 h-12 text-slate-300 mx-auto" />
+                          <h3 className="text-base font-bold text-slate-800">No students enrolled in this selection</h3>
+                          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                            There are no student records currently enrolled in class {currentClass?.name || 'this selection'}.
+                          </p>
+                        </div>
+                      ) : viewMode === 'grid' ? (
+                        /* GRID MODE WITH CIRCLE BUTTONS */
+                        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500 border-b border-slate-100 pb-3">
+                            <div className="leading-relaxed">
+                              <span>
+                                Showing <strong>{gridFilteredStudents.length}</strong> of{' '}
+                                <strong>{filteredStudents.length}</strong> students enrolled in{' '}
+                                <strong>{currentClass?.name || 'class'}</strong>
+                              </span>
+                              {currentActiveTask && (
+                                <span className="block sm:inline sm:ml-2 text-slate-400">
+                                  (Active Task: <strong className="text-slate-700">{currentActiveTask.name}</strong>)
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+                              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                                <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 border border-emerald-600 inline-block" />
+                                Submitted ({stats.submittedCount})
+                              </span>
+                              <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+                                <span className="w-3.5 h-3.5 rounded-full bg-white border-2 border-slate-300 inline-block" />
+                                Pending ({stats.pendingCount})
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Status Filter & Direct Roll Number Copy Controls */}
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                            <div className="flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs font-semibold w-full sm:w-auto">
+                              <button
+                                type="button"
+                                onClick={() => setGridStatusFilter('all')}
+                                className={`flex-1 sm:flex-none px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center ${
+                                  gridStatusFilter === 'all'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                All ({students.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGridStatusFilter('submitted')}
+                                className={`flex-1 sm:flex-none px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center ${
+                                  gridStatusFilter === 'submitted'
+                                    ? 'bg-emerald-500 text-white shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Submitted ({stats.submittedCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setGridStatusFilter('pending')}
+                                className={`flex-1 sm:flex-none px-2.5 py-1 rounded-lg transition-colors cursor-pointer text-center ${
+                                  gridStatusFilter === 'pending'
+                                    ? 'bg-white text-slate-900 shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Not Submitted ({stats.pendingCount})
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {(gridStatusFilter === 'all' || gridStatusFilter === 'submitted') && (
+                                <CopyRollNumbersButton
+                                  statusTab="submitted"
+                                  taskName={currentActiveTask?.name || 'Task'}
+                                  orderedRollNumbers={orderedSubmittedRolls}
+                                />
+                              )}
+                              {(gridStatusFilter === 'all' || gridStatusFilter === 'pending') && (
+                                <CopyRollNumbersButton
+                                  statusTab="pending"
+                                  taskName={currentActiveTask?.name || 'Task'}
+                                  orderedRollNumbers={orderedPendingRolls}
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Circle Buttons Grid */}
+                          {gridFilteredStudents.length === 0 ? (
+                            <div className="py-10 text-center text-slate-400">
+                              <Users className="w-8 h-8 mx-auto mb-2 text-slate-300" />
+                              <p className="text-xs font-medium">
+                                No students match the selected status filter.
+                              </p>
+                            </div>
+                          ) : (
+                          <div className="flex flex-wrap gap-3 sm:gap-6 justify-center sm:justify-start pt-1">
+                            {gridFilteredStudents.map((std) => {
+                              const sub = currentActiveTask
+                                ? submissions.find(
+                                  (s) =>
+                                    s.taskId === currentActiveTask.id &&
+                                    String(s.rollNumber ?? '').toUpperCase() ===
+                                    String(std.rollNumber ?? '').toUpperCase()
+                                )
+                                : null
+                              const isSubmitted = !!sub?.submitted
+
+                              const studentObj: Student = {
+                                id: std.id || `student-${std.rollNumber}`,
+                                rollNumber: std.rollNumber,
+                                entryType: std.entryType,
+                                name: std.name,
+                                contact: std.contact,
+                                submitted: isSubmitted,
+                                submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
+                                classId: std.classId || null,
+                                createdAt: '',
+                                updatedAt: '',
+                              }
+
+                              return (
+                                <StudentCircleButton
+                                  key={std.id || std.rollNumber}
+                                  student={studentObj}
+                                  onToggle={handleToggleStudent}
+                                  isUpdating={updatingRollNumber === String(std.rollNumber)}
+                                  isSelected={selectedStudentForDetail?.rollNumber === std.rollNumber}
+                                  onSelect={(s) => setSelectedStudentForDetail(s)}
+                                  isReadOnly={gridMode === 'view'}
+                                  uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                                />
+                              )
+                            })}
+                          </div>
+                          )}
+
+                          {/* Student Detail Inspector Panel */}
+                          {selectedStudentForDetail && (
+                            <StudentDetailPanel
+                              student={selectedStudentForDetail}
+                              onClose={() => setSelectedStudentForDetail(null)}
+                              onToggleStatus={handleToggleStudent}
+                              isUpdating={updatingRollNumber === String(selectedStudentForDetail.rollNumber)}
+                              isReadOnly={gridMode === 'view'}
+                              uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                            />
+                          )}
+                        </div>
+                      ) : (
+                        /* EXCEL SPREADSHEET TABLE MODE */
+                        <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs whitespace-nowrap">
+                              <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
+                                <tr>
+                                  <th className="py-3 px-4">#</th>
+                                  <th className="py-3 px-4">Grid ID</th>
+                                  <th className="py-3 px-4">Roll Number</th>
+                                  <th className="py-3 px-4">Student Name</th>
+                                  <th className="py-3 px-4">Contact</th>
+                                  <th className="py-3 px-4">Entry Type</th>
+                                  <th className="py-3 px-4">Status</th>
+                                  <th className="py-3 px-4">Submission Date</th>
+                                  <th className="py-3 px-4 text-right">Action</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {filteredStudents.map((std, idx) => {
+                                  const sub = currentActiveTask
+                                    ? submissions.find(
+                                      (s) =>
+                                        s.taskId === currentActiveTask.id &&
+                                        String(s.rollNumber ?? '').toUpperCase() ===
+                                        String(std.rollNumber ?? '').toUpperCase()
+                                    )
+                                    : null
+                                  const isSubmitted = !!sub?.submitted
+                                  const gridLabel = getGridRollNumber(std.rollNumber, std.entryType)
+
+                                  const studentObj: Student = {
+                                    id: std.id || `student-${std.rollNumber}`,
+                                    rollNumber: std.rollNumber,
+                                    entryType: std.entryType,
+                                    name: std.name,
+                                    contact: std.contact,
+                                    submitted: isSubmitted,
+                                    submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
+                                    classId: std.classId || null,
+                                    createdAt: '',
+                                    updatedAt: '',
+                                  }
+
+                                  return (
+                                    <tr key={std.id} className="hover:bg-slate-50/60 transition-colors">
+                                      <td className="py-3 px-4 text-slate-400">{idx + 1}</td>
+                                      <td className="py-3 px-4">
+                                        <span className="px-2 py-1 rounded-lg bg-slate-100 font-mono font-bold text-slate-900">
+                                          {gridLabel}
+                                        </span>
+                                      </td>
+                                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                                        {std.rollNumber}
+                                      </td>
+                                      <td className="py-3 px-4 text-slate-700">{std.name || '—'}</td>
+                                      <td className="py-3 px-4 text-slate-500 font-mono">{std.contact || '—'}</td>
+                                      <td className="py-3 px-4 capitalize text-slate-500">
+                                        {std.entryType || 'Regular'}
+                                      </td>
+                                      <td className="py-3 px-4">
+                                        {isSubmitted ? (
+                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                            Submitted
+                                          </span>
+                                        ) : (
+                                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
+                                            <Clock className="w-3 h-3 text-slate-400" />
+                                            Pending
+                                          </span>
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-4 text-slate-500">
+                                        {sub?.submissionDate ? formatDisplayDate(sub.submissionDate) : '—'}
+                                      </td>
+                                      <td className="py-3 px-4 text-right">
+                                        {gridMode === 'view' ? (
+                                          <span
+                                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold select-none ${isSubmitted
+                                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                : 'bg-slate-100 text-slate-400 border border-slate-200'
+                                              }`}
+                                            title="View Mode is read-only. Switch to Edit Mode to check or uncheck."
+                                          >
+                                            {isSubmitted ? (
+                                              <>
+                                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                                <span>Submitted</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Clock className="w-3 h-3 text-slate-400" />
+                                                <span>Pending</span>
+                                              </>
+                                            )}
+                                          </span>
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleToggleStudent(studentObj)}
+                                            disabled={
+                                              !currentActiveTask || updatingRollNumber === String(std.rollNumber)
+                                            }
+                                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${isSubmitted
+                                                ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
+                                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                              }`}
+                                            title={isSubmitted ? 'Click to unmark submission' : 'Click to mark as submitted'}
+                                          >
+                                            {updatingRollNumber === String(std.rollNumber) ? (
+                                              <>
+                                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                                <span>Saving...</span>
+                                              </>
+                                            ) : isSubmitted ? (
+                                              <>
+                                                <RotateCcw className="w-3 h-3" />
+                                                <span>Unmark</span>
+                                              </>
+                                            ) : (
+                                              <>
+                                                <CheckCircle2 className="w-3 h-3" />
+                                                <span>Mark Submitted</span>
+                                              </>
+                                            )}
+                                          </button>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  )
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </section>
+              ) : (
+                <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
+                  <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
+                  <h3 className="text-base font-bold text-slate-800">No subjects assigned for this selection</h3>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    Please choose another department or academic year from your assigned list.
                   </p>
                 </div>
-
-                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAllClassesForTask(true)
-                      setSelectedClassIdsForTask(eligibleClassesForTask.map((c) => c.id))
-                      setCreateTaskError(null)
-                      setTaskName('')
-                      setTaskDescription('')
-                      setTaskDueDate(getCurrentDateFormatted())
-                      setIsCreateTaskModalOpen(true)
-                    }}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-xs shadow-sm transition-all cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
-                    <span>Create Coursework Task</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExportCSV}
-                    disabled={students.length === 0}
-                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700/60 hover:bg-emerald-700 text-white font-semibold text-xs border border-emerald-500/40 transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
-                    <span>Export Excel / CSV</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Statistics Overview */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mt-5 sm:mt-6 pt-5 sm:pt-6 border-t border-emerald-700/50">
-                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
-                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Total Students</span>
-                  <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalStudents}</p>
-                </div>
-                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
-                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Coursework Tasks</span>
-                  <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalTasks}</p>
-                </div>
-                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
-                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Submitted</span>
-                  <p className="text-xl sm:text-2xl font-extrabold mt-1 text-emerald-300">{stats.submittedCount}</p>
-                </div>
-                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
-                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Completion Rate</span>
-                  <div className="flex items-center gap-2 mt-1">
-                    <p className="text-xl sm:text-2xl font-extrabold">{stats.percentage}%</p>
-                    <div className="flex-1 bg-white/20 rounded-full h-2 overflow-hidden min-w-[32px]">
-                      <div
-                        className="bg-emerald-400 h-full rounded-full transition-all duration-500"
-                        style={{ width: `${stats.percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Coursework Tasks Bar */}
-            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                    Subject Tasks ({tasks.length})
-                  </h3>
-                  <span className="text-[11px] text-slate-400">
-                    Shared between CR &amp; Faculty
-                  </span>
-                </div>
-
-                {currentActiveTask && (
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                    <button
-                      type="button"
-                      onClick={() => openEditTaskModal(currentActiveTask)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Edit Active Task</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTask(currentActiveTask)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer"
-                      title="Delete this task"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                      <span>Delete Task</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {tasks.length === 0 ? (
-                <div className="py-4 text-center text-slate-500 text-xs space-y-1">
-                  <p className="font-semibold text-slate-700">No coursework tasks created for this subject yet.</p>
-                  <p className="text-[11px]">Click "Create Coursework Task" above to publish a task for both CR and Faculty.</p>
-                </div>
-              ) : (
-                <div className="flex items-center gap-2.5 overflow-x-auto pb-1 pt-1 no-scrollbar">
-                  {tasks.map((t) => {
-                    const isSelected = currentActiveTask?.id === t.id
-                    const taskSubs = submissions.filter((s) => s.taskId === t.id && s.submitted).length
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedTaskId((prev) => (prev === t.id ? null : t.id))
-                          setSelectedStudentForDetail(null)
-                        }}
-                        className={`shrink-0 text-left px-3.5 py-2.5 rounded-2xl border transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-emerald-50 border-emerald-300 ring-2 ring-emerald-500/20 shadow-xs'
-                            : 'bg-slate-50/70 hover:bg-slate-100 border-slate-200 text-slate-700'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className={`text-xs font-bold truncate max-w-[200px] ${isSelected ? 'text-emerald-950' : 'text-slate-800'}`}>
-                            {t.name}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              isSelected
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-200 text-slate-700'
-                            }`}
-                          >
-                            {taskSubs}/{students.length}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
-                          {t.dueDate && (
-                            <span className="flex items-center gap-1 font-medium">
-                              <Calendar className="w-3 h-3 text-slate-400" />
-                              Due {formatDisplayDate(t.dueDate)}
-                            </span>
-                          )}
-                          {t.assignedTo && (
-                            <span className="truncate max-w-[120px] font-medium text-slate-500">
-                              • {t.assignedTo}
-                            </span>
-                          )}
-                        </div>
-                      </button>
-                    )
-                  })}
-                </div>
               )}
-            </div>
-
-            {/* Task Analytics Panel for the Selected Task */}
-            {tasks.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
-                <BookOpen className="w-10 h-10 text-slate-300 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-800">No Coursework Tasks Created</h4>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  There are no coursework tasks for {currentSubject.name} yet. Click &quot;Create Coursework Task&quot; above to publish an assignment and track student submissions.
-                </p>
-              </div>
-            ) : !currentActiveTask ? (
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
-                <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-800">Select a Coursework Task</h4>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Click any coursework task above to open its task analysis and student submission grid.
-                </p>
-              </div>
-            ) : students.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-8 text-center space-y-2 shadow-xs">
-                <Users className="w-10 h-10 text-slate-300 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-800">No Students Enrolled</h4>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  No student records were found enrolled in class {currentClass?.name || 'this selection'}. Task analytics will appear once students are enrolled.
-                </p>
-              </div>
-            ) : (
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-6">
-                {/* Panel Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-slate-100">
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        <BarChart3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                        Selected Task Analytics
-                      </span>
-                      {currentActiveTask.dueDate && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
-                          Due: {formatDisplayDate(currentActiveTask.dueDate)}
-                        </span>
-                      )}
-                      {currentActiveTask.assignedTo && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-                          Submit to: {getSubmitTo(currentActiveTask.assignedTo)}
-                        </span>
-                      )}
-                    </div>
-                    <h3 className="text-base sm:text-xl font-black text-slate-900 tracking-tight break-words">
-                      {currentActiveTask.name}
-                    </h3>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openEditTaskModal(currentActiveTask)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shadow-2xs"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      <span>Edit Active Task</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTask(currentActiveTask)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer shadow-2xs"
-                      title="Delete this task"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-                      <span>Delete Task</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* 4 Metric Summary Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                  {/* Metric 1: Total Students */}
-                  <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Total Students
-                      </p>
-                      <p className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
-                        {stats.totalStudents}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        In {currentClass?.name || 'Class'}
-                      </p>
-                    </div>
-                    <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-100 shrink-0">
-                      <Users className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Metric 2: Submitted */}
-                  <div className="bg-emerald-50/50 rounded-2xl p-4 border border-emerald-200/80 flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-                        Students Submitted
-                      </p>
-                      <p className="text-2xl sm:text-3xl font-black text-emerald-700 mt-1">
-                        {stats.submittedCount}
-                      </p>
-                      <p className="text-[11px] text-emerald-600 font-medium mt-0.5">
-                        {stats.percentage}% of class
-                      </p>
-                    </div>
-                    <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shadow-xs shadow-emerald-500/20 shrink-0">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Metric 3: Pending */}
-                  <div className="bg-amber-50/40 rounded-2xl p-4 border border-amber-200/80 flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
-                        Students Pending
-                      </p>
-                      <p className="text-2xl sm:text-3xl font-black text-amber-700 mt-1">
-                        {stats.pendingCount}
-                      </p>
-                      <p className="text-[11px] text-amber-600 font-medium mt-0.5">
-                        Awaiting submission
-                      </p>
-                    </div>
-                    <div className="w-11 h-11 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center border border-amber-200 shrink-0">
-                      <Clock className="w-5 h-5" />
-                    </div>
-                  </div>
-
-                  {/* Metric 4: Latest Submission */}
-                  <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                        Latest Submission
-                      </p>
-                      <p className="text-base sm:text-lg font-black text-slate-800 mt-1 truncate max-w-[150px]">
-                        {stats.latestSubmissionDate
-                          ? formatDisplayDate(stats.latestSubmissionDate)
-                          : 'None yet'}
-                      </p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        {stats.submittedCount > 0 ? 'Verified submission' : 'No records'}
-                      </p>
-                    </div>
-                    <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center border border-purple-100 shrink-0">
-                      <Calendar className="w-5 h-5" />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Progress Bar */}
-                <div className="space-y-1.5 bg-slate-50/70 p-3.5 rounded-2xl border border-slate-200/80">
-                  <div className="flex items-center justify-between text-xs text-slate-600">
-                    <span className="font-semibold text-slate-700">Class Submission Rate</span>
-                    <span className="font-extrabold text-slate-900">
-                      {stats.percentage}% ({stats.submittedCount}/{stats.totalStudents})
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
-                    <div
-                      className="bg-emerald-500 h-full rounded-full transition-all duration-500 ease-out"
-                      style={{ width: `${stats.percentage}%` }}
-                    />
-                  </div>
-                </div>
-
-                {/* Task Description / Question Rubric Display (Preserving whitespace & line breaks) */}
-                {currentActiveTask.description && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-600">
-                      <FileText className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Task Description &amp; Questions</span>
-                    </div>
-                    <div className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 max-h-64 overflow-y-auto select-text font-sans">
-                      {currentActiveTask.description}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Student Submission Controls & Grid — visible ONLY when a specific task is explicitly selected */}
-            {currentActiveTask && (
-            <>
-            {/* Submission Status Legend Bar (with Date Selector & Uncheck Toggle) */}
-            <StatusLegend
-              selectedDate={selectedDate}
-              onDateChange={(d) => setSelectedDate(d)}
-              isUncheckEnabled={uncheckWithoutConfirmation}
-              onToggleUncheck={(enabled) => setUncheckWithoutConfirmation(enabled)}
-            />
-
-            {/* View/Edit Mode Bar (Unified Layout & Mode Controls) */}
-            <ViewEditModeBar
-              taskViewMode={viewMode}
-              onTaskViewModeChange={(mode) => setViewMode(mode)}
-              gridMode={gridMode}
-              onModeChange={(mode) => setGridMode(mode)}
-              uncheckWithoutConfirmation={uncheckWithoutConfirmation}
-              onToggleUncheckWithoutConfirmation={(enabled) =>
-                setUncheckWithoutConfirmation(enabled)
-              }
-            />
-
-            {/* Search and Student Count Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-3 sm:p-4 rounded-2xl border border-slate-200/80 shadow-xs">
-              <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span>
-                  Showing <strong>{filteredStudents.length}</strong> of{' '}
-                  <strong>{students.length}</strong> students in{' '}
-                  <strong>{currentClass?.name || 'class'}</strong>
-                </span>
-                {currentActiveTask && (
-                  <span className="hidden sm:inline text-slate-400">
-                    • Selected Task: <strong className="text-slate-700">{currentActiveTask.name}</strong>
-                  </span>
-                )}
-              </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search roll number or name..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
-
-            {/* Students Display */}
-            {isLoadingContent ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center">
-                <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mx-auto mb-2" />
-                <p className="text-xs text-slate-500">Loading student records and submissions...</p>
-              </div>
-            ) : filteredStudents.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
-                <Users className="w-12 h-12 text-slate-300 mx-auto" />
-                <h3 className="text-base font-bold text-slate-800">No students enrolled in this selection</h3>
-                <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                  There are no student records currently enrolled in class {currentClass?.name || 'this selection'}.
-                </p>
-              </div>
-            ) : viewMode === 'grid' ? (
-              /* GRID MODE WITH CIRCLE BUTTONS */
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500 border-b border-slate-100 pb-3">
-                  <div className="leading-relaxed">
-                    <span>
-                      Showing <strong>{filteredStudents.length}</strong> students enrolled in{' '}
-                      <strong>{currentClass?.name || 'class'}</strong>
-                    </span>
-                    {currentActiveTask && (
-                      <span className="block sm:inline sm:ml-2 text-slate-400">
-                        (Active Task: <strong className="text-slate-700">{currentActiveTask.name}</strong>)
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-3 sm:gap-4">
-                    <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-                      <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 border border-emerald-600 inline-block" />
-                      Submitted ({stats.submittedCount})
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-                      <span className="w-3.5 h-3.5 rounded-full bg-white border-2 border-slate-300 inline-block" />
-                      Pending ({stats.pendingCount})
-                    </span>
-                  </div>
-                </div>
-
-                {/* Circle Buttons Grid */}
-                <div className="flex flex-wrap gap-3 sm:gap-6 justify-center sm:justify-start pt-1">
-                  {filteredStudents.map((std) => {
-                    const sub = currentActiveTask
-                      ? submissions.find(
-                          (s) =>
-                            s.taskId === currentActiveTask.id &&
-                            String(s.rollNumber ?? '').toUpperCase() ===
-                              String(std.rollNumber ?? '').toUpperCase()
-                        )
-                      : null
-                    const isSubmitted = !!sub?.submitted
-
-                    const studentObj: Student = {
-                      id: std.id || `student-${std.rollNumber}`,
-                      rollNumber: std.rollNumber,
-                      entryType: std.entryType,
-                      name: std.name,
-                      contact: std.contact,
-                      submitted: isSubmitted,
-                      submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
-                      classId: std.classId || null,
-                      createdAt: '',
-                      updatedAt: '',
-                    }
-
-                    return (
-                      <StudentCircleButton
-                        key={std.id || std.rollNumber}
-                        student={studentObj}
-                        onToggle={handleToggleStudent}
-                        isUpdating={updatingRollNumber === String(std.rollNumber)}
-                        isSelected={selectedStudentForDetail?.rollNumber === std.rollNumber}
-                        onSelect={(s) => setSelectedStudentForDetail(s)}
-                        isReadOnly={gridMode === 'view'}
-                        uncheckWithoutConfirmation={uncheckWithoutConfirmation}
-                      />
-                    )
-                  })}
-                </div>
-
-                {/* Student Detail Inspector Panel */}
-                {selectedStudentForDetail && (
-                  <StudentDetailPanel
-                    student={selectedStudentForDetail}
-                    onClose={() => setSelectedStudentForDetail(null)}
-                    onToggleStatus={handleToggleStudent}
-                    isUpdating={updatingRollNumber === String(selectedStudentForDetail.rollNumber)}
-                    isReadOnly={gridMode === 'view'}
-                    uncheckWithoutConfirmation={uncheckWithoutConfirmation}
-                  />
-                )}
-              </div>
-            ) : (
-              /* EXCEL SPREADSHEET TABLE MODE */
-              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs whitespace-nowrap">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
-                      <tr>
-                        <th className="py-3 px-4">#</th>
-                        <th className="py-3 px-4">Grid ID</th>
-                        <th className="py-3 px-4">Roll Number</th>
-                        <th className="py-3 px-4">Student Name</th>
-                        <th className="py-3 px-4">Contact</th>
-                        <th className="py-3 px-4">Entry Type</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4">Submission Date</th>
-                        <th className="py-3 px-4 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {filteredStudents.map((std, idx) => {
-                        const sub = currentActiveTask
-                          ? submissions.find(
-                              (s) =>
-                                s.taskId === currentActiveTask.id &&
-                                String(s.rollNumber ?? '').toUpperCase() ===
-                                  String(std.rollNumber ?? '').toUpperCase()
-                            )
-                          : null
-                        const isSubmitted = !!sub?.submitted
-                        const gridLabel = getGridRollNumber(std.rollNumber, std.entryType)
-
-                        const studentObj: Student = {
-                          id: std.id || `student-${std.rollNumber}`,
-                          rollNumber: std.rollNumber,
-                          entryType: std.entryType,
-                          name: std.name,
-                          contact: std.contact,
-                          submitted: isSubmitted,
-                          submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
-                          classId: std.classId || null,
-                          createdAt: '',
-                          updatedAt: '',
-                        }
-
-                        return (
-                          <tr key={std.id} className="hover:bg-slate-50/60 transition-colors">
-                            <td className="py-3 px-4 text-slate-400">{idx + 1}</td>
-                            <td className="py-3 px-4">
-                              <span className="px-2 py-1 rounded-lg bg-slate-100 font-mono font-bold text-slate-900">
-                                {gridLabel}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                              {std.rollNumber}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">{std.name || '—'}</td>
-                            <td className="py-3 px-4 text-slate-500 font-mono">{std.contact || '—'}</td>
-                            <td className="py-3 px-4 capitalize text-slate-500">
-                              {std.entryType || 'Regular'}
-                            </td>
-                            <td className="py-3 px-4">
-                              {isSubmitted ? (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
-                                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                  Submitted
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600">
-                                  <Clock className="w-3 h-3 text-slate-400" />
-                                  Pending
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-slate-500">
-                              {sub?.submissionDate ? formatDisplayDate(sub.submissionDate) : '—'}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              {gridMode === 'view' ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold select-none ${
-                                    isSubmitted
-                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                      : 'bg-slate-100 text-slate-400 border border-slate-200'
-                                  }`}
-                                  title="View Mode is read-only. Switch to Edit Mode to check or uncheck."
-                                >
-                                  {isSubmitted ? (
-                                    <>
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                      <span>Submitted</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Clock className="w-3 h-3 text-slate-400" />
-                                      <span>Pending</span>
-                                    </>
-                                  )}
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleStudent(studentObj)}
-                                  disabled={
-                                    !currentActiveTask || updatingRollNumber === String(std.rollNumber)
-                                  }
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-                                    isSubmitted
-                                      ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
-                                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                                  }`}
-                                  title={isSubmitted ? 'Click to unmark submission' : 'Click to mark as submitted'}
-                                >
-                                  {updatingRollNumber === String(std.rollNumber) ? (
-                                    <>
-                                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                      <span>Saving...</span>
-                                    </>
-                                  ) : isSubmitted ? (
-                                    <>
-                                      <RotateCcw className="w-3 h-3" />
-                                      <span>Unmark</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      <span>Mark Submitted</span>
-                                    </>
-                                  )}
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
             </>
-            )}
-          </section>
-        ) : (
-          <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-3">
-            <BookOpen className="w-12 h-12 text-slate-300 mx-auto" />
-            <h3 className="text-base font-bold text-slate-800">No subjects assigned for this selection</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              Please choose another department or academic year from your assigned list.
-            </p>
-          </div>
-        )}
-        </>
-        )}
+          )}
         </main>
       </div>
 
@@ -2269,11 +2459,10 @@ export const FacultyDashboardPage: React.FC = () => {
                   <span className="text-[11px] font-semibold text-slate-500">
                     {isAllClassesForTask
                       ? `All classes (${eligibleClassesForTask.length})`
-                      : `${
-                          eligibleClassesForTask.filter((c) =>
-                            selectedClassIdsForTask.includes(c.id)
-                          ).length
-                        } of ${eligibleClassesForTask.length} selected`}
+                      : `${eligibleClassesForTask.filter((c) =>
+                        selectedClassIdsForTask.includes(c.id)
+                      ).length
+                      } of ${eligibleClassesForTask.length} selected`}
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500">
@@ -2292,30 +2481,27 @@ export const FacultyDashboardPage: React.FC = () => {
                       type="button"
                       id="create-for-all-classes"
                       onClick={handleToggleAllClasses}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                        isAllClassesForTask
+                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${isAllClassesForTask
                           ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-xs ring-1 ring-emerald-500/30'
                           : 'bg-slate-50/80 hover:bg-slate-100 border-slate-200 text-slate-700'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-2.5">
                         <div
-                          className={`w-4 h-4 rounded-md flex items-center justify-center border transition-colors ${
-                            isAllClassesForTask
+                          className={`w-4 h-4 rounded-md flex items-center justify-center border transition-colors ${isAllClassesForTask
                               ? 'bg-emerald-600 border-emerald-600 text-white'
                               : 'border-slate-300 bg-white'
-                          }`}
+                            }`}
                         >
                           {isAllClassesForTask && <Check className="w-3 h-3 stroke-[3]" />}
                         </div>
                         <span>All Classes</span>
                       </div>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                          isAllClassesForTask
+                        className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${isAllClassesForTask
                             ? 'bg-emerald-200 text-emerald-800'
                             : 'bg-slate-200 text-slate-600'
-                        }`}
+                          }`}
                       >
                         {eligibleClassesForTask.length} {eligibleClassesForTask.length === 1 ? 'class' : 'classes'}
                       </span>
@@ -2332,18 +2518,16 @@ export const FacultyDashboardPage: React.FC = () => {
                             type="button"
                             id={`create-for-class-${cls.id}`}
                             onClick={() => handleToggleClassForTask(cls.id)}
-                            className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs text-left transition-all cursor-pointer ${
-                              isSelected
+                            className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs text-left transition-all cursor-pointer ${isSelected
                                 ? 'bg-emerald-50 border-emerald-500 text-emerald-900 shadow-xs ring-1 ring-emerald-500/30'
                                 : 'bg-slate-50/80 hover:bg-slate-100 border-slate-200 text-slate-700'
-                            }`}
+                              }`}
                           >
                             <div
-                              className={`w-3.5 h-3.5 rounded-md flex items-center justify-center border shrink-0 transition-colors ${
-                                isSelected
+                              className={`w-3.5 h-3.5 rounded-md flex items-center justify-center border shrink-0 transition-colors ${isSelected
                                   ? 'bg-emerald-600 border-emerald-600 text-white'
                                   : 'border-slate-300 bg-white'
-                              }`}
+                                }`}
                             >
                               {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
                             </div>
@@ -2670,13 +2854,12 @@ export const FacultyDashboardPage: React.FC = () => {
       {toastMessage && (
         <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:max-w-md z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
           <div
-            className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold ${
-              toastMessage.type === 'success'
+            className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold ${toastMessage.type === 'success'
                 ? 'bg-emerald-950 text-white border-emerald-700 shadow-emerald-950/20'
                 : toastMessage.type === 'warning'
-                ? 'bg-rose-950 text-white border-rose-700 shadow-rose-950/20'
-                : 'bg-slate-900 text-white border-slate-700 shadow-slate-950/20'
-            }`}
+                  ? 'bg-rose-950 text-white border-rose-700 shadow-rose-950/20'
+                  : 'bg-slate-900 text-white border-slate-700 shadow-slate-950/20'
+              }`}
           >
             {toastMessage.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
             {toastMessage.type === 'warning' && <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}

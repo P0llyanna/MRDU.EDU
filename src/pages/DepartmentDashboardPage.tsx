@@ -11,7 +11,9 @@ import {
 } from '../services/departmentStudentService'
 import { departmentSubjectService } from '../services/departmentSubjectService'
 import { authService } from '../services/authService'
+import { adminService } from '../services/adminService'
 import { DepartmentSidebar } from '../components/department/DepartmentSidebar'
+import { DepartmentFacultyTab } from '../components/department/DepartmentFacultyTab'
 import type {
   Department,
   AcademicYear,
@@ -20,6 +22,7 @@ import type {
   DepartmentStudent,
   StudentEntryType,
   Subject,
+  FacultyProfile,
 } from '../types'
 import type { CRProfile } from '../types/auth'
 import { validateRollNumberConfig, sortStudentsByRollNumberGridOrder } from '../utils/rollNumber'
@@ -56,6 +59,7 @@ import {
 } from 'lucide-react'
 
 type YearTab = 'students' | 'subjects' | 'classes'
+type DepartmentView = 'overview' | 'faculty'
 
 export const DepartmentDashboardPage: React.FC = () => {
   const { departmentId } = useParams<{ departmentId: string }>()
@@ -77,17 +81,26 @@ export const DepartmentDashboardPage: React.FC = () => {
 
   // URL search params sync
   const urlYear = searchParams.get('year')
-  const urlTab = searchParams.get('tab') as YearTab | null
+  const urlTab = searchParams.get('tab') as string | null
 
   // Navigation & View States
   const [selectedYearId, setSelectedYearId] = useState<string | null>(() => urlYear || null)
+  const [deptView, setDeptView] = useState<DepartmentView>(() => {
+    if (!urlYear && urlTab === 'faculty') return 'faculty'
+    return 'overview'
+  })
   const [yearActiveTab, setYearActiveTab] = useState<YearTab>(() => {
     if (urlTab && ['students', 'subjects', 'classes'].includes(urlTab)) {
-      return urlTab
+      return urlTab as YearTab
     }
     return 'students'
   })
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+
+  // Faculty State (for this department)
+  const [facultyList, setFacultyList] = useState<FacultyProfile[]>([])
+  const [isLoadingFaculty, setIsLoadingFaculty] = useState<boolean>(false)
+  const [facultyError, setFacultyError] = useState<string | null>(null)
 
   // Classes State (scoped to departmentId and selectedYearId)
   const [yearClasses, setYearClasses] = useState<DepartmentClass[]>([])
@@ -237,11 +250,26 @@ export const DepartmentDashboardPage: React.FC = () => {
     }
   }, [departmentId])
 
+  const loadFaculty = useCallback(async () => {
+    try {
+      setIsLoadingFaculty(true)
+      setFacultyError(null)
+      const data = await adminService.getFacultyList()
+      setFacultyList(data)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to load faculty accounts.'
+      setFacultyError(msg)
+    } finally {
+      setIsLoadingFaculty(false)
+    }
+  }, [])
+
   useEffect(() => {
     if ((isAdminDev || role === 'admin') && departmentId) {
       loadData()
+      loadFaculty()
     }
-  }, [isAdminDev, role, departmentId, loadData])
+  }, [isAdminDev, role, departmentId, loadData, loadFaculty])
 
   // Load Classes for the selected Year
   const loadClassesForYear = useCallback(async (deptId: string, yrId: string) => {
@@ -328,9 +356,22 @@ export const DepartmentDashboardPage: React.FC = () => {
 
   const handleSelectOverview = () => {
     setSelectedYearId(null)
+    setDeptView('overview')
     setSearchParams({}, { replace: true })
     setStudentPage(1)
   }
+
+  const handleSelectFaculty = () => {
+    setSelectedYearId(null)
+    setDeptView('faculty')
+    setSearchParams({ tab: 'faculty' }, { replace: true })
+    setStudentPage(1)
+  }
+
+  const deptFacultyCount = useMemo(() => {
+    if (!departmentId) return 0
+    return facultyList.filter((f) => f.departmentIds.includes(departmentId)).length
+  }, [facultyList, departmentId])
 
   const handleTabChange = (tab: YearTab) => {
     setYearActiveTab(tab)
@@ -1343,7 +1384,7 @@ export const DepartmentDashboardPage: React.FC = () => {
             />
             <div>
               <span className="font-extrabold text-xl tracking-tight text-slate-900 block">
-                CR Tracker Admin
+                MRDU.EDU Admin
               </span>
               <span className="text-xs text-slate-500 block">Restricted Administrator Portal</span>
             </div>
@@ -1514,7 +1555,7 @@ export const DepartmentDashboardPage: React.FC = () => {
               <div className="hidden sm:block">
                 <div className="flex items-center gap-2">
                   <span className="font-extrabold text-sm tracking-tight text-slate-900">
-                    CR Tracker Admin
+                    MRDU.EDU Admin
                   </span>
                   <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
                     {department.code || 'DEPT'}
@@ -1559,7 +1600,10 @@ export const DepartmentDashboardPage: React.FC = () => {
           department={department}
           years={years}
           selectedYearId={selectedYearId}
+          activeSection={deptView}
+          facultyCount={deptFacultyCount}
           onSelectOverview={handleSelectOverview}
+          onSelectFaculty={handleSelectFaculty}
           onSelectYear={handleSelectYear}
           onOpenAddYear={() => {
             setNewYearName('')
@@ -1585,11 +1629,19 @@ export const DepartmentDashboardPage: React.FC = () => {
               type="button"
               onClick={handleSelectOverview}
               className={`hover:text-slate-900 transition-colors cursor-pointer ${
-                selectedYearId === null ? 'font-bold text-slate-900' : 'font-medium'
+                selectedYearId === null && deptView === 'overview' ? 'font-bold text-slate-900' : 'font-medium'
               }`}
             >
               {department.name} ({department.code || 'DEPT'})
             </button>
+            {selectedYearId === null && deptView === 'faculty' && (
+              <>
+                <span className="text-slate-300">/</span>
+                <span className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  Faculty
+                </span>
+              </>
+            )}
             {selectedYear && (
               <>
                 <span className="text-slate-300">/</span>
@@ -1677,6 +1729,53 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Department-Level Tabs: Overview | Faculty */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-1.5 shadow-xs flex items-center gap-1.5 w-full sm:w-fit">
+                <button
+                  type="button"
+                  onClick={handleSelectOverview}
+                  className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                    deptView === 'overview'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <Layers className={`w-3.5 h-3.5 ${deptView === 'overview' ? 'text-emerald-400' : 'text-slate-400'}`} />
+                  <span>Overview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSelectFaculty}
+                  className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                    deptView === 'faculty'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <GraduationCap className={`w-3.5 h-3.5 ${deptView === 'faculty' ? 'text-emerald-400' : 'text-slate-400'}`} />
+                  <span>Faculty</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                      deptView === 'faculty' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {deptFacultyCount}
+                  </span>
+                </button>
+              </div>
+
+              {deptView === 'faculty' ? (
+                <DepartmentFacultyTab
+                  department={department}
+                  years={years}
+                  facultyList={facultyList}
+                  isLoading={isLoadingFaculty}
+                  error={facultyError}
+                  onReloadFaculty={loadFaculty}
+                  onAlert={setAlertBanner}
+                />
+              ) : (
+                <>
               {/* Metrics Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {/* 1. Total Student Strength */}
@@ -1952,6 +2051,8 @@ export const DepartmentDashboardPage: React.FC = () => {
                   </div>
                 </div>
               </div>
+                </>
+              )}
             </div>
           ) : (
             /* ========================================================= */

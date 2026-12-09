@@ -3,6 +3,10 @@ import { createClient } from "jsr:@supabase/supabase-js@2"
 import { corsHeaders, errorResponse } from "./utils/response.ts"
 import { handleGetDashboard } from "./handlers/dashboard.ts"
 import { handleGetTaskDetails } from "./handlers/taskDetails.ts"
+import {
+  handleGetStudentNotifications,
+  handleMarkStudentNotificationRead,
+} from "./handlers/notifications.ts"
 
 Deno.serve(async (req: Request) => {
   // 1. Handle CORS preflight
@@ -68,6 +72,23 @@ Deno.serve(async (req: Request) => {
       const rawRoll = body.rollNumber ?? url.searchParams.get('roll') ?? null
       const rollNumber = rawRoll != null ? String(rawRoll) : null
       return await handleGetTaskDetails(supabaseAdmin, taskId, rollNumber)
+    }
+
+    // Route 3: Student Notifications (last 3 days)
+    if (
+      (req.method === 'GET' && resource === 'notifications') ||
+      action === 'get-notifications'
+    ) {
+      const rollNumber = String(body.rollNumber ?? url.searchParams.get('roll') ?? '')
+      return await handleGetStudentNotifications(supabaseAdmin, rollNumber)
+    }
+
+    // Route 4: Mark Student Notification(s) as Read
+    if (req.method === 'POST' && action === 'mark-notification-read') {
+      const rollNumber = String(body.rollNumber ?? '')
+      const notificationId = body.notificationId ? String(body.notificationId) : undefined
+      const markAll = Boolean(body.markAll)
+      return await handleMarkStudentNotificationRead(supabaseAdmin, rollNumber, notificationId, markAll)
     }
 
     return errorResponse(`Endpoint not found: ${req.method} ${url.pathname}`, 404)

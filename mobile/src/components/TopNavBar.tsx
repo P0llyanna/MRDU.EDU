@@ -44,7 +44,7 @@ export const TopNavBar: React.FC = () => {
             />
           </View>
           <Text style={styles.brandTitle} numberOfLines={1}>
-            CR Tracker
+            MRDU.EDU
           </Text>
         </View>
 

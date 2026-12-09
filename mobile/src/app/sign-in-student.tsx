@@ -29,9 +29,13 @@ export default function StudentSignInScreen() {
     if (isLoading) return;
     setErrorMessage(null);
 
-    const cleanRoll = rollNumber.trim();
+    const cleanRoll = rollNumber.trim().toUpperCase();
     if (!cleanRoll) {
-      setErrorMessage('Please enter your roll number.');
+      setErrorMessage('Please enter your complete roll number.');
+      return;
+    }
+    if (/^\d+$/.test(cleanRoll) || !/^[A-Z0-9]*[A-Z]\d+$/.test(cleanRoll)) {
+      setErrorMessage('Please enter your complete roll number (e.g. 25EU05R0001). Partial or digit-only roll numbers are not accepted.');
       return;
     }
 
@@ -114,7 +118,7 @@ export default function StudentSignInScreen() {
               onChangeText={(text) => setRollNumber(text.toUpperCase())}
               onFocus={() => setIsFocused(true)}
               onBlur={() => setIsFocused(false)}
-              placeholder="e.g. 25EU05R123 or 123"
+              placeholder="e.g. 25EU05R0001"
               placeholderTextColor="#94A3B8"
               autoCapitalize="characters"
               autoCorrect={false}
@@ -126,7 +130,7 @@ export default function StudentSignInScreen() {
             />
           </View>
           <Text style={styles.helperText}>
-            Enter your assigned roll number (e.g. 25EU05R123 or 123).
+            Enter your complete assigned roll number (e.g. 25EU05R0001).
           </Text>
         </View>
 

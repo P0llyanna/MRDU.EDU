@@ -22,6 +22,7 @@ export default function FacultySignInScreen() {
   const handleSubmit = async () => {
     if (isLoading) return;
     setErrorMessage(null);
+
     if (!facultyUsername.trim() || !facultyPassword) {
       setErrorMessage('Please enter both username and password.');
       return;
@@ -99,6 +100,7 @@ export default function FacultySignInScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="username"
+              editable={!isLoading}
               returnKeyType="next"
               style={styles.input}
             />
@@ -127,6 +129,7 @@ export default function FacultySignInScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="current-password"
+              editable={!isLoading}
               returnKeyType="done"
               onSubmitEditing={handleSubmit}
               style={styles.input}
@@ -305,6 +308,9 @@ const styles = StyleSheet.create({
   },
   submitBtnPressed: {
     backgroundColor: '#0F766E',
+  },
+  submitBtnDisabled: {
+    opacity: 0.55,
   },
   submitBtnText: {
     fontSize: 14,

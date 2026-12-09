@@ -107,9 +107,9 @@ export async function handleGetTasks(
     if (!ctx.isAdmin && crId !== ctx.userId && crId !== ctx.facultyId) {
       return errorResponse('Unauthorized: Cannot query tasks for another user.', 403)
     }
-    query = query.eq('cr_id', crId)
+    query = query.eq('cr_id', crId === ctx.facultyId ? ctx.userId : crId)
   } else if (!ctx.isAdmin) {
-    query = query.eq('cr_id', ctx.facultyId || ctx.userId)
+    query = query.eq('cr_id', ctx.userId)
   }
 
   const { data, error } = await query
@@ -202,6 +202,10 @@ export async function handleCreateTask(
 ): Promise<Response> {
   const cleanName = (input.name || '').trim()
   if (!cleanName) return errorResponse('Task name is required.', 400)
+
+  const targetClassId = input.classId || (input.classIds && input.classIds.length > 0 ? input.classIds[0] : null)
+  const targetClassIds =
+    input.classIds && input.classIds.length > 0 ? input.classIds : targetClassId ? [targetClassId] : []
 
   if (ctx.role === 'faculty' && input.subjectId && !ctx.facultySubjectIds.includes(input.subjectId)) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
@@ -303,6 +307,158 @@ export async function handleCreateTask(
   })
 
   return jsonResponse({ success: true, data: created }, 201)
+}
+
+function formatNotificationDueDate(dueDate: string | null): string {
+  if (!dueDate) return 'No due date'
+  const datePart = dueDate.split('T')[0].split(' ')[0]
+  const parts = datePart.split('-').map(Number)
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ]
+  if (parts.length === 3 && !isNaN(parts[0]) && !isNaN(parts[1]) && !isNaN(parts[2])) {
+    const monthName = months[parts[1] - 1]
+    if (monthName) return `${parts[2]} ${monthName} ${parts[0]}`
+  }
+  return dueDate
+}
+
+async function createNewTaskClassNotifications(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  task: ReturnType<typeof mapRowToTask>,
+  targetClassIds: string[]
+) {
+  // 1. Resolve faculty/creator name from actual database records
+  let facultyName = 'Faculty'
+  if (ctx.facultyId) {
+    const { data: fac } = await supabaseAdmin
+      .from('faculty_profiles')
+      .select('name')
+      .eq('id', ctx.facultyId)
+      .maybeSingle()
+    if (fac?.name) facultyName = fac.name
+  } else if (task.crId) {
+    const { data: facByUser } = await supabaseAdmin
+      .from('faculty_profiles')
+      .select('name')
+      .eq('user_id', task.crId)
+      .maybeSingle()
+    if (facByUser?.name) {
+      facultyName = facByUser.name
+    } else {
+      const { data: cr } = await supabaseAdmin
+        .from('cr_profiles')
+        .select('name')
+        .eq('id', task.crId)
+        .maybeSingle()
+      if (cr?.name) facultyName = cr.name
+    }
+  }
+
+  // 2. Resolve distinct department_classes for this task
+  let matchedClasses: { id: string; name: string; department_id: string }[] = []
+  const cleanTargets = (targetClassIds || []).map((c) => String(c).trim()).filter(Boolean)
+
+  if (cleanTargets.length > 0) {
+    const { data: byId } = await supabaseAdmin
+      .from('department_classes')
+      .select('id, name, department_id')
+      .in('id', cleanTargets)
+
+    const { data: byName } = await supabaseAdmin
+      .from('department_classes')
+      .select('id, name, department_id')
+      .in('name', cleanTargets)
+
+    const seen = new Set<string>()
+    for (const row of [...(byId || []), ...(byName || [])]) {
+      if (!seen.has(row.id)) {
+        seen.add(row.id)
+        matchedClasses.push(row)
+      }
+    }
+  } else if (task.crId) {
+    const { data: cr } = await supabaseAdmin
+      .from('cr_profiles')
+      .select('department_id, class_name')
+      .eq('id', task.crId)
+      .maybeSingle()
+    if (cr?.department_id && cr?.class_name) {
+      const { data: dc } = await supabaseAdmin
+        .from('department_classes')
+        .select('id, name, department_id')
+        .eq('department_id', cr.department_id)
+        .ilike('name', cr.class_name.trim())
+        .maybeSingle()
+      if (dc) matchedClasses.push(dc)
+    }
+  }
+
+  if (matchedClasses.length === 0) return
+
+  const dueDateLabel = formatNotificationDueDate(task.dueDate)
+  const submissionRecipient =
+    task.assignedTo && task.assignedTo.trim() && task.assignedTo.trim() !== 'No assigned'
+      ? task.assignedTo.trim()
+      : 'Class CR'
+  const cleanDescription = task.description && task.description.trim() ? task.description.trim() : null
+
+  const rows = matchedClasses.map((cls) => {
+    let message = `A new task, ${task.name}, has been created`
+    if (task.subjectName) {
+      message += ` for ${task.subjectName}`
+    }
+    if (task.dueDate) {
+      message += `. Please submit it before ${dueDateLabel}.`
+    } else {
+      message += '.'
+    }
+
+    return {
+      recipient_type: 'class',
+      notification_type: 'new_task',
+      task_id: task.id,
+      department_id: cls.department_id,
+      class_id: cls.id,
+      class_name: cls.name,
+      faculty_id: ctx.facultyId || null,
+      title: 'New Task Assigned',
+      message,
+      metadata: {
+        taskTitle: task.name,
+        dueDate: task.dueDate,
+        dueDateLabel,
+        description: cleanDescription,
+        facultyName,
+        submissionRecipient,
+        subjectName: task.subjectName,
+        classId: cls.id,
+        className: cls.name,
+      },
+      idempotency_key: `new_task:${task.id}:${cls.id}`,
+    }
+  })
+
+  await supabaseAdmin
+    .from('notifications')
+    .upsert(rows, { onConflict: 'idempotency_key', ignoreDuplicates: true })
+
+  // Broadcast lightweight class-level signal so open student dashboards refresh immediately
+  for (const cls of matchedClasses) {
+    try {
+      const channel = supabaseAdmin.channel(`class-notifications:${cls.id}`)
+      await channel.send({
+        type: 'broadcast',
+        event: 'new_notification',
+        payload: { taskId: task.id, classId: cls.id },
+      })
+      await supabaseAdmin.removeChannel(channel)
+    } catch {
+      // Ignore broadcast errors; dashboard still loads via API
+    }
+  }
 }
 
 export async function handleUpdateTask(

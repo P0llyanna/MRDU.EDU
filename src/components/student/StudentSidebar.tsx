@@ -65,7 +65,7 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       className="w-72 bg-white border-r border-slate-200 flex flex-col justify-between shrink-0 overflow-y-auto select-none"
       data-purpose="student-navigation-sidebar"
     >
-      <div className="p-4 space-y-5">
+      <div className="p-3.5 sm:p-4 space-y-5">
         {/* Student Identity Card */}
         <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200/90 shadow-2xs space-y-2">
           <div className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
@@ -95,18 +95,18 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectFilter('all')}
-            className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
               activeFilter === 'all'
                 ? 'text-white bg-emerald-600 shadow-sm'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <div className="flex items-center space-x-2.5">
-              <LayoutDashboard className="w-4 h-4" />
-              <span>My Dashboard</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <LayoutDashboard className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">My Dashboard</span>
             </div>
             <span
-              className={`text-xs px-2 py-0.5 rounded-full font-bold ${
+              className={`text-[11px] px-2 py-0.5 rounded-full font-bold shrink-0 whitespace-nowrap ${
                 activeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
               }`}
             >
@@ -118,17 +118,17 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectFilter('due-soon')}
-            className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
               activeFilter === 'due-soon'
                 ? 'text-amber-800 bg-amber-100/90 font-semibold'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <div className="flex items-center space-x-2.5">
-              <Clock className="w-4 h-4 text-amber-500" />
-              <span>Upcoming Deadlines</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+              <span className="whitespace-nowrap">Upcoming Deadlines</span>
             </div>
-            <span className="bg-amber-100 text-amber-800 text-[11px] font-bold px-2 py-0.5 rounded-full border border-amber-200">
+            <span className="bg-amber-100 text-amber-800 text-[10.5px] font-bold px-2 py-0.5 rounded-full border border-amber-200 shrink-0 whitespace-nowrap">
               {stats.urgentCount} Urgent
             </span>
           </button>
@@ -137,22 +137,22 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectFilter('overdue')}
-            className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
               activeFilter === 'overdue'
                 ? 'text-rose-800 bg-rose-100/90 font-semibold border border-rose-200'
                 : 'text-slate-600 hover:bg-rose-50/60 hover:text-rose-700'
             }`}
           >
-            <div className="flex items-center space-x-2.5">
+            <div className="flex items-center gap-2 min-w-0">
               <AlertCircle
-                className={`w-4 h-4 ${
+                className={`w-4 h-4 shrink-0 ${
                   activeFilter === 'overdue' ? 'text-rose-600' : 'text-rose-500'
                 }`}
               />
-              <span>Overdue Tasks</span>
+              <span className="whitespace-nowrap">Overdue Tasks</span>
             </div>
             <span
-              className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+              className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${
                 stats.overdueCount > 0
                   ? 'bg-rose-100 text-rose-800 border-rose-200'
                   : 'bg-slate-100 text-slate-500 border-slate-200'
@@ -166,17 +166,17 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectFilter('submitted')}
-            className={`w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
               activeFilter === 'submitted'
                 ? 'text-emerald-800 bg-emerald-100/90 font-semibold'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <div className="flex items-center space-x-2.5">
-              <History className="w-4 h-4 text-emerald-600" />
-              <span>Submission History</span>
+            <div className="flex items-center gap-2 min-w-0">
+              <History className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="whitespace-nowrap">Submission History</span>
             </div>
-            <span className="text-xs text-slate-500 font-mono font-bold">
+            <span className="text-[11px] text-slate-500 font-mono font-bold shrink-0 px-1.5">
               {stats.submittedCount}
             </span>
           </button>
@@ -449,17 +449,17 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       </div>
 
       {/* Sidebar Support / CR Help Card Footer */}
-      <div className="p-3.5 border-t border-slate-200 bg-slate-50/70 m-3 rounded-xl flex items-center justify-between text-xs">
-        <div className="flex items-center space-x-2">
-          <span className="flex h-2 w-2 relative">
+      <div className="p-3 border-t border-slate-200 bg-slate-50/70 m-3 rounded-xl flex items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="flex h-2 w-2 relative shrink-0">
             <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
             <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
           </span>
-          <span className="text-slate-600 font-medium">CR Desk Active</span>
+          <span className="text-slate-600 font-medium whitespace-nowrap">CR Desk Active</span>
         </div>
-        <div className="flex items-center gap-1 text-emerald-600 font-semibold text-xs">
-          <HelpCircle className="w-3.5 h-3.5" />
-          <span>Section {student.sectionName}</span>
+        <div className="flex items-center gap-1 text-emerald-600 font-semibold text-xs min-w-0">
+          <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Section {student.sectionName}</span>
         </div>
       </div>
     </aside>

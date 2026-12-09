@@ -38,10 +38,13 @@ export async function handleGetDashboard(
 ): Promise<Response> {
   const cleanRoll = (rawRollNumber || '').trim()
   if (!cleanRoll) {
-    return errorResponse('Please enter a valid roll number.', 400)
+    return errorResponse('Please enter your complete roll number.', 400)
   }
   if (cleanRoll.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(cleanRoll)) {
     return errorResponse('Invalid roll number format.', 400)
+  }
+  if (/^\d+$/.test(cleanRoll) || !/^[A-Z0-9]*[A-Z]\d+$/i.test(cleanRoll)) {
+    return errorResponse('Please enter your complete roll number (e.g. 25EU05R0001). Partial or digit-only roll numbers are not accepted.', 400)
   }
 
   // 0. Shared Redis cache lookup (via canonical roll alias)
