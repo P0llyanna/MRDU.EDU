@@ -6,6 +6,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { SignInPage } from './pages/SignInPage'
 import { ChangePasswordPage } from './pages/ChangePasswordPage'
 import { AdminPage } from './pages/AdminPage'
+import { AdminResetPasswordPage } from './pages/AdminResetPasswordPage'
 import { DepartmentDashboardPage } from './pages/DepartmentDashboardPage'
 import { FacultyDashboardPage } from './pages/FacultyDashboardPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
@@ -82,6 +83,7 @@ export const AppRoutes: React.FC = () => {
 
       {/* Dedicated Admin Portal */}
       <Route path="/admin" element={<AdminPage />} />
+      <Route path="/admin/reset-password" element={<AdminResetPasswordPage />} />
       <Route path="/admin/departments/:departmentId" element={<DepartmentDashboardPage />} />
       <Route path="/admin/department/:departmentId" element={<DepartmentDashboardPage />} />
 

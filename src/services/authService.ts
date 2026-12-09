@@ -5,6 +5,34 @@ import type { Database } from '../types/database'
 
 const INTERNAL_DOMAIN = 'seer.app'
 const ADMIN_SESSION_STORAGE_KEY = 'seer_admin_session_active'
+const PASSWORD_RECOVERY_USER_KEY = 'seer_password_recovery_user_id'
+
+export function getPersistedRecoveryUserId(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.sessionStorage.getItem(PASSWORD_RECOVERY_USER_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setPersistedRecoveryUserId(userId: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(PASSWORD_RECOVERY_USER_KEY, userId)
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
+
+export function clearPersistedRecoveryUserId(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.removeItem(PASSWORD_RECOVERY_USER_KEY)
+  } catch {
+    // Ignore storage errors in restricted environments
+  }
+}
 
 /**
  * Maps a username or email to an internal Supabase Auth email identity.
@@ -40,7 +68,22 @@ export const authService = {
       throw new Error('Please enter both username and password.')
     }
 
-    const email = resolveAuthIdentifier(identifier)
+    let email = resolveAuthIdentifier(identifier)
+    const cleanInput = identifier.trim().toLowerCase().replace(/^@+/, '')
+    if (cleanInput === 'admin' || cleanInput === `admin@${INTERNAL_DOMAIN}`) {
+      const { data: resolvedAdminEmail, error: resolveError } = await (supabase.rpc as any)(
+        'resolve_admin_login_email',
+        {
+          p_identifier: cleanInput,
+        }
+      )
+      if (resolveError) {
+        throw new Error('Unable to resolve administrator login right now. Please try again later.')
+      }
+      if (typeof resolvedAdminEmail === 'string' && resolvedAdminEmail.includes('@')) {
+        email = resolvedAdminEmail
+      }
+    }
 
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
@@ -260,6 +303,7 @@ export const authService = {
    * Sign out current Supabase Auth user.
    */
   async signOut(): Promise<void> {
+    clearPersistedRecoveryUserId()
     const { error } = await supabase.auth.signOut()
     if (error) {
       console.warn('SignOut error:', error)
@@ -363,6 +407,111 @@ export const authService = {
     adminToken?: string
   ): Promise<void> {
     await invokeEdgeApi('admin-api', 'delete-cr-user', { userId }, adminToken)
+  },
+
+  /**
+   * Requests a Supabase password recovery email for an administrator account.
+   * Only triggers resetPasswordForEmail if the email belongs to an existing admin account,
+   * while never revealing whether an arbitrary email is registered.
+   */
+  async requestAdminPasswordReset(email: string): Promise<void> {
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      throw new Error('Please enter a valid email address.')
+    }
+
+    const { data: isAdminEmail, error: checkError } = await (supabase.rpc as any)(
+      'is_admin_recovery_email',
+      { p_email: cleanEmail }
+    )
+
+    if (checkError) {
+      throw new Error('Unable to process password reset request right now. Please try again later.')
+    }
+
+    // Do not send recovery emails for non-admin accounts or reveal account existence
+    if (!isAdminEmail) {
+      return
+    }
+
+    const redirectTo = `${window.location.origin}/admin/reset-password`
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo,
+    })
+
+    if (error) {
+      const errLower = error.message.toLowerCase()
+      if (errLower.includes('rate limit') || errLower.includes('too many requests')) {
+        throw new Error('Too many reset requests. Please wait a few minutes before trying again.')
+      }
+      throw new Error('Unable to send password reset email right now. Please try again later.')
+    }
+  },
+
+  /**
+   * Verifies that the current Supabase session belongs to an administrator.
+   */
+  async verifyAdminSession(): Promise<boolean> {
+    const { data: { session }, error } = await supabase.auth.getSession()
+    if (error || !session?.user) {
+      return false
+    }
+    if ((session.user.app_metadata as any)?.role === 'admin') {
+      return true
+    }
+    const profile = await this.getUserProfile(session.user.id)
+    return profile?.role === 'admin'
+  },
+
+  /**
+   * Completes the administrator password reset using the active Supabase recovery session.
+   * Verifies that the current session belongs to the verified recovery user and has admin role,
+   * and reports whether the temporary recovery session was cleanly signed out.
+   */
+  async completeAdminPasswordReset(
+    newPassword: string,
+    expectedRecoveryUserId?: string | null
+  ): Promise<{ signedOut: boolean; signOutError?: string }> {
+    if (!newPassword || newPassword.length < 8) {
+      throw new Error('Password must be at least 8 characters long.')
+    }
+
+    const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+    if (sessionError || !session?.user) {
+      throw new Error('Your password recovery session is invalid or has expired. Please request a new reset link.')
+    }
+
+    const verifiedRecoveryUserId = expectedRecoveryUserId ?? getPersistedRecoveryUserId()
+    if (!verifiedRecoveryUserId || session.user.id !== verifiedRecoveryUserId) {
+      throw new Error('Your password recovery session could not be verified. Please open the reset link again or request a new one.')
+    }
+
+    const isAdmin = await this.verifyAdminSession()
+    if (!isAdmin) {
+      throw new Error('Your password recovery session is invalid or has expired. Please request a new reset link.')
+    }
+
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    })
+
+    if (error) {
+      throw new Error(error.message || 'Failed to update password. Please request a new reset link.')
+    }
+
+    clearPersistedRecoveryUserId()
+
+    // Sign out of the temporary recovery session so the admin signs in cleanly with the new password
+    const { error: signOutError } = await supabase.auth.signOut()
+    if (signOutError) {
+      console.warn('SignOut error after password reset:', signOutError)
+      return {
+        signedOut: false,
+        signOutError: signOutError.message || 'Unable to end temporary recovery session.',
+      }
+    }
+
+    return { signedOut: true }
   },
 
   /**
