@@ -36,35 +36,35 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
     <div className={containerClasses}>
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-4 transition-all">
       {/* Group 1: Display Layout (Grid View vs Excel View) */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-auto">
         <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider hidden sm:inline select-none">
           Layout
         </span>
-        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
+        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto">
           <button
             type="button"
             onClick={() => onTaskViewModeChange && onTaskViewModeChange('grid')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
               taskViewMode === 'grid'
                 ? 'bg-white text-slate-900 shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
             aria-pressed={taskViewMode === 'grid'}
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
             <span>Grid View</span>
           </button>
           <button
             type="button"
             onClick={() => onTaskViewModeChange && onTaskViewModeChange('excel')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
               taskViewMode === 'excel'
                 ? 'bg-emerald-600 text-white shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
             aria-pressed={taskViewMode === 'excel'}
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" />
             <span>Excel View</span>
           </button>
         </div>
@@ -111,31 +111,31 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
         </div>
 
         {/* View Mode / Edit Mode Segmented Control */}
-        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold">
+        <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto">
           <button
             type="button"
             onClick={() => onModeChange('view')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
               gridMode === 'view'
                 ? 'bg-white text-slate-900 shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
             aria-pressed={gridMode === 'view'}
           >
-            <Eye className="w-3.5 h-3.5" />
+            <Eye className="w-3.5 h-3.5 shrink-0" />
             <span>View Mode</span>
           </button>
           <button
             type="button"
             onClick={() => onModeChange('edit')}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-lg transition-all cursor-pointer ${
               gridMode === 'edit'
                 ? 'bg-emerald-600 text-white shadow-xs font-bold'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
             aria-pressed={gridMode === 'edit'}
           >
-            <Pencil className="w-3.5 h-3.5" />
+            <Pencil className="w-3.5 h-3.5 shrink-0" />
             <span>Edit Mode</span>
           </button>
         </div>

@@ -164,7 +164,7 @@ export const StatusLegend: React.FC<StatusLegendProps> = ({
     <div className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs space-y-3.5 animate-in fade-in duration-150">
       {/* Top Legend Labels */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-        <div className="flex items-center gap-4 sm:gap-6">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
             Legend:
           </span>
@@ -218,7 +218,7 @@ export const StatusLegend: React.FC<StatusLegendProps> = ({
             {/* Styled Calendar Popover matching Website Theme */}
             {isOpen && (
               <div
-                className="absolute top-full left-0 mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 select-none animate-in fade-in zoom-in-95 duration-100"
+                className="absolute top-full right-0 sm:left-0 sm:right-auto mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 max-w-[calc(100vw-2rem)] select-none animate-in fade-in zoom-in-95 duration-100"
                 role="dialog"
                 aria-label="Submission Date Calendar"
               >

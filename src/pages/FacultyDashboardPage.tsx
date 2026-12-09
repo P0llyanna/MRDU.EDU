@@ -1197,40 +1197,35 @@ export const FacultyDashboardPage: React.FC = () => {
   )
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800">
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans text-slate-800 overflow-x-clip">
       {/* Top Header */}
       <header className="border-b border-slate-200 bg-white sticky top-0 z-30 shadow-xs">
-        <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="w-full px-3 sm:px-6 lg:px-8 min-h-16 py-2 sm:py-0 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setIsMobileSidebarOpen((prev) => !prev)}
               aria-label="Toggle navigation sidebar"
-              className="lg:hidden p-2 -ml-1 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer"
+              className="lg:hidden p-2 -ml-1 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
             </button>
             <img
               src={mrLogo}
               alt="Malla Reddy University Logo"
-              className="w-10 h-10 object-contain rounded-xl shadow-xs"
+              className="w-8 h-8 sm:w-10 sm:h-10 object-contain rounded-xl shadow-xs shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-base tracking-tight text-slate-900">
-                  Faculty Portal
-                </span>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
-                  Authorized Faculty
-                </span>
-              </div>
-              <p className="text-xs text-slate-500">
-                Welcome, <strong className="text-slate-800">{facultyProfile?.name || 'Faculty'}</strong> (@{facultyProfile?.username})
+            <div className="min-w-0">
+              <span className="block font-extrabold text-sm sm:text-base tracking-tight text-slate-900 leading-tight truncate">
+                Faculty Portal
+              </span>
+              <p className="text-[11px] sm:text-xs text-slate-500 leading-tight truncate mt-0.5">
+                Welcome, <strong className="text-slate-800">{facultyProfile?.name || 'Faculty'}</strong>
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -1238,20 +1233,22 @@ export const FacultyDashboardPage: React.FC = () => {
                 setPasswordError(null)
                 setPasswordSuccess(null)
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
               title="Change Password"
+              aria-label="Change Password"
             >
-              <KeyRound className="w-3.5 h-3.5 text-slate-500" />
+              <KeyRound className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
               <span className="hidden sm:inline">Change Password</span>
             </button>
 
             <button
               type="button"
               onClick={signOut}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 sm:px-3 sm:py-1.5 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium transition-colors cursor-pointer"
               title="Sign Out"
+              aria-label="Sign Out"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
@@ -1293,7 +1290,7 @@ export const FacultyDashboardPage: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+        <main className="flex-1 min-w-0 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
         {/* Security Warning if user tried unauthorized access */}
         {unauthorizedAccessAttempt && (
           <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3 text-xs leading-relaxed shadow-xs">
@@ -1321,31 +1318,31 @@ export const FacultyDashboardPage: React.FC = () => {
         {activeSection === 'subject-tasks' && (
         <>
         {/* Scope Selection Card */}
-        <section className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-6 shadow-xs space-y-4">
+        <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500">
+              <h2 className="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-500">
                 Assigned Teaching Scope
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 mt-0.5">
                 Switch between your authorized departments, academic years, and classes.
               </p>
             </div>
 
             {/* Quick stats pills */}
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
-                <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
+                <BookOpen className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 {dashboardData?.subjects.length || 0} Assigned Subjects
               </span>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-medium">
-                <Users className="w-3.5 h-3.5 text-emerald-600" />
+                <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 {dashboardData?.classes.length || 0} Classes
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             {/* Department Selector */}
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
@@ -1453,35 +1450,35 @@ export const FacultyDashboardPage: React.FC = () => {
 
         {/* Content Display: Subject Details & Student Submission Grid */}
         {currentSubject ? (
-          <section className="space-y-6">
+          <section className="space-y-4 sm:space-y-6">
             {/* Subject & Class Banner Card */}
-            <div className="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-3xl p-6 sm:p-8 shadow-sm">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-xl bg-white/20 backdrop-blur-xs text-xs font-bold uppercase tracking-wider text-emerald-100">
+            <div className="bg-gradient-to-br from-emerald-800 to-teal-900 text-white rounded-2xl sm:rounded-3xl p-4 sm:p-6 lg:p-8 shadow-sm">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
+                <div className="space-y-2 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                    <span className="px-2.5 py-1 rounded-xl bg-white/20 backdrop-blur-xs text-[11px] sm:text-xs font-bold uppercase tracking-wider text-emerald-100">
                       {currentDept?.name || 'Department'}
                     </span>
                     {currentSubject.code && (
-                      <span className="px-2.5 py-1 rounded-xl bg-emerald-500/30 text-xs font-mono font-bold text-white">
+                      <span className="px-2.5 py-1 rounded-xl bg-emerald-500/30 text-[11px] sm:text-xs font-mono font-bold text-white">
                         {currentSubject.code}
                       </span>
                     )}
                     {currentClass && (
-                      <span className="px-2.5 py-1 rounded-xl bg-white/10 text-xs font-medium text-emerald-100">
+                      <span className="px-2.5 py-1 rounded-xl bg-white/10 text-[11px] sm:text-xs font-medium text-emerald-100">
                         Class: {currentClass.name}
                       </span>
                     )}
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                  <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight break-words">
                     {currentSubject.name}
                   </h1>
-                  <p className="text-xs text-emerald-100/80 max-w-xl">
+                  <p className="text-xs text-emerald-100/80 max-w-xl leading-relaxed">
                     Viewing coursework assignments and student submission compliance for your assigned section.
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 shrink-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -1493,42 +1490,42 @@ export const FacultyDashboardPage: React.FC = () => {
                       setTaskDueDate(getCurrentDateFormatted())
                       setIsCreateTaskModalOpen(true)
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-xs shadow-sm transition-all cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-emerald-900 font-bold text-xs shadow-sm transition-all cursor-pointer"
                   >
-                    <Plus className="w-4 h-4 text-emerald-700" />
+                    <Plus className="w-4 h-4 text-emerald-700 shrink-0" />
                     <span>Create Coursework Task</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleExportCSV}
                     disabled={students.length === 0}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700/60 hover:bg-emerald-700 text-white font-semibold text-xs border border-emerald-500/40 transition-colors cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700/60 hover:bg-emerald-700 text-white font-semibold text-xs border border-emerald-500/40 transition-colors cursor-pointer disabled:opacity-50"
                   >
-                    <FileSpreadsheet className="w-4 h-4" />
+                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
                     <span>Export Excel / CSV</span>
                   </button>
                 </div>
               </div>
 
               {/* Statistics Overview */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-emerald-700/50">
-                <div className="bg-white/10 rounded-2xl p-4 backdrop-blur-xs">
-                  <span className="text-xs text-emerald-200 uppercase font-semibold">Total Students</span>
-                  <p className="text-2xl font-extrabold mt-1">{stats.totalStudents}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mt-5 sm:mt-6 pt-5 sm:pt-6 border-t border-emerald-700/50">
+                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Total Students</span>
+                  <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalStudents}</p>
                 </div>
-                <div className="bg-white/10 rounded-2xl p-4 backdrop-blur-xs">
-                  <span className="text-xs text-emerald-200 uppercase font-semibold">Coursework Tasks</span>
-                  <p className="text-2xl font-extrabold mt-1">{stats.totalTasks}</p>
+                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Coursework Tasks</span>
+                  <p className="text-xl sm:text-2xl font-extrabold mt-1">{stats.totalTasks}</p>
                 </div>
-                <div className="bg-white/10 rounded-2xl p-4 backdrop-blur-xs">
-                  <span className="text-xs text-emerald-200 uppercase font-semibold">Submitted</span>
-                  <p className="text-2xl font-extrabold mt-1 text-emerald-300">{stats.submittedCount}</p>
+                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Submitted</span>
+                  <p className="text-xl sm:text-2xl font-extrabold mt-1 text-emerald-300">{stats.submittedCount}</p>
                 </div>
-                <div className="bg-white/10 rounded-2xl p-4 backdrop-blur-xs">
-                  <span className="text-xs text-emerald-200 uppercase font-semibold">Completion Rate</span>
+                <div className="bg-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 backdrop-blur-xs">
+                  <span className="text-[10px] sm:text-xs text-emerald-200 uppercase font-semibold block truncate">Completion Rate</span>
                   <div className="flex items-center gap-2 mt-1">
-                    <p className="text-2xl font-extrabold">{stats.percentage}%</p>
-                    <div className="flex-1 bg-white/20 rounded-full h-2 overflow-hidden">
+                    <p className="text-xl sm:text-2xl font-extrabold">{stats.percentage}%</p>
+                    <div className="flex-1 bg-white/20 rounded-full h-2 overflow-hidden min-w-[32px]">
                       <div
                         className="bg-emerald-400 h-full rounded-full transition-all duration-500"
                         style={{ width: `${stats.percentage}%` }}
@@ -1540,10 +1537,10 @@ export const FacultyDashboardPage: React.FC = () => {
             </div>
 
             {/* Coursework Tasks Bar */}
-            <div className="bg-white rounded-3xl border border-slate-200/80 p-5 shadow-xs space-y-3">
+            <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-5 shadow-xs space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <BookOpen className="w-4 h-4 text-emerald-600" />
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <BookOpen className="w-4 h-4 text-emerald-600 shrink-0" />
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Subject Tasks ({tasks.length})
                   </h3>
@@ -1553,22 +1550,22 @@ export const FacultyDashboardPage: React.FC = () => {
                 </div>
 
                 {currentActiveTask && (
-                  <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => openEditTaskModal(currentActiveTask)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-slate-500" />
+                      <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                       <span>Edit Active Task</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(currentActiveTask)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer"
                       title="Delete this task"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                      <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       <span>Delete Task</span>
                     </button>
                   </div>
@@ -1659,56 +1656,56 @@ export const FacultyDashboardPage: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-6">
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-6">
                 {/* Panel Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 pb-4 border-b border-slate-100">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-200">
-                        <BarChart3 className="w-3.5 h-3.5 text-emerald-700" />
+                        <BarChart3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                         Selected Task Analytics
                       </span>
                       {currentActiveTask.dueDate && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          <Calendar className="w-3 h-3 text-slate-400" />
+                          <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
                           Due: {formatDisplayDate(currentActiveTask.dueDate)}
                         </span>
                       )}
                       {currentActiveTask.assignedTo && (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                          <UserCheck className="w-3 h-3 text-emerald-600" />
+                          <UserCheck className="w-3 h-3 text-emerald-600 shrink-0" />
                           Submit to: {getSubmitTo(currentActiveTask.assignedTo)}
                         </span>
                       )}
                     </div>
-                    <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+                    <h3 className="text-base sm:text-xl font-black text-slate-900 tracking-tight break-words">
                       {currentActiveTask.name}
                     </h3>
                   </div>
 
-                  <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">
                     <button
                       type="button"
                       onClick={() => openEditTaskModal(currentActiveTask)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shadow-2xs"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer shadow-2xs"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-slate-500" />
+                      <Edit3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                       <span>Edit Active Task</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteTask(currentActiveTask)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer shadow-2xs"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-rose-200 hover:bg-rose-50 text-xs font-semibold text-rose-600 transition-colors cursor-pointer shadow-2xs"
                       title="Delete this task"
                     >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                      <Trash2 className="w-3.5 h-3.5 text-rose-500 shrink-0" />
                       <span>Delete Task</span>
                     </button>
                   </div>
                 </div>
 
                 {/* 4 Metric Summary Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                   {/* Metric 1: Total Students */}
                   <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200/80 flex items-center justify-between">
                     <div>
@@ -1880,20 +1877,20 @@ export const FacultyDashboardPage: React.FC = () => {
               </div>
             ) : viewMode === 'grid' ? (
               /* GRID MODE WITH CIRCLE BUTTONS */
-              <div className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500 border-b border-slate-100 pb-3">
-                  <div>
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs text-slate-500 border-b border-slate-100 pb-3">
+                  <div className="leading-relaxed">
                     <span>
                       Showing <strong>{filteredStudents.length}</strong> students enrolled in{' '}
                       <strong>{currentClass?.name || 'class'}</strong>
                     </span>
                     {currentActiveTask && (
-                      <span className="ml-2 text-slate-400">
+                      <span className="block sm:inline sm:ml-2 text-slate-400">
                         (Active Task: <strong className="text-slate-700">{currentActiveTask.name}</strong>)
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                     <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
                       <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 border border-emerald-600 inline-block" />
                       Submitted ({stats.submittedCount})
@@ -1906,7 +1903,7 @@ export const FacultyDashboardPage: React.FC = () => {
                 </div>
 
                 {/* Circle Buttons Grid */}
-                <div className="flex flex-wrap gap-4 sm:gap-6 justify-center sm:justify-start pt-1">
+                <div className="flex flex-wrap gap-3 sm:gap-6 justify-center sm:justify-start pt-1">
                   {filteredStudents.map((std) => {
                     const sub = currentActiveTask
                       ? submissions.find(
@@ -1960,9 +1957,9 @@ export const FacultyDashboardPage: React.FC = () => {
               </div>
             ) : (
               /* EXCEL SPREADSHEET TABLE MODE */
-              <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-left text-xs whitespace-nowrap">
                     <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
                       <tr>
                         <th className="py-3 px-4">#</th>
@@ -2117,7 +2114,7 @@ export const FacultyDashboardPage: React.FC = () => {
       {/* Change Password Modal */}
       {isPasswordModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-200 p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl shadow-xl border border-slate-200 p-5 sm:p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
@@ -2219,7 +2216,7 @@ export const FacultyDashboardPage: React.FC = () => {
       {/* Create Task Modal */}
       {isCreateTaskModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md rounded-3xl shadow-xl border border-slate-200 p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl shadow-xl border border-slate-200 p-5 sm:p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
@@ -2325,7 +2322,7 @@ export const FacultyDashboardPage: React.FC = () => {
                     </button>
 
                     {/* Individual Classes Grid */}
-                    <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
                       {eligibleClassesForTask.map((cls) => {
                         const isSelected =
                           isAllClassesForTask || selectedClassIdsForTask.includes(cls.id)
@@ -2671,7 +2668,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
+        <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:bottom-6 sm:right-6 sm:max-w-md z-50 animate-in fade-in slide-in-from-bottom-5 duration-200">
           <div
             className={`px-4 py-3 rounded-2xl shadow-xl border flex items-center gap-2.5 text-xs font-semibold ${
               toastMessage.type === 'success'

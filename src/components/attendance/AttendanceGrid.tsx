@@ -75,23 +75,23 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
         </div>
 
         {/* Search & Filter Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5">
+          <div className="relative w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Search roll # or name..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-40 sm:w-48"
+              className="pl-8 pr-3 py-2 sm:py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-full sm:w-48"
             />
           </div>
 
-          <div className="flex items-center rounded-xl bg-slate-200/70 p-1 border border-slate-200 text-xs font-semibold">
+          <div className="flex items-center rounded-xl bg-slate-200/70 p-1 border border-slate-200 text-xs font-semibold w-full sm:w-auto">
             <button
               type="button"
               onClick={() => setFilter('all')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 rounded-lg transition-colors cursor-pointer text-center ${
                 filter === 'all' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -100,7 +100,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
             <button
               type="button"
               onClick={() => setFilter('present')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 rounded-lg transition-colors cursor-pointer text-center ${
                 filter === 'present' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -109,7 +109,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
             <button
               type="button"
               onClick={() => setFilter('absent')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+              className={`flex-1 sm:flex-none px-2.5 py-1.5 sm:py-1 rounded-lg transition-colors cursor-pointer text-center ${
                 filter === 'absent' ? 'bg-rose-600 text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -121,7 +121,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
 
       {/* Roll Number Grid */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-6">
-        <div className="flex items-center justify-between text-xs text-slate-500 border-b border-slate-100 pb-3 mb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-xs text-slate-500 border-b border-slate-100 pb-3 mb-4 sm:mb-5">
           <span>
             Showing <strong>{filteredStudents.length}</strong> of <strong>{counts.total}</strong> students
             {classNameLabel ? (
@@ -141,7 +141,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
             <p className="text-xs font-medium">No students match the selected filter.</p>
           </div>
         ) : (
-          <div className="flex flex-wrap gap-4 sm:gap-5 justify-center sm:justify-start">
+          <div className="flex flex-wrap gap-3 sm:gap-5 justify-center sm:justify-start">
             {filteredStudents.map((student) => {
               const status = statusMap[student.id] ?? 'absent'
               const gridRoll = getGridRollNumber(student.rollNumber, student.entryType)
@@ -194,7 +194,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                   {hoveredStudentId === student.id && (
                     <div
                       role="tooltip"
-                      className="absolute bottom-full mb-2.5 z-30 pointer-events-none w-52 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800"
+                      className="hidden sm:block absolute bottom-full mb-2.5 z-30 pointer-events-none w-52 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800"
                     >
                       <div className="font-bold text-slate-100 flex items-center justify-between pb-1 border-b border-slate-800 mb-1.5">
                         <span>Roll #{gridRoll}</span>

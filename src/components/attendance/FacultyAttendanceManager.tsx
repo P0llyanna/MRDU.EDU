@@ -736,7 +736,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
       {showTake && (
       <section
         id="take-attendance-section"
-        className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5"
+        className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="space-y-1">
@@ -1024,7 +1024,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
       {showFetch && (
       <section
         id="fetch-attendance-section"
-        className="bg-white rounded-3xl border border-slate-200/80 p-6 shadow-xs space-y-5"
+        className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 p-4 sm:p-6 shadow-xs space-y-4 sm:space-y-5"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
           <div className="space-y-1">
