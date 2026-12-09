@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { authService } from '../services/authService'
 import mrLogo from '../assets/MRlogo.png'
 import {
   adminService,
@@ -49,6 +50,8 @@ import {
   Eye,
   Layers,
   Calendar,
+  Mail,
+  ArrowLeft,
 } from 'lucide-react'
 
 import {
@@ -213,6 +216,13 @@ export const AdminPage: React.FC = () => {
   const [adminUsername, setAdminUsername] = useState('')
   const [adminPassword, setAdminPassword] = useState('')
   const [loginError, setLoginError] = useState<string | null>(null)
+
+  // Forgot password state
+  const [isForgotPasswordMode, setIsForgotPasswordMode] = useState(false)
+  const [forgotEmail, setForgotEmail] = useState('')
+  const [isSendingReset, setIsSendingReset] = useState(false)
+  const [forgotError, setForgotError] = useState<string | null>(null)
+  const [forgotSuccess, setForgotSuccess] = useState<string | null>(null)
 
   // CR Users State
   const [crList, setCrList] = useState<CRProfile[]>([])
@@ -506,6 +516,32 @@ export const AdminPage: React.FC = () => {
       setLoginError(msg)
     } finally {
       setIsLoggingIn(false)
+    }
+  }
+
+  const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setForgotError(null)
+    setForgotSuccess(null)
+
+    const cleanEmail = forgotEmail.trim().toLowerCase()
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setForgotError('Please enter a valid email address.')
+      return
+    }
+
+    setIsSendingReset(true)
+    try {
+      await authService.requestAdminPasswordReset(cleanEmail)
+      setForgotSuccess('If this email is registered, a password reset link has been sent.')
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to send password reset email right now. Please try again later.'
+      setForgotError(msg)
+    } finally {
+      setIsSendingReset(false)
     }
   }
 
@@ -1494,96 +1530,191 @@ export const AdminPage: React.FC = () => {
             </div>
           </Link>
           <h2 className="mt-6 text-center text-2xl font-extrabold text-slate-900">
-            Administrator Authentication
+            {isForgotPasswordMode ? 'Reset Administrator Password' : 'Administrator Authentication'}
           </h2>
           <p className="mt-2 text-center text-xs text-slate-500">
-            Sign in to manage Departments, Classes, Faculty, and Class Representatives.
+            {isForgotPasswordMode
+              ? 'Enter your registered recovery email to receive a password reset link.'
+              : 'Sign in to manage Departments, Classes, Faculty, and Class Representatives.'}
           </p>
         </div>
 
         <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
           <div className="bg-white py-8 px-6 sm:px-10 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
-            {loginError && (
-              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleAdminLogin} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="adminUsername"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
-                >
-                  Admin Email / Username
-                </label>
-                <div className="relative rounded-xl shadow-sm">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <User className="w-4 h-4" />
+            {isForgotPasswordMode ? (
+              <>
+                {forgotError && (
+                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{forgotError}</span>
                   </div>
-                  <input
-                    id="adminUsername"
-                    type="text"
-                    required
-                    value={adminUsername}
-                    onChange={(e) => setAdminUsername(e.target.value)}
-                    placeholder="admin@seer.app or admin"
-                    className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="adminPassword"
-                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
-                >
-                  Admin Password
-                </label>
-                <div className="relative rounded-xl shadow-sm">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Lock className="w-4 h-4" />
-                  </div>
-                  <input
-                    id="adminPassword"
-                    type="password"
-                    required
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={isLoggingIn}
-                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
-              >
-                {isLoggingIn ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <>
-                    <Shield className="w-4 h-4 text-emerald-400" />
-                    <span>Admin Sign In</span>
-                  </>
                 )}
-              </button>
-            </form>
 
-            <div className="pt-3 border-t border-slate-100 text-center">
-              <Link
-                to="/"
-                className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
-              >
-                ← Return to Landing Page
-              </Link>
-            </div>
+                {forgotSuccess && (
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 flex items-start gap-3 text-xs leading-relaxed">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                    <span>{forgotSuccess}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="forgotRecoveryEmail"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                    >
+                      Recovery Email Address
+                    </label>
+                    <div className="relative rounded-xl shadow-sm">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <input
+                        id="forgotRecoveryEmail"
+                        type="email"
+                        required
+                        autoComplete="email"
+                        value={forgotEmail}
+                        onChange={(e) => setForgotEmail(e.target.value)}
+                        placeholder="Enter registered recovery email"
+                        className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isSendingReset}
+                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
+                  >
+                    {isSendingReset ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                        <span>Sending Reset Link...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Mail className="w-4 h-4 text-emerald-400" />
+                        <span>Send Reset Link</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="pt-3 border-t border-slate-100 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsForgotPasswordMode(false)
+                      setForgotError(null)
+                      setForgotSuccess(null)
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Admin Sign In</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {loginError && (
+                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{loginError}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleAdminLogin} className="space-y-4">
+                  <div>
+                    <label
+                      htmlFor="adminUsername"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                    >
+                      Admin Email / Username
+                    </label>
+                    <div className="relative rounded-xl shadow-sm">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <input
+                        id="adminUsername"
+                        type="text"
+                        required
+                        value={adminUsername}
+                        onChange={(e) => setAdminUsername(e.target.value)}
+                        placeholder="admin@seer.app or admin"
+                        className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="adminPassword"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1"
+                    >
+                      Admin Password
+                    </label>
+                    <div className="relative rounded-xl shadow-sm">
+                      <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <input
+                        id="adminPassword"
+                        type="password"
+                        required
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="block w-full pl-10 pr-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-all"
+                      />
+                    </div>
+                    <div className="flex justify-end mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsForgotPasswordMode(true)
+                          setForgotError(null)
+                          setForgotSuccess(null)
+                          setLoginError(null)
+                        }}
+                        className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 hover:underline transition-colors cursor-pointer"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
+                  >
+                    {isLoggingIn ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                        <span>Signing in...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Shield className="w-4 h-4 text-emerald-400" />
+                        <span>Admin Sign In</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+
+                <div className="pt-3 border-t border-slate-100 text-center">
+                  <Link
+                    to="/"
+                    className="text-xs font-medium text-slate-500 hover:text-slate-800 transition-colors"
+                  >
+                    ← Return to Landing Page
+                  </Link>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

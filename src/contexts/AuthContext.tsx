@@ -13,6 +13,7 @@ interface AuthContextType {
   facultyProfile: FacultyProfile | null
   isLoading: boolean
   isAdminDev: boolean
+  isPasswordRecovery: boolean
   signIn: (identifier: string, password: string) => Promise<UserProfile | null>
   facultySignIn: (username: string, password: string) => Promise<FacultyProfile>
   signOut: () => Promise<void>
@@ -31,6 +32,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     facultyService.getCurrentFacultySession()
   )
   const [isLoading, setIsLoading] = useState<boolean>(true)
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false
+    const hash = window.location.hash || ''
+    const search = window.location.search || ''
+    return hash.includes('type=recovery') || search.includes('type=recovery')
+  })
 
   // Fetch and sync profile for a given user ID
   const fetchAndSetProfile = useCallback(async (userId: string): Promise<UserProfile | null> => {
@@ -117,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(null)
           setProfile(null)
           setFacultyProfile(null)
+          setIsPasswordRecovery(false)
           setIsLoading(false)
           return
         }
@@ -128,7 +136,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return
         }
 
+        if (event === 'PASSWORD_RECOVERY') {
+          setIsPasswordRecovery(true)
+          if (session?.user) {
+            setUser(session.user)
+            await fetchAndSetProfile(session.user.id)
+          }
+          setIsLoading(false)
+          return
+        }
+
         if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+          if (event === 'USER_UPDATED') {
+            setIsPasswordRecovery(false)
+          }
           if (session?.user) {
             setUser(session.user)
             await fetchAndSetProfile(session.user.id)
@@ -272,6 +293,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         facultyProfile,
         isLoading,
         isAdminDev: isCurrentAdmin,
+        isPasswordRecovery,
         signIn,
         facultySignIn,
         signOut,
