@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { Info, HelpCircle, X, Check } from 'lucide-react'
+import { Modal } from '../ui/Modal'
 
 interface StudentGuidelinesProps {
   rollNumber: string
@@ -56,84 +57,94 @@ export const StudentGuidelines: React.FC<StudentGuidelinesProps> = ({
       </section>
 
       {/* Rules Modal */}
-      {showRulesModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Info className="w-5 h-5 text-emerald-600" />
-                Academic Submission Rules
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowRulesModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <ul className="text-xs text-slate-600 space-y-2.5 leading-relaxed">
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>Submissions recorded by the Class Representative (CR) reflect in real time.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>All assignments must follow the standard naming format: <code className="bg-slate-100 px-1 font-mono">RollNo_Subject_AssgnX.pdf</code>.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <span>Overdue assignments require explicit faculty permission before CR validation.</span>
-              </li>
-            </ul>
-            <div className="pt-2 text-right">
-              <button
-                type="button"
-                onClick={() => setShowRulesModal(false)}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl"
-              >
-                Close
-              </button>
-            </div>
-          </div>
+      <Modal
+        isOpen={showRulesModal}
+        onClose={() => setShowRulesModal(false)}
+        maxWidthClass="max-w-md"
+        backdropClassName="bg-slate-900/40 backdrop-blur-xs"
+        panelClassName="rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-3 border-b border-slate-100 shrink-0">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 min-w-0">
+            <Info className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span className="truncate">Academic Submission Rules</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowRulesModal(false)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            aria-label="Close rules dialog"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      )}
+        <div className="modal-scroll-body px-5 sm:px-6 py-4">
+          <ul className="text-xs text-slate-600 space-y-2.5 leading-relaxed">
+            <li className="flex items-start gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>Submissions recorded by the Class Representative (CR) reflect in real time.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>All assignments must follow the standard naming format: <code className="bg-slate-100 px-1 font-mono break-all">RollNo_Subject_AssgnX.pdf</code>.</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <span>Overdue assignments require explicit faculty permission before CR validation.</span>
+            </li>
+          </ul>
+        </div>
+        <div className="px-5 sm:px-6 pb-5 sm:pb-6 pt-3 border-t border-slate-100 text-right shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowRulesModal(false)}
+            className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold rounded-xl cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </Modal>
 
       {/* Help Modal */}
-      {showHelpModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-emerald-600" />
-                Contact Class Representative
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Your class representative manages assignment logs and submissions for section <strong>{sectionName}</strong>. If your submission has not been recorded, verify your file submission with your CR during regular lab or class hours.
-            </p>
-            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800">
-              CR Desk Status: <strong className="font-semibold">Active &amp; Online</strong>
-            </div>
-            <div className="pt-2 text-right">
-              <button
-                type="button"
-                onClick={() => setShowHelpModal(false)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl"
-              >
-                Understood
-              </button>
-            </div>
+      <Modal
+        isOpen={showHelpModal}
+        onClose={() => setShowHelpModal(false)}
+        maxWidthClass="max-w-md"
+        backdropClassName="bg-slate-900/40 backdrop-blur-xs"
+        panelClassName="rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-3 border-b border-slate-100 shrink-0">
+          <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 min-w-0">
+            <HelpCircle className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span className="truncate">Contact Class Representative</span>
+          </h3>
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(false)}
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 shrink-0 cursor-pointer"
+            aria-label="Close help dialog"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="modal-scroll-body px-5 sm:px-6 py-4 space-y-4">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Your class representative manages assignment logs and submissions for section <strong>{sectionName}</strong>. If your submission has not been recorded, verify your file submission with your CR during regular lab or class hours.
+          </p>
+          <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs text-emerald-800">
+            CR Desk Status: <strong className="font-semibold">Active &amp; Online</strong>
           </div>
         </div>
-      )}
+        <div className="px-5 sm:px-6 pb-5 sm:pb-6 pt-3 border-t border-slate-100 text-right shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowHelpModal(false)}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl cursor-pointer"
+          >
+            Understood
+          </button>
+        </div>
+      </Modal>
     </>
   )
 }

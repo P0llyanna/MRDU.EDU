@@ -14,6 +14,7 @@ import { authService } from '../services/authService'
 import { adminService } from '../services/adminService'
 import { DepartmentSidebar } from '../components/department/DepartmentSidebar'
 import { DepartmentFacultyTab } from '../components/department/DepartmentFacultyTab'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type {
   Department,
   AcademicYear,
@@ -214,6 +215,24 @@ export const DepartmentDashboardPage: React.FC = () => {
   const [editStudentContact, setEditStudentContact] = useState<string>('')
   const [editStudentError, setEditStudentError] = useState<string | null>(null)
   const [isSavingStudent, setIsSavingStudent] = useState<boolean>(false)
+
+  useBodyScrollLock(
+    Boolean(
+      isStudentModalOpen ||
+        deleteTargetStudent ||
+        isAddModalOpen ||
+        renameTargetYear ||
+        deleteTargetYear ||
+        isAddClassModalOpen ||
+        renameTargetClass ||
+        deleteTargetClass ||
+        settingsTargetClass ||
+        (isClassDetailModalOpen && selectedDetailClass) ||
+        isAddSubjectModalOpen ||
+        deleteTargetSubject ||
+        editTargetStudent
+    )
+  )
 
   // Load Department, CRs, Years, and All Department Students
   const loadData = useCallback(async () => {
@@ -2858,10 +2877,10 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL: ADD / GENERATE STUDENTS (Range Form + Confirmation) */}
       {/* ========================================================= */}
       {isStudentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-3 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div
                   className={`w-9 h-9 rounded-xl flex items-center justify-center ${
@@ -2890,12 +2909,13 @@ export const DepartmentDashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsStudentModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="modal-scroll-body px-5 sm:px-6 py-4 space-y-5">
             {/* Error banner */}
             {studentRangeError && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 leading-relaxed">
@@ -3171,6 +3191,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
@@ -3179,8 +3200,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL: DELETE SINGLE STUDENT CONFIRMATION */}
       {/* ========================================================= */}
       {deleteTargetStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-4">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -3217,6 +3239,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <span>Delete Student</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -3225,8 +3248,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 1: ADD ACADEMIC YEAR */}
       {/* ========================================================= */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -3308,6 +3332,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3316,8 +3341,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 2: RENAME ACADEMIC YEAR */}
       {/* ========================================================= */}
       {renameTargetYear && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -3378,6 +3404,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3386,8 +3413,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 3: DELETE ACADEMIC YEAR CONFIRMATION */}
       {/* ========================================================= */}
       {deleteTargetYear && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -3428,6 +3456,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <span>Delete Year</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -3436,8 +3465,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 4: ADD CLASS */}
       {/* ========================================================= */}
       {isAddClassModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -3522,6 +3552,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3530,8 +3561,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 5: RENAME CLASS */}
       {/* ========================================================= */}
       {renameTargetClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -3592,6 +3624,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3600,8 +3633,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 6: DELETE CLASS CONFIRMATION */}
       {/* ========================================================= */}
       {deleteTargetClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -3644,6 +3678,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <span>Delete Class</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -3652,10 +3687,10 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL: CLASS SETTINGS (Configure Roll Number Ranges) */}
       {/* ========================================================= */}
       {settingsTargetClass && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-3 border-b border-slate-100 shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
                   <Settings className="w-5 h-5" />
@@ -3670,12 +3705,13 @@ export const DepartmentDashboardPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSettingsTargetClass(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
+            <div className="modal-scroll-body px-5 sm:px-6 py-4 space-y-5">
             {/* Error alerts */}
             {classSettingsError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2">
@@ -3916,6 +3952,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3926,10 +3963,10 @@ export const DepartmentDashboardPage: React.FC = () => {
       {isClassDetailModalOpen && selectedDetailClass && (() => {
         const matchedCR = getCRForClass(selectedDetailClass)
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-            <div className="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-6 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
+            <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
               {/* Header */}
-              <div className="flex items-start justify-between pb-4 border-b border-slate-100">
+              <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
                     <Layers className="w-6 h-6 text-emerald-400" />
@@ -3961,6 +3998,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
 
+              <div className="modal-scroll-body px-5 sm:px-6 py-4 space-y-6">
               {/* Section 1: Class Overview & Students Summary */}
               <div className="bg-slate-50/70 border border-slate-200/80 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between">
@@ -4173,6 +4211,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   </div>
                 </form>
               </div>
+              </div>
             </div>
           </div>
         )
@@ -4182,8 +4221,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL: ADD SUBJECT */}
       {/* ========================================================= */}
       {isAddSubjectModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center">
@@ -4278,6 +4318,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -4286,8 +4327,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL: DELETE SUBJECT CONFIRMATION */}
       {/* ========================================================= */}
       {deleteTargetSubject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
                 <Trash2 className="w-5 h-5" />
@@ -4330,6 +4372,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <span>Delete Subject</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -4338,8 +4381,9 @@ export const DepartmentDashboardPage: React.FC = () => {
       {/* MODAL 8: EDIT STUDENT DETAILS */}
       {/* ========================================================= */}
       {editTargetStudent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-200 modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
@@ -4467,6 +4511,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}

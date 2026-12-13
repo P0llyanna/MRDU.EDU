@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck } from 'lucide-react'
 import { CustomDatePicker } from './ui/CustomDatePicker'
+import { Modal } from './ui/Modal'
 import type { CreateTaskInput, Subject } from '../types'
 
 interface AddTaskModalProps {
@@ -86,44 +87,38 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
     }
   }
 
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget && !isLoading) {
-      onClose()
-    }
-  }
-
   return (
-    <div
-      onClick={handleBackdropClick}
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-task-title"
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      disableClose={isLoading}
+      maxWidthClass="max-w-xl"
+      panelClassName="rounded-2xl"
+      ariaLabelledBy="add-task-title"
     >
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden animate-in zoom-in-95 duration-200">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
-              <Plus className="w-4 h-4 stroke-[3]" />
-            </div>
-            <h2 id="add-task-title" className="text-base font-bold text-slate-900">
-              {isGeneralMode ? 'Create General Task' : 'Create New Task'}
-            </h2>
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-100 bg-slate-50/60 shrink-0 gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Plus className="w-4 h-4 stroke-[3]" />
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isLoading}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50 cursor-pointer"
-            aria-label="Close dialog"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <h2 id="add-task-title" className="text-base font-bold text-slate-900 truncate">
+            {isGeneralMode ? 'Create General Task' : 'Create New Task'}
+          </h2>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isLoading}
+          className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 transition-colors disabled:opacity-50 cursor-pointer shrink-0"
+          aria-label="Close dialog"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+      {/* Scrollable Form Body */}
+      <form id="add-task-form" onSubmit={handleSubmit} className="modal-scroll-body p-4 sm:p-6 space-y-4">
           {error && (
             <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 font-medium">
               {error}
@@ -132,37 +127,37 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
 
           {/* General Section Banner Context */}
           {isGeneralMode ? (
-            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-3 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
+            <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
                   <FolderKanban className="w-3.5 h-3.5 stroke-[2.5]" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">Category</p>
-                  <p className="text-sm font-bold text-emerald-950">
+                  <p className="text-sm font-bold text-emerald-950 break-words">
                     General Task <span className="text-xs font-normal text-slate-500">(No subject association)</span>
                   </p>
                 </div>
               </div>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 shrink-0">
                 General
               </span>
             </div>
           ) : defaultSubjectId && activeSubject ? (
             /* Subject Context: Locked Display if in Subject View */
-            <div className="bg-purple-50/80 border border-purple-200/80 rounded-xl p-3 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center">
+            <div className="bg-purple-50/80 border border-purple-200/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-7 h-7 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
                   <BookOpen className="w-3.5 h-3.5 stroke-[2.5]" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <p className="text-[10px] font-bold text-purple-600 uppercase tracking-wider">Department Subject</p>
-                  <p className="text-sm font-bold text-purple-950">
+                  <p className="text-sm font-bold text-purple-950 break-words">
                     {activeSubject.name} {activeSubject.code ? `(${activeSubject.code})` : ''}
                   </p>
                 </div>
               </div>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 border border-purple-200">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 border border-purple-200 shrink-0">
                 Selected Subject
               </span>
             </div>
@@ -285,36 +280,37 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
             </p>
           </div>
 
-          {/* Actions */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={isLoading}
-              className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm hover:shadow transition-all cursor-pointer disabled:opacity-50"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Creating...
-                </>
-              ) : (
-                <>
-                  <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                  Create Task
-                </>
-              )}
-            </button>
-          </div>
         </form>
+
+      {/* Fixed Footer Actions */}
+      <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-slate-100 bg-slate-50/60 flex flex-wrap items-center justify-end gap-2.5 shrink-0">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={isLoading}
+          className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          form="add-task-form"
+          disabled={isLoading}
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-sm hover:shadow transition-all cursor-pointer disabled:opacity-50"
+        >
+          {isLoading ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Creating...
+            </>
+          ) : (
+            <>
+              <Plus className="w-3.5 h-3.5 stroke-[3]" />
+              Create Task
+            </>
+          )}
+        </button>
       </div>
-    </div>
+    </Modal>
   )
 }

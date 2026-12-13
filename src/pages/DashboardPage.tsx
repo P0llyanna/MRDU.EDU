@@ -28,6 +28,7 @@ import { ErrorMessage } from '../components/ErrorMessage'
 import { CRSidebar } from '../components/CRSidebar'
 import { AddTaskModal } from '../components/AddTaskModal'
 import { CustomDatePicker } from '../components/ui/CustomDatePicker'
+import { Modal } from '../components/ui/Modal'
 import { OverviewDashboard } from '../components/OverviewDashboard'
 import { SubjectDetailView } from '../components/SubjectDetailView'
 import { SubjectExcelSheet } from '../components/SubjectExcelSheet'
@@ -2049,92 +2050,98 @@ export const DashboardPage: React.FC = () => {
       />
 
       {/* Delete Task Confirmation Modal */}
-      {taskToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
-                  <Trash2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Delete Task?
-                  </h3>
-                  <p className="text-xs text-slate-500 font-medium truncate max-w-[220px]">
-                    {taskToDelete.name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isDeletingTask) {
-                    setTaskToDelete(null)
-                  }
-                }}
-                disabled={isDeletingTask}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Modal
+        isOpen={Boolean(taskToDelete)}
+        onClose={() => {
+          if (!isDeletingTask) {
+            setTaskToDelete(null)
+          }
+        }}
+        disableClose={isDeletingTask}
+        maxWidthClass="max-w-md"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-8 pt-5 sm:pt-7 pb-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
             </div>
-
-            {/* Content */}
-            <div className="space-y-3">
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Are you sure you want to delete{' '}
-                <span className="font-semibold text-slate-900">"{taskToDelete.name}"</span>?
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900">
+                Delete Task?
+              </h3>
+              <p className="text-xs text-slate-500 font-medium truncate max-w-[200px] sm:max-w-[220px]">
+                {taskToDelete?.name}
               </p>
-
-              <div className="p-3.5 bg-rose-50/80 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
-                <div className="flex items-center gap-1.5 font-semibold text-rose-900">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>This action cannot be undone.</span>
-                </div>
-                <p className="text-[11px] text-rose-700 leading-normal pl-5.5">
-                  All submission records and student tracking progress associated with this task will be permanently removed.
-                </p>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isDeletingTask) {
-                    setTaskToDelete(null)
-                  }
-                }}
-                disabled={isDeletingTask}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer flex-1 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteTask}
-                disabled={isDeletingTask}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer flex-1 disabled:opacity-50"
-              >
-                {isDeletingTask ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Deleting...</span>
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete Task</span>
-                  </>
-                )}
-              </button>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDeletingTask) {
+                setTaskToDelete(null)
+              }
+            }}
+            disabled={isDeletingTask}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-      )}
+
+        {/* Scrollable Content */}
+        <div className="modal-scroll-body px-5 sm:px-8 py-4 space-y-3">
+          <p className="text-xs text-slate-600 leading-relaxed">
+            Are you sure you want to delete{' '}
+            <span className="font-semibold text-slate-900">"{taskToDelete?.name}"</span>?
+          </p>
+
+          <div className="p-3.5 bg-rose-50/80 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+            <div className="flex items-center gap-1.5 font-semibold text-rose-900">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>This action cannot be undone.</span>
+            </div>
+            <p className="text-[11px] text-rose-700 leading-normal pl-5.5">
+              All submission records and student tracking progress associated with this task will be permanently removed.
+            </p>
+          </div>
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-8 pb-5 sm:pb-7 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDeletingTask) {
+                setTaskToDelete(null)
+              }
+            }}
+            disabled={isDeletingTask}
+            className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer flex-1 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmDeleteTask}
+            disabled={isDeletingTask}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer flex-1 disabled:opacity-50"
+          >
+            {isDeletingTask ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Deleting...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Task</span>
+              </>
+            )}
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }
