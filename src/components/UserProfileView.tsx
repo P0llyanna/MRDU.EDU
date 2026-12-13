@@ -2,16 +2,13 @@ import React from 'react'
 import {
   User,
   GraduationCap,
-  Hash,
   ArrowLeft,
   Users,
-  ShieldCheck,
   BookOpen,
   Lock,
 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { UserProfile } from '../types/auth'
-import { padRollNumber } from '../utils/rollNumber'
 
 interface UserProfileViewProps {
   profile: UserProfile | null
@@ -51,12 +48,6 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
             Institutional account credentials and administrator-assigned class scope.
           </p>
         </div>
-
-        {/* Status Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 self-start sm:self-auto">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Active CR Account</span>
-        </div>
       </div>
 
       {/* Grid of Non-Editable Information Cards */}
@@ -76,15 +67,6 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
           </div>
 
           <div className="space-y-3.5 text-xs">
-            <div>
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
-                Full Name
-              </span>
-              <span className="text-sm font-bold text-slate-900">
-                {profile?.name || 'Class Representative'}
-              </span>
-            </div>
-
             <div>
               <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
                 Username
@@ -140,23 +122,6 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({
               <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
                 <BookOpen className="w-4 h-4 text-emerald-600" />
                 {profile?.class_name ? profile.class_name : 'General Section'}
-              </span>
-            </div>
-
-            <div>
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">
-                Authorized Roll Number Range
-              </span>
-              <span className="font-mono text-sm font-bold text-slate-900 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200 inline-flex items-center gap-2">
-                <Hash className="w-3.5 h-3.5 text-slate-400" />
-                {profile?.dept_code
-                  ? `${profile.dept_code}${padRollNumber(profile.starting_roll_no ?? '', 3)} → ${padRollNumber(profile.ending_roll_no ?? '', 3)}`
-                  : `${profile?.starting_roll_no ?? 91} → ${profile?.ending_roll_no ?? 180}`}
-                {profile?.le_dept_code && profile.le_starting_roll_no && profile.le_ending_roll_no && (
-                  <span className="text-emerald-700 text-xs font-semibold ml-1">
-                    (Lateral Entry: {profile.le_dept_code}{padRollNumber(profile.le_starting_roll_no, 3)} → {padRollNumber(profile.le_ending_roll_no, 3)})
-                  </span>
-                )}
               </span>
             </div>
 

@@ -503,16 +503,18 @@ export const CRSidebar: React.FC<CRSidebarProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-700 transition-colors">
-                    {profile?.name || user.email?.split('@')[0]}
-                  </p>
-                  <p className="text-[10px] text-slate-500 truncate font-medium">
-                    {profile?.department_name
-                      ? `${profile.department_name} • ${
-                          profile.class_name || 'CR'
-                        }`
-                      : profile?.class_name
-                      ? `Class ${profile.class_name}`
-                      : 'Class Representative'}
+                    {(() => {
+                      const roleLabel = (profile?.role || 'CR').toUpperCase()
+                      const rawName = profile?.name?.trim() || ''
+                      const rawClass = profile?.class_name?.trim() || ''
+                      const baseLabel = rawName || rawClass || user.email?.split('@')[0] || ''
+                      if (!baseLabel) return roleLabel
+                      if (baseLabel.toUpperCase().endsWith(roleLabel)) return baseLabel
+                      if (rawClass && !baseLabel.toUpperCase().includes(rawClass.toUpperCase())) {
+                        return `${rawClass} ${roleLabel}`
+                      }
+                      return `${baseLabel} ${roleLabel}`
+                    })()}
                   </p>
                 </div>
               </div>

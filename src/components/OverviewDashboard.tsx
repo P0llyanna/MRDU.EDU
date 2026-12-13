@@ -10,7 +10,6 @@ import {
   FileSpreadsheet,
   BookOpen,
   Layers,
-  GraduationCap,
   FolderKanban,
   UserCheck,
 } from 'lucide-react'
@@ -58,17 +57,6 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
       {/* Top Welcome & CR Identity Banner */}
       <div className="bg-white rounded-2xl p-6 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1.5">
-              <GraduationCap className="w-3.5 h-3.5" />
-              CR Dashboard
-            </span>
-            {(departmentName || className) && (
-              <span className="text-xs font-bold text-slate-700 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
-                {[departmentName, className].filter(Boolean).join(' • ')}
-              </span>
-            )}
-          </div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight">
             Department Overview
           </h2>

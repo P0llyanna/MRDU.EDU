@@ -37,16 +37,28 @@ export const Header: React.FC<HeaderProps> = ({
     navigate('/', { replace: true })
   }
 
+  const roleLabel = (profile?.role || 'CR').toUpperCase()
+  const rawName = profile?.name?.trim() || ''
+  const rawClass = profile?.class_name?.trim() || ''
+  const baseLabel = rawName || rawClass || user?.email?.split('@')[0] || ''
+  const displayIdentity = baseLabel
+    ? baseLabel.toUpperCase().endsWith(roleLabel)
+      ? baseLabel
+      : rawClass && !baseLabel.toUpperCase().includes(rawClass.toUpperCase())
+        ? `${rawClass} ${roleLabel}`
+        : `${baseLabel} ${roleLabel}`
+    : roleLabel
+
   return (
     <header className="border-b border-slate-200 bg-white/95 backdrop-blur-md sticky top-0 z-30 shrink-0 shadow-xs">
-      <div className="w-full px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div className="w-full px-2.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2">
         {/* Brand & Mobile Hamburger */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-3 min-w-0 shrink-0">
           {onToggleMobileSidebar && (
             <button
               type="button"
               onClick={onToggleMobileSidebar}
-              className="md:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+              className="md:hidden p-1.5 sm:p-2 -ml-0.5 sm:-ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer shrink-0"
               aria-label="Toggle navigation menu"
             >
               <Menu className="w-5 h-5" />
@@ -55,16 +67,16 @@ export const Header: React.FC<HeaderProps> = ({
 
           <Link
             to="/"
-            className="flex items-center gap-2.5 sm:gap-3 hover:opacity-90 transition-opacity"
+            className="flex items-center gap-1.5 sm:gap-3 hover:opacity-90 transition-opacity min-w-0"
             title="Return to Landing Page"
           >
             <img
               src={mrLogo}
               alt="Malla Reddy University Logo"
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-xl shadow-xs shrink-0"
+              className="w-7 h-7 sm:w-10 sm:h-10 object-contain rounded-lg sm:rounded-xl shadow-xs shrink-0"
             />
-            <div>
-              <h1 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+            <div className="min-w-0">
+              <h1 className="text-xs sm:text-base font-bold text-slate-900 tracking-tight whitespace-nowrap">
                 MRDU.EDU
               </h1>
               <p className="text-[11px] text-slate-500 hidden sm:block">
@@ -75,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Right Navigation Controls */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink">
 
           {user && (
             <>
@@ -96,22 +108,14 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenProfile}
-                className="flex items-center gap-2 text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 active:bg-slate-200/80 px-3 py-1.5 rounded-xl border border-slate-200 hover:border-slate-300 transition-all cursor-pointer shadow-2xs group"
+                className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-slate-700 bg-slate-50 hover:bg-slate-100 active:bg-slate-200/80 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl border border-slate-200 hover:border-slate-300 transition-all cursor-pointer shadow-2xs group min-w-0 max-w-full"
                 title="Click to view account status & details"
               >
-                <div className="w-6 h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs group-hover:scale-105 transition-transform">
-                  <User className="w-3.5 h-3.5" />
+                <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-xs group-hover:scale-105 transition-transform shrink-0">
+                  <User className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 </div>
-                <span className="font-bold text-slate-800 group-hover:text-emerald-700 transition-colors">
-                  {profile?.name || user.email?.split('@')[0]}
-                </span>
-                {profile?.class_name && (
-                  <span className="text-[10px] font-bold text-slate-800 bg-slate-200/80 px-2 py-0.5 rounded-md border border-slate-300/60">
-                    {profile.department_name ? `${profile.department_name} • ${profile.class_name}` : profile.class_name}
-                  </span>
-                )}
-                <span className="text-[10px] uppercase font-bold text-emerald-700 bg-emerald-100/80 px-1.5 py-0.5 rounded">
-                  {profile?.role || 'CR'}
+                <span className="font-bold text-slate-800 group-hover:text-emerald-700 transition-colors whitespace-nowrap truncate max-w-[84px] min-[375px]:max-w-[128px] sm:max-w-none">
+                  {displayIdentity}
                 </span>
               </button>
 
@@ -119,10 +123,11 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 text-xs font-semibold rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors cursor-pointer shrink-0"
                 title="Sign Out"
+                aria-label="Sign Out"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Sign Out</span>
               </button>
             </>
