@@ -218,7 +218,7 @@ export const StatusLegend: React.FC<StatusLegendProps> = ({
             {/* Styled Calendar Popover matching Website Theme */}
             {isOpen && (
               <div
-                className="absolute top-full right-0 sm:left-0 sm:right-auto mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 max-w-[calc(100vw-2rem)] select-none animate-in fade-in zoom-in-95 duration-100"
+                className="absolute top-full right-0 sm:left-0 sm:right-auto mt-2 z-50 bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 max-w-[calc(100vw-2rem)] max-h-[70dvh] overflow-y-auto overscroll-contain select-none animate-in fade-in zoom-in-95 duration-100"
                 role="dialog"
                 aria-label="Submission Date Calendar"
               >

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import type { Task, TaskOverviewStats, Subject } from '../types'
 import { useAuth } from '../contexts/AuthContext'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 interface CRSidebarProps {
   tasks: Task[]
@@ -51,6 +52,7 @@ export const CRSidebar: React.FC<CRSidebarProps> = ({
 }) => {
   const { user, profile } = useAuth()
   const [searchQuery, setSearchQuery] = useState('')
+  useBodyScrollLock(isMobileOpen)
 
   const isDashboardActive = selectedTaskId === null && selectedSubjectId === null && !isGeneralSelected
 

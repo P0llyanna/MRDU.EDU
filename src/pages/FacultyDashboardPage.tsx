@@ -18,6 +18,8 @@ import { CopyRollNumbersButton } from '../components/CopyRollNumbersButton'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { FacultyAttendanceManager } from '../components/attendance/FacultyAttendanceManager'
 import { CustomDatePicker } from '../components/ui/CustomDatePicker'
+import { Modal } from '../components/ui/Modal'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber } from '../utils/rollNumber'
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
@@ -66,6 +68,7 @@ export const FacultyDashboardPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState<FacultyNavSection>('subject-tasks')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+  useBodyScrollLock(isMobileSidebarOpen)
 
   // URL Query Parameters
   const urlDeptId = searchParams.get('department')
@@ -109,6 +112,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
   // Edit Task Modal State
   const [isEditTaskModalOpen, setIsEditTaskModalOpen] = useState<boolean>(false)
+  useBodyScrollLock(isEditTaskModalOpen)
   const [editTaskName, setEditTaskName] = useState<string>('')
   const [editTaskDescription, setEditTaskDescription] = useState<string>('')
   const [editTaskDueDate, setEditTaskDueDate] = useState<string>('')
@@ -1395,13 +1399,13 @@ export const FacultyDashboardPage: React.FC = () => {
 
         {/* Mobile Collapsible Drawer Sidebar */}
         {isMobileSidebarOpen && (
-          <div className="fixed inset-0 z-40 lg:hidden flex">
+          <div className="fixed inset-0 z-40 lg:hidden flex h-dvh">
             <div
               className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
               onClick={() => setIsMobileSidebarOpen(false)}
             />
-            <aside className="relative z-50 w-72 max-w-[82vw] bg-white border-r border-slate-200 flex flex-col h-full shadow-xl">
-              <div className="flex items-center justify-between px-4 h-16 border-b border-slate-100">
+            <aside className="relative z-50 w-72 max-w-[82vw] bg-white border-r border-slate-200 flex flex-col h-full shadow-xl overflow-hidden">
+              <div className="flex items-center justify-between px-4 h-16 border-b border-slate-100 shrink-0">
                 <span className="font-extrabold text-sm text-slate-900">Faculty Menu</span>
                 <button
                   type="button"
@@ -2302,140 +2306,148 @@ export const FacultyDashboardPage: React.FC = () => {
       </div>
 
       {/* Change Password Modal */}
-      {isPasswordModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl shadow-xl border border-slate-200 p-5 sm:p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">Change Password</h3>
-                  <p className="text-xs text-slate-500">Update your faculty account credentials</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPasswordModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Modal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
+        disableClose={isChangingPassword}
+        maxWidthClass="max-w-md"
+        backdropClassName="bg-slate-900/60 backdrop-blur-xs"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-3 border-b border-slate-100 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
             </div>
-
-            {passwordError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{passwordError}</span>
-              </div>
-            )}
-
-            {passwordSuccess && (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{passwordSuccess}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleChangePasswordSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Current Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  Confirm New Password
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Repeat new password"
-                  className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsPasswordModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isChangingPassword}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isChangingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Save Password</span>
-                </button>
-              </div>
-            </form>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-base truncate">Change Password</h3>
+              <p className="text-xs text-slate-500 truncate">Update your faculty account credentials</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setIsPasswordModalOpen(false)}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      )}
+
+        <form id="faculty-change-password-form" onSubmit={handleChangePasswordSubmit} className="modal-scroll-body px-5 sm:px-6 py-4 space-y-4 text-xs">
+          {passwordError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{passwordError}</span>
+            </div>
+          )}
+
+          {passwordSuccess && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{passwordSuccess}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+              Current Password
+            </label>
+            <input
+              type="password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="••••••••"
+              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+              New Password
+            </label>
+            <input
+              type="password"
+              required
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="At least 6 characters"
+              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+
+          <div>
+            <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+              Confirm New Password
+            </label>
+            <input
+              type="password"
+              required
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repeat new password"
+              className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 sm:px-6 pb-5 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsPasswordModalOpen(false)}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="faculty-change-password-form"
+            disabled={isChangingPassword}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {isChangingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>Save Password</span>
+          </button>
+        </div>
+      </Modal>
 
       {/* Create Task Modal */}
-      {isCreateTaskModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-          <div className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl shadow-xl border border-slate-200 p-5 sm:p-6 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                  <Plus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">New Coursework Task</h3>
-                  <p className="text-xs text-slate-500">
-                    Assign a coursework task for {currentSubject?.name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCreateTaskModalOpen(false)}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Modal
+        isOpen={isCreateTaskModalOpen}
+        onClose={() => setIsCreateTaskModalOpen(false)}
+        disableClose={isSubmittingTask}
+        maxWidthClass="max-w-md"
+        backdropClassName="bg-slate-900/60 backdrop-blur-xs"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between gap-3 px-5 sm:px-6 pt-5 pb-3 border-b border-slate-100 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+              <Plus className="w-5 h-5" />
             </div>
+            <div className="min-w-0">
+              <h3 className="font-bold text-slate-900 text-base truncate">New Coursework Task</h3>
+              <p className="text-xs text-slate-500 truncate">
+                Assign a coursework task for {currentSubject?.name}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsCreateTaskModalOpen(false)}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 shrink-0 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
 
-            {createTaskError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{createTaskError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCreateTaskSubmit} className="space-y-4 text-xs">
+        <form id="faculty-create-task-form" onSubmit={handleCreateTaskSubmit} className="modal-scroll-body px-5 sm:px-6 py-4 space-y-4 text-xs">
+          {createTaskError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{createTaskError}</span>
+            </div>
+          )}
               <div>
                 <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
                   Task Title
@@ -2590,27 +2602,27 @@ export const FacultyDashboardPage: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateTaskModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmittingTask || eligibleClassesForTask.length === 0}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmittingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Publish Task</span>
-                </button>
-              </div>
-            </form>
-          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 sm:px-6 pb-5 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsCreateTaskModalOpen(false)}
+            className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="faculty-create-task-form"
+            disabled={isSubmittingTask || eligibleClassesForTask.length === 0}
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {isSubmittingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>Publish Task</span>
+          </button>
         </div>
-      )}
+      </Modal>
 
       {/* Already Submitted / Unmark Confirmation Modal */}
       {confirmUnmarkStudent && currentActiveTask && (
@@ -2626,7 +2638,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
       {/* Full-Screen Edit Active Task Modal */}
       {isEditTaskModalOpen && currentActiveTask && (
-        <div className="fixed inset-0 z-50 bg-white flex flex-col overflow-hidden animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 bg-white flex flex-col overflow-hidden full-screen-modal animate-in fade-in duration-150">
           {/* 1. Modal Fixed Header */}
           <div className="px-5 sm:px-8 py-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 shadow-2xs">
             <div className="flex items-center gap-3">
@@ -2752,103 +2764,112 @@ export const FacultyDashboardPage: React.FC = () => {
       )}
 
       {/* Delete Task Confirmation Modal */}
-      {taskToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
-                  <Trash2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    Delete Coursework Task?
-                  </h3>
-                  <p className="text-xs text-slate-500 font-medium truncate max-w-[220px]">
-                    {taskToDelete.name}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isDeletingTask) {
-                    setTaskToDelete(null)
-                  }
-                }}
-                disabled={isDeletingTask}
-                className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-50"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <Modal
+        isOpen={Boolean(taskToDelete)}
+        onClose={() => {
+          if (!isDeletingTask) {
+            setTaskToDelete(null)
+          }
+        }}
+        disableClose={isDeletingTask}
+        maxWidthClass="max-w-md"
+        backdropClassName="bg-slate-900/60 backdrop-blur-xs"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-7 pt-5 sm:pt-7 pb-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
             </div>
-
-            {/* Task Details and Submissions Explanation */}
-            <div className="space-y-3 text-xs">
-              <p className="text-slate-600 leading-relaxed">
-                Are you sure you want to permanently delete <strong className="text-slate-900 font-bold">"{taskToDelete.name}"</strong>?
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900">
+                Delete Coursework Task?
+              </h3>
+              <p className="text-xs text-slate-500 font-medium truncate max-w-[200px] sm:max-w-[220px]">
+                {taskToDelete?.name}
               </p>
-
-              {/* Task Meta Details */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-slate-600">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Subject:</span>
-                  <span className="font-semibold text-slate-800">{currentSubject?.name || 'Assigned Subject'}</span>
-                </div>
-                {currentClass && (
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Section:</span>
-                    <span className="font-semibold text-slate-800">{currentClass.name}</span>
-                  </div>
-                )}
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Recorded Submissions:</span>
-                  <span className="font-bold text-emerald-700">
-                    {submissions.filter((s) => s.taskId === taskToDelete.id && s.submitted).length} of {students.length} students
-                  </span>
-                </div>
-              </div>
-
-              {/* Data-Retention / Cascading Explanation */}
-              <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-rose-900">
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                  <span>Permanent Deletion &amp; Data Retention</span>
-                </div>
-                <p className="text-[11px] text-rose-700 leading-relaxed pl-5.5">
-                  In accordance with data retention rules, all student submission records, dates, and grading statuses associated with this task will be permanently removed. They will not be orphaned.
-                </p>
-              </div>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  if (!isDeletingTask) {
-                    setTaskToDelete(null)
-                  }
-                }}
-                disabled={isDeletingTask}
-                className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDeleteTask}
-                disabled={isDeletingTask}
-                className="px-5 py-2.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {isDeletingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>{isDeletingTask ? 'Deleting...' : 'Delete Task'}</span>
-              </button>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDeletingTask) {
+                setTaskToDelete(null)
+              }
+            }}
+            disabled={isDeletingTask}
+            className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
-      )}
+
+        {/* Scrollable Content */}
+        {taskToDelete && (
+          <div className="modal-scroll-body px-5 sm:px-7 py-4 space-y-3 text-xs">
+            <p className="text-slate-600 leading-relaxed">
+              Are you sure you want to permanently delete <strong className="text-slate-900 font-bold">"{taskToDelete.name}"</strong>?
+            </p>
+
+            {/* Task Meta Details */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 text-slate-600">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Subject:</span>
+                <span className="font-semibold text-slate-800 text-right">{currentSubject?.name || 'Assigned Subject'}</span>
+              </div>
+              {currentClass && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500">Section:</span>
+                  <span className="font-semibold text-slate-800 text-right">{currentClass.name}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Recorded Submissions:</span>
+                <span className="font-bold text-emerald-700 text-right">
+                  {submissions.filter((s) => s.taskId === taskToDelete.id && s.submitted).length} of {students.length} students
+                </span>
+              </div>
+            </div>
+
+            {/* Data-Retention / Cascading Explanation */}
+            <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+              <div className="flex items-center gap-1.5 font-bold text-rose-900">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>Permanent Deletion &amp; Data Retention</span>
+              </div>
+              <p className="text-[11px] text-rose-700 leading-relaxed pl-5.5">
+                In accordance with data retention rules, all student submission records, dates, and grading statuses associated with this task will be permanently removed. They will not be orphaned.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Action Buttons */}
+        <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-7 pb-5 sm:pb-7 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (!isDeletingTask) {
+                setTaskToDelete(null)
+              }
+            }}
+            disabled={isDeletingTask}
+            className="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-800 hover:bg-slate-100 border border-slate-200 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmDeleteTask}
+            disabled={isDeletingTask}
+            className="px-5 py-2.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {isDeletingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>{isDeletingTask ? 'Deleting...' : 'Delete Task'}</span>
+          </button>
+        </div>
+      </Modal>
 
       {/* Floating Toast Notification */}
       {toastMessage && (

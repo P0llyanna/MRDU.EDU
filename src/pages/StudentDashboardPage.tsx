@@ -23,6 +23,7 @@ import { StudentFilterBar } from '../components/student/StudentFilterBar'
 import { SubjectCard } from '../components/student/SubjectCard'
 import { OtherCard } from '../components/student/OtherCard'
 import { StudentGuidelines } from '../components/student/StudentGuidelines'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 export const StudentDashboardPage: React.FC = () => {
   const navigate = useNavigate()
@@ -36,6 +37,7 @@ export const StudentDashboardPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [activeFilter, setActiveFilter] = useState<string>('all')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+  useBodyScrollLock(isMobileSidebarOpen)
 
   // Notifications state
   const [notifications, setNotifications] = useState<AppNotification[]>([])
@@ -444,13 +446,13 @@ export const StudentDashboardPage: React.FC = () => {
 
         {/* Mobile Slide-over Sidebar Drawer */}
         {isMobileSidebarOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex">
+          <div className="fixed inset-0 z-50 md:hidden flex h-dvh">
             <div
               className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
               onClick={() => setIsMobileSidebarOpen(false)}
             />
-            <div className="relative w-72 bg-white h-full shadow-2xl flex flex-col z-10">
-              <div className="p-3 border-b border-slate-100 flex items-center justify-between">
+            <div className="relative w-72 max-w-[82vw] bg-white h-full shadow-2xl flex flex-col z-10">
+              <div className="p-3 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <span className="text-xs font-bold text-slate-900">
                   Navigation
                 </span>
@@ -462,7 +464,7 @@ export const StudentDashboardPage: React.FC = () => {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
                 <StudentSidebar
                   student={student}
                   subjects={dashboardData.subjects}

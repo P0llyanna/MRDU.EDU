@@ -20,6 +20,7 @@ import { formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
 import { downloadSubjectCSV } from '../utils/csvExport'
 import { getSubmitTo } from '../utils/submitTo'
 import { sortRollNumbersByGridOrder } from '../utils/rollNumber'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 interface SubjectExcelSheetProps {
   subject?: Subject | null
@@ -73,6 +74,7 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
 
   // Full-screen / expansive mode
   const [isExpanded, setIsExpanded] = useState(false)
+  useBodyScrollLock(isExpanded)
 
   // Currently focused / active cell: { rollNumber, taskId }
   const [selectedCell, setSelectedCell] = useState<{
@@ -290,7 +292,7 @@ export const SubjectExcelSheet: React.FC<SubjectExcelSheetProps> = ({
   return (
     <div
       className={`bg-white rounded-2xl border border-slate-200/90 shadow-sm flex flex-col transition-all duration-200 ${
-        isExpanded ? 'fixed inset-4 z-50 shadow-2xl overflow-hidden' : 'w-full'
+        isExpanded ? 'fixed inset-2 sm:inset-4 z-50 shadow-2xl overflow-hidden max-h-[calc(100dvh-1rem)] sm:max-h-[calc(100dvh-2rem)]' : 'w-full'
       }`}
     >
       {/* 1. TOP SPREADSHEET HEADER: Subject & Class Information */}

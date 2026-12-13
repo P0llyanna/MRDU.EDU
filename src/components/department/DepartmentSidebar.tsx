@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { Department, AcademicYear } from '../../types'
 import { EXAMPLE_ACADEMIC_YEARS } from '../../services/academicYearService'
+import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 
 interface DepartmentSidebarProps {
   department: Department
@@ -50,6 +51,7 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
 }) => {
   const isOverviewActive = selectedYearId === null && activeSection === 'overview'
   const isFacultyActive = selectedYearId === null && activeSection === 'faculty'
+  useBodyScrollLock(isMobileOpen)
 
   // Compute which example years have not yet been added
   const existingNamesLower = new Set(years.map((y) => y.name.trim().toLowerCase()))

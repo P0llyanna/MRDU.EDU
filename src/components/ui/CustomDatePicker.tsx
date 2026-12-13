@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react'
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
 import { formatDateDDMMYYYY, getCurrentDateFormatted } from '../../utils/date'
 
@@ -46,6 +47,12 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   const [openUpward, setOpenUpward] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+  const popoverRef = useRef<HTMLDivElement>(null)
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; maxHeight: number }>({
+    top: 0,
+    left: 0,
+    maxHeight: 360,
+  })
 
   const [viewYear, setViewYear] = useState<number>(() => {
     if (value && /^\d{4}-\d{2}-\d{2}/.test(value)) {
@@ -71,12 +78,41 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
     }
   }, [value])
 
-  // Close calendar on outside click or Escape key
+  const updatePosition = useCallback(() => {
+    if (!triggerRef.current) return
+    const rect = triggerRef.current.getBoundingClientRect()
+    const viewportW = window.innerWidth
+    const viewportH = window.visualViewport?.height ?? window.innerHeight
+    const popoverW = Math.min(256, viewportW - 16)
+    const estimatedH = 330
+
+    let left = align === 'right' ? rect.right - popoverW : rect.left
+    left = Math.max(8, Math.min(left, viewportW - popoverW - 8))
+
+    const spaceBelow = viewportH - rect.bottom - 8
+    const spaceAbove = rect.top - 8
+    const shouldFlipUp = spaceBelow < estimatedH && spaceAbove > spaceBelow
+    setOpenUpward(shouldFlipUp)
+
+    const top = shouldFlipUp
+      ? Math.max(8, rect.top - Math.min(estimatedH, spaceAbove) - 8)
+      : Math.min(rect.bottom + 8, Math.max(8, viewportH - estimatedH - 8))
+
+    const maxHeight = Math.max(220, shouldFlipUp ? spaceAbove : spaceBelow)
+    setPopoverPos({ top, left, maxHeight })
+  }, [align])
+
+  // Close calendar on outside click or Escape key, and keep position synced on resize/scroll
   useEffect(() => {
     if (!isOpen) return
 
+    updatePosition()
+
     const handleClickOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const target = e.target as Node
+      const inContainer = containerRef.current?.contains(target)
+      const inPopover = popoverRef.current?.contains(target)
+      if (!inContainer && !inPopover) {
         setIsOpen(false)
       }
     }
@@ -89,20 +125,20 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
 
     document.addEventListener('mousedown', handleClickOutside)
     document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
     return () => {
       document.removeEventListener('mousedown', handleClickOutside)
       document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
     }
-  }, [isOpen])
+  }, [isOpen, updatePosition])
 
   const handleToggle = () => {
     if (disabled) return
-    if (!isOpen && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect()
-      const spaceBelow = window.innerHeight - rect.bottom
-      const spaceAbove = rect.top
-      // Popover height is ~320px; flip upward if cramped below and more room above
-      setOpenUpward(spaceBelow < 330 && spaceAbove > spaceBelow)
+    if (!isOpen) {
+      updatePosition()
     }
     setIsOpen((prev) => !prev)
   }
@@ -181,14 +217,21 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
         </span>
       </button>
 
-      {isOpen && (
-        <div
-          className={`absolute ${openUpward ? 'bottom-full mb-2' : 'top-full mt-2'} ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } z-50 bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 select-none animate-in fade-in zoom-in-95 duration-100`}
-          role="dialog"
-          aria-label="Date Picker Calendar"
-        >
+      {isOpen &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{
+              position: 'fixed',
+              top: `${popoverPos.top}px`,
+              left: `${popoverPos.left}px`,
+              maxHeight: `${popoverPos.maxHeight}px`,
+            }}
+            data-open-upward={openUpward}
+            className="z-[70] bg-white rounded-2xl border border-slate-200 shadow-xl shadow-slate-900/10 p-3.5 w-64 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain select-none animate-in fade-in zoom-in-95 duration-100"
+            role="dialog"
+            aria-label="Date Picker Calendar"
+          >
           {/* Month / Year Navigation Header */}
           <div className="flex items-center justify-between pb-2.5 mb-2 border-b border-slate-100">
             <button
@@ -285,7 +328,8 @@ export const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
               </span>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

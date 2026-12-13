@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/authService'
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import mrLogo from '../assets/MRlogo.png'
 import {
   adminService,
@@ -408,12 +409,31 @@ export const AdminPage: React.FC = () => {
   const [resetTargetFaculty, setResetTargetFaculty] = useState<FacultyProfile | null>(null)
   const [resetFacultyPasswordInput, setResetFacultyPasswordInput] = useState('')
   const [isResettingFacultyPassword, setIsResettingFacultyPassword] = useState(false)
+
   const [resetFacultyPasswordError, setResetFacultyPasswordError] = useState<string | null>(null)
 
   // 10. Delete Faculty Confirmation Modal
   const [deleteTargetFaculty, setDeleteTargetFaculty] = useState<FacultyProfile | null>(null)
   const [isDeletingFaculty, setIsDeletingFaculty] = useState(false)
   const [deleteFacultyError, setDeleteFacultyError] = useState<string | null>(null)
+
+  useBodyScrollLock(
+    Boolean(
+      isAddModalOpen ||
+        createdConfirmation ||
+        editTargetUser ||
+        editRollTargetUser ||
+        isCreateDeptModalOpen ||
+        editTargetDept ||
+        deleteTargetDept ||
+        isAddFacultyModalOpen ||
+        resetTargetFaculty ||
+        deleteTargetFaculty ||
+        deleteTargetUser ||
+        resetTargetUser ||
+        isMigrationModalOpen
+    )
+  )
 
   // ----------------------------------------------------
   // Data Fetching
@@ -2607,8 +2627,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 1: ADD USER FORM (Requirement 4, 5, 6, 7, 8, 9, 20) */}
       {/* ==================================================== */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
@@ -2938,14 +2959,16 @@ export const AdminPage: React.FC = () => {
                 </div>
               </form>
             )}
+            </div>
           </div>
         </div>
       )}
 
       {/* Confirmation of Created User */}
       {createdConfirmation && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-sm w-full p-6 text-center space-y-4 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-sm w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 text-center space-y-4">
             <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-7 h-7" />
             </div>
@@ -2963,6 +2986,7 @@ export const AdminPage: React.FC = () => {
             >
               Done
             </button>
+            </div>
           </div>
         </div>
       )}
@@ -2971,8 +2995,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 2: EDIT USER MODAL (Requirement 15, 16) */}
       {/* ==================================================== */}
       {editTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
@@ -3251,6 +3276,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3259,8 +3285,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 2b: EDIT ROLL NUMBER CONFIGURATION (Requirement 7, 8, 9, 11, 12) */}
       {/* ==================================================== */}
       {editRollTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-lg w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-sky-600 text-white flex items-center justify-center">
@@ -3471,6 +3498,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3483,17 +3511,18 @@ export const AdminPage: React.FC = () => {
       {/* ==================================================== */}
       {isCreateDeptModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setIsCreateDeptModalOpen(false)
           }}
         >
           <div
-            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150"
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-dept-title"
           >
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
@@ -3596,6 +3625,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3605,17 +3635,18 @@ export const AdminPage: React.FC = () => {
       {/* ==================================================== */}
       {editTargetDept && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setEditTargetDept(null)
           }}
         >
           <div
-            className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150"
+            className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150"
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-dept-title"
           >
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
@@ -3716,6 +3747,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -3724,8 +3756,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 5: DELETE DEPARTMENT */}
       {/* ==================================================== */}
       {deleteTargetDept && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
@@ -3781,6 +3814,7 @@ export const AdminPage: React.FC = () => {
                 )}
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -3789,8 +3823,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 6: ADD / EDIT FACULTY ACCOUNT */}
       {/* ==================================================== */}
       {isAddFacultyModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-3xl w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-3xl w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
@@ -4188,6 +4223,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -4196,8 +4232,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 7: RESET FACULTY PASSWORD */}
       {/* ==================================================== */}
       {resetTargetFaculty && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
@@ -4270,6 +4307,7 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
@@ -4278,8 +4316,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 8: DELETE FACULTY CONFIRMATION */}
       {/* ==================================================== */}
       {deleteTargetFaculty && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
@@ -4341,6 +4380,7 @@ export const AdminPage: React.FC = () => {
                 )}
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -4349,8 +4389,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 9: DELETE CR CONFIRMATION */}
       {/* ==================================================== */}
       {deleteTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
@@ -4415,6 +4456,7 @@ export const AdminPage: React.FC = () => {
                 )}
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -4423,8 +4465,9 @@ export const AdminPage: React.FC = () => {
       {/* MODAL 10: RESET CR PASSWORD */}
       {/* ==================================================== */}
       {resetTargetUser && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center modal-backdrop">
+          <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xl max-w-md w-full modal-panel animate-in fade-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-8 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center">
@@ -4502,14 +4545,16 @@ export const AdminPage: React.FC = () => {
                 </button>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
 
       {/* Migration & Database Sync Modal */}
       {isMigrationModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl p-6 space-y-5 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center modal-backdrop bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-2xl modal-panel animate-in zoom-in-95 duration-150">
+            <div className="modal-scroll-body p-5 sm:p-6 space-y-5">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
                 <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-xl">
@@ -4663,6 +4708,7 @@ export const AdminPage: React.FC = () => {
                   )}
                 </button>
               </div>
+            </div>
             </div>
           </div>
         </div>

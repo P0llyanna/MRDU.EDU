@@ -24,6 +24,7 @@ import {
 import { adminService } from '../../services/adminService'
 import { departmentSubjectService } from '../../services/departmentSubjectService'
 import { departmentClassService } from '../../services/departmentClassService'
+import { Modal } from '../ui/Modal'
 import type {
   Department,
   AcademicYear,
@@ -794,60 +795,70 @@ export const DepartmentFacultyTab: React.FC<DepartmentFacultyTabProps> = ({
       {/* ==================================================== */}
       {/* ADD / EDIT FACULTY MODAL (DEPARTMENT-SCOPED) */}
       {/* ==================================================== */}
-      {isFormModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-3xl w-full p-6 sm:p-8 space-y-6 animate-in fade-in zoom-in-95 duration-150 max-h-[92vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-                  <GraduationCap className="w-5 h-5 text-emerald-400" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">
-                    {editTarget ? 'Edit Faculty Account' : 'Add Faculty Account'}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    {editTarget
-                      ? `Update faculty details and assignments within ${department.name}.`
-                      : `Create a new faculty account associated with ${department.name}.`}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFormModalOpen(false)
-                  setEditTarget(null)
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Modal
+        isOpen={isFormModalOpen}
+        onClose={() => {
+          setIsFormModalOpen(false)
+          setEditTarget(null)
+        }}
+        disableClose={isSubmitting}
+        maxWidthClass="max-w-3xl"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        {/* Modal Header */}
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-8 pt-5 sm:pt-7 pb-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5 text-emerald-400" />
             </div>
-
-            {/* Department Context Banner */}
-            <div className="flex items-center justify-between px-4 py-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs">
-              <div className="flex items-center gap-2 text-emerald-900 font-semibold">
-                <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Department: {department.name}</span>
-                {department.code && (
-                  <span className="font-mono text-[10px] bg-white text-emerald-800 px-2 py-0.5 rounded border border-emerald-200 font-bold">
-                    {department.code}
-                  </span>
-                )}
-              </div>
-              <span className="text-[11px] font-semibold text-emerald-700">Auto-assigned</span>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">
+                {editTarget ? 'Edit Faculty Account' : 'Add Faculty Account'}
+              </h3>
+              <p className="text-xs text-slate-500 break-words">
+                {editTarget
+                  ? `Update faculty details and assignments within ${department.name}.`
+                  : `Create a new faculty account associated with ${department.name}.`}
+              </p>
             </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsFormModalOpen(false)
+              setEditTarget(null)
+            }}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-            {formError && (
-              <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                <span>{formError}</span>
-              </div>
-            )}
+        {/* Scrollable Body */}
+        <div className="modal-scroll-body px-5 sm:px-8 py-5 space-y-5">
+          {/* Department Context Banner */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-emerald-900 font-semibold min-w-0">
+              <Building2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="break-words">Department: {department.name}</span>
+              {department.code && (
+                <span className="font-mono text-[10px] bg-white text-emerald-800 px-2 py-0.5 rounded border border-emerald-200 font-bold shrink-0">
+                  {department.code}
+                </span>
+              )}
+            </div>
+            <span className="text-[11px] font-semibold text-emerald-700 shrink-0">Auto-assigned</span>
+          </div>
 
-            <form onSubmit={handleSaveFaculty} className="space-y-6">
+          {formError && (
+            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          <form id="dept-faculty-form" onSubmit={handleSaveFaculty} className="space-y-6">
               {/* Credentials */}
               <div className="space-y-4">
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
@@ -1165,191 +1176,210 @@ export const DepartmentFacultyTab: React.FC<DepartmentFacultyTabProps> = ({
                 )}
               </div>
 
-              {/* Form Actions */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsFormModalOpen(false)
-                    setEditTarget(null)
-                  }}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving Account...</span>
-                    </>
-                  ) : (
-                    <span>{editTarget ? 'Save Changes' : 'Create Faculty Account'}</span>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
+          </form>
         </div>
-      )}
+
+        {/* Fixed Form Actions Footer */}
+        <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-8 pb-5 sm:pb-7 pt-4 border-t border-slate-100 bg-slate-50/50 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setIsFormModalOpen(false)
+              setEditTarget(null)
+            }}
+            className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="dept-faculty-form"
+            disabled={isSubmitting}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving Account...</span>
+              </>
+            ) : (
+              <span>{editTarget ? 'Save Changes' : 'Create Faculty Account'}</span>
+            )}
+          </button>
+        </div>
+      </Modal>
 
       {/* ==================================================== */}
       {/* RESET FACULTY PASSWORD MODAL */}
       {/* ==================================================== */}
-      {resetTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Reset Faculty Password</h3>
-                  <p className="text-xs text-slate-500 font-mono">@{resetTarget.username}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetTarget(null)
-                  setResetPasswordInput('')
-                  setResetPasswordError(null)
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Modal
+        isOpen={Boolean(resetTarget)}
+        onClose={() => {
+          setResetTarget(null)
+          setResetPasswordInput('')
+          setResetPasswordError(null)
+        }}
+        disableClose={isResettingPassword}
+        maxWidthClass="max-w-md"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-8 pt-5 sm:pt-7 pb-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+              <KeyRound className="w-5 h-5" />
             </div>
-
-            {resetPasswordError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
-                {resetPasswordError}
-              </div>
-            )}
-
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  New Password <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="password"
-                  required
-                  placeholder="Minimum 6 characters..."
-                  value={resetPasswordInput}
-                  onChange={(e) => setResetPasswordInput(e.target.value)}
-                  className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetTarget(null)
-                    setResetPasswordInput('')
-                    setResetPasswordError(null)
-                  }}
-                  className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isResettingPassword}
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
-                >
-                  {isResettingPassword ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Resetting...</span>
-                    </>
-                  ) : (
-                    <span>Reset Password</span>
-                  )}
-                </button>
-              </div>
-            </form>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">Reset Faculty Password</h3>
+              <p className="text-xs text-slate-500 font-mono truncate">@{resetTarget?.username}</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setResetTarget(null)
+              setResetPasswordInput('')
+              setResetPasswordError(null)
+            }}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-      )}
+
+        <form id="dept-reset-password-form" onSubmit={handleResetPassword} className="modal-scroll-body px-5 sm:px-8 py-4 space-y-4">
+          {resetPasswordError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
+              {resetPasswordError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+              New Password <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="password"
+              required
+              placeholder="Minimum 6 characters..."
+              value={resetPasswordInput}
+              onChange={(e) => setResetPasswordInput(e.target.value)}
+              className="block w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+            />
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-8 pb-5 sm:pb-7 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setResetTarget(null)
+              setResetPasswordInput('')
+              setResetPasswordError(null)
+            }}
+            className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="dept-reset-password-form"
+            disabled={isResettingPassword}
+            className="inline-flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+          >
+            {isResettingPassword ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Resetting...</span>
+              </>
+            ) : (
+              <span>Reset Password</span>
+            )}
+          </button>
+        </div>
+      </Modal>
 
       {/* ==================================================== */}
       {/* DELETE FACULTY CONFIRMATION MODAL */}
       {/* ==================================================== */}
-      {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl max-w-md w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center">
-                  <Trash2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-slate-900">Delete Faculty Account?</h3>
-                  <p className="text-xs text-slate-500 font-mono">@{deleteTarget.username}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteTarget(null)
-                  setDeleteError(null)
-                }}
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      <Modal
+        isOpen={Boolean(deleteTarget)}
+        onClose={() => {
+          setDeleteTarget(null)
+          setDeleteError(null)
+        }}
+        disableClose={isDeleting}
+        maxWidthClass="max-w-md"
+        panelClassName="rounded-2xl sm:rounded-3xl"
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-8 pt-5 sm:pt-7 pb-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
             </div>
+            <div className="min-w-0">
+              <h3 className="text-base font-bold text-slate-900 truncate">Delete Faculty Account?</h3>
+              <p className="text-xs text-slate-500 font-mono truncate">@{deleteTarget?.username}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteTarget(null)
+              setDeleteError(null)
+            }}
+            className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
 
-            {deleteError && (
-              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
-                {deleteError}
-              </div>
-            )}
+        <div className="modal-scroll-body px-5 sm:px-8 py-4 space-y-4">
+          {deleteError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs">
+              {deleteError}
+            </div>
+          )}
 
+          {deleteTarget && (
             <p className="text-xs text-slate-600 leading-relaxed">
               Are you sure you want to delete the faculty account for{' '}
               <strong className="text-slate-900 font-bold">{deleteTarget.name}</strong> (
               <span className="font-mono text-slate-700">@{deleteTarget.username}</span>)? All their
               departmental and subject assignments will be permanently removed.
             </p>
-
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteTarget(null)
-                  setDeleteError(null)
-                }}
-                className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteFaculty}
-                disabled={isDeleting}
-                className="inline-flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
-              >
-                {isDeleting ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Deleting...</span>
-                  </>
-                ) : (
-                  <span>Delete Faculty</span>
-                )}
-              </button>
-            </div>
-          </div>
+          )}
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center justify-end gap-3 px-5 sm:px-8 pb-5 sm:pb-7 pt-3 border-t border-slate-100 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteTarget(null)
+              setDeleteError(null)
+            }}
+            className="px-4 py-2 text-xs font-medium text-slate-600 hover:text-slate-800 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleDeleteFaculty}
+            disabled={isDeleting}
+            className="inline-flex items-center gap-2 px-5 py-2 bg-rose-600 hover:bg-rose-700 active:bg-rose-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+          >
+            {isDeleting ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Deleting...</span>
+              </>
+            ) : (
+              <span>Delete Faculty</span>
+            )}
+          </button>
+        </div>
+      </Modal>
     </div>
   )
 }

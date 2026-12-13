@@ -15,6 +15,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import type { AppNotification } from '../types/notifications'
+import { Modal } from './ui/Modal'
 
 interface NotificationBellProps {
   notifications: AppNotification[]
@@ -297,8 +298,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
 
       {/* Dropdown Panel */}
       {isOpen && (
-        <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+        <div className="fixed inset-x-3 top-14 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 sm:w-96 max-h-[calc(100dvh-4.5rem)] sm:max-h-[32rem] flex flex-col bg-white rounded-2xl border border-slate-200 shadow-xl z-50 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
                 Notifications
@@ -321,7 +322,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             )}
           </div>
 
-          <div className="max-h-96 overflow-y-auto">
+          <div className="flex-1 min-h-0 max-h-96 overflow-y-auto overscroll-contain">
             {isLoading && notifications.length === 0 ? (
               <div className="py-10 px-4 text-center">
                 <Loader2 className="w-5 h-5 text-emerald-600 animate-spin mx-auto mb-2" />
@@ -340,7 +341,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             )}
           </div>
 
-          <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between">
+          <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between shrink-0">
             <span className="text-[10px] text-slate-400 font-medium">
               3-day retention
             </span>
@@ -360,88 +361,90 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       )}
 
       {/* Full 3-Day Notification History Modal */}
-      {isHistoryOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div>
-                <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Bell className="w-4 h-4 text-emerald-600" />
-                  Notification History
-                </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Showing notifications from the last 3 days
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsHistoryOpen(false)}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label="Close notification history"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="px-6 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setHistoryFilter('all')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    historyFilter === 'all'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  All ({notifications.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setHistoryFilter('unread')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                    historyFilter === 'unread'
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  Unread ({unreadCount})
-                </button>
-              </div>
-
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => onMarkAllRead()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  Mark all as read
-                </button>
-              )}
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-              {isLoading && historyItems.length === 0 ? (
-                <div className="py-12 text-center">
-                  <Loader2 className="w-6 h-6 text-emerald-600 animate-spin mx-auto mb-2" />
-                  <p className="text-xs text-slate-500">Loading notification history...</p>
-                </div>
-              ) : historyItems.length === 0 ? (
-                <div className="py-12 px-6 text-center">
-                  <Bell className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                  <p className="text-sm font-bold text-slate-700">
-                    {historyFilter === 'unread' ? 'No unread notifications' : 'No notifications found'}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">{emptySubtitle}</p>
-                </div>
-              ) : (
-                historyItems.map((n) => renderNotificationCard(n, false))
-              )}
-            </div>
+      <Modal
+        isOpen={isHistoryOpen}
+        onClose={() => setIsHistoryOpen(false)}
+        maxWidthClass="max-w-2xl"
+        backdropClassName="bg-slate-900/45 backdrop-blur-xs"
+        panelClassName="rounded-3xl"
+      >
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-3 bg-slate-50/70 shrink-0">
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <Bell className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="truncate">Notification History</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Showing notifications from the last 3 days
+            </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setIsHistoryOpen(false)}
+            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+            aria-label="Close notification history"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
-      )}
+
+        <div className="px-4 sm:px-6 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHistoryFilter('all')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                historyFilter === 'all'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              All ({notifications.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistoryFilter('unread')}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                historyFilter === 'unread'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Unread ({unreadCount})
+            </button>
+          </div>
+
+          {unreadCount > 0 && (
+            <button
+              type="button"
+              onClick={() => onMarkAllRead()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              <CheckCheck className="w-3.5 h-3.5" />
+              Mark all as read
+            </button>
+          )}
+        </div>
+
+        <div className="modal-scroll-body divide-y divide-slate-100">
+          {isLoading && historyItems.length === 0 ? (
+            <div className="py-12 text-center">
+              <Loader2 className="w-6 h-6 text-emerald-600 animate-spin mx-auto mb-2" />
+              <p className="text-xs text-slate-500">Loading notification history...</p>
+            </div>
+          ) : historyItems.length === 0 ? (
+            <div className="py-12 px-6 text-center">
+              <Bell className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+              <p className="text-sm font-bold text-slate-700">
+                {historyFilter === 'unread' ? 'No unread notifications' : 'No notifications found'}
+              </p>
+              <p className="text-xs text-slate-500 mt-1">{emptySubtitle}</p>
+            </div>
+          ) : (
+            historyItems.map((n) => renderNotificationCard(n, false))
+          )}
+        </div>
+      </Modal>
     </div>
   )
 }
