@@ -22,7 +22,6 @@ import { StudentStats } from '../components/student/StudentStats'
 import { StudentFilterBar } from '../components/student/StudentFilterBar'
 import { SubjectCard } from '../components/student/SubjectCard'
 import { OtherCard } from '../components/student/OtherCard'
-import { StudentGuidelines } from '../components/student/StudentGuidelines'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 export const StudentDashboardPage: React.FC = () => {
@@ -618,14 +617,6 @@ export const StudentDashboardPage: React.FC = () => {
               </section>
             </div>
           )}
-
-          {/* Guidelines Footer Section */}
-          <div id="subj-guidelines">
-            <StudentGuidelines
-              rollNumber={student.rollNumber}
-              sectionName={student.sectionName}
-            />
-          </div>
         </main>
       </div>
     </div>

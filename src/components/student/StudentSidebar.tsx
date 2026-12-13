@@ -118,48 +118,32 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectFilter('due-soon')}
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
               activeFilter === 'due-soon'
                 ? 'text-amber-800 bg-amber-100/90 font-semibold'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <Clock className="w-4 h-4 text-amber-500 shrink-0" />
-              <span className="whitespace-nowrap">Upcoming Deadlines</span>
-            </div>
-            <span className="bg-amber-100 text-amber-800 text-[10.5px] font-bold px-2 py-0.5 rounded-full border border-amber-200 shrink-0 whitespace-nowrap">
-              {stats.urgentCount} Urgent
-            </span>
+            <Clock className="w-4 h-4 text-amber-500 shrink-0" />
+            <span className="whitespace-nowrap">Upcoming Deadlines</span>
           </button>
 
           {/* Overdue Deadlines Filter */}
           <button
             type="button"
             onClick={() => onSelectFilter('overdue')}
-            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
+            className={`w-full flex items-center gap-2 px-3 py-2 rounded-xl text-[13px] font-medium transition-colors cursor-pointer ${
               activeFilter === 'overdue'
                 ? 'text-rose-800 bg-rose-100/90 font-semibold border border-rose-200'
                 : 'text-slate-600 hover:bg-rose-50/60 hover:text-rose-700'
             }`}
           >
-            <div className="flex items-center gap-2 min-w-0">
-              <AlertCircle
-                className={`w-4 h-4 shrink-0 ${
-                  activeFilter === 'overdue' ? 'text-rose-600' : 'text-rose-500'
-                }`}
-              />
-              <span className="whitespace-nowrap">Overdue Tasks</span>
-            </div>
-            <span
-              className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${
-                stats.overdueCount > 0
-                  ? 'bg-rose-100 text-rose-800 border-rose-200'
-                  : 'bg-slate-100 text-slate-500 border-slate-200'
+            <AlertCircle
+              className={`w-4 h-4 shrink-0 ${
+                activeFilter === 'overdue' ? 'text-rose-600' : 'text-rose-500'
               }`}
-            >
-              {stats.overdueCount} Overdue
-            </span>
+            />
+            <span className="whitespace-nowrap">Overdue Tasks</span>
           </button>
 
           {/* Submission History */}
