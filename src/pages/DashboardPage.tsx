@@ -1007,7 +1007,9 @@ export const DashboardPage: React.FC = () => {
         (currentView === 'general' && !activeModalSubjectId && !input.subjectId)
       const targetSubjectId = isGeneral
         ? null
-        : (activeModalSubjectId || selectedSubjectId || input.subjectId || null)
+        : (input.subjectId !== undefined
+            ? (input.subjectId || null)
+            : (activeModalSubjectId || selectedSubjectId || null))
 
       let taskClassId: string | null = profile?.section_id || null
       const targetClassAliases: string[] = []
@@ -1378,9 +1380,7 @@ export const DashboardPage: React.FC = () => {
     if (taskId) {
       const taskObj = tasks.find((t) => t.id === taskId)
       if (taskObj?.subjectId) {
-        if (!selectedSubjectId) {
-          setSelectedSubjectId(taskObj.subjectId)
-        }
+        setSelectedSubjectId(taskObj.subjectId)
       } else {
         setSelectedSubjectId(null)
       }
@@ -1450,9 +1450,31 @@ export const DashboardPage: React.FC = () => {
           isLoadingNotifications={isLoadingCrNotifications}
           onMarkNotificationRead={handleMarkCrNotificationRead}
           onMarkAllNotificationsRead={handleMarkAllCrNotificationsRead}
-          onSelectNotification={(notif) => {
-            if (notif.taskId) {
+          onSelectNotification={async (notif) => {
+            if (!notif.taskId) return
+            const existing = tasks.find((t) => t.id === notif.taskId)
+            if (existing) {
               handleSelectTask(notif.taskId, 'grid')
+              return
+            }
+            try {
+              const fetched = await taskService.getTaskById(notif.taskId)
+              if (!fetched) {
+                setToastMessage({ type: 'warning', text: 'This task is no longer available.' })
+                return
+              }
+              setTasks((prev) => (prev.some((t) => t.id === fetched.id) ? prev : [fetched, ...prev]))
+              setSelectedSubjectId(fetched.subjectId || null)
+              setSelectedTaskId(fetched.id)
+              setTaskViewMode('grid')
+              setGridMode('view')
+              setUncheckWithoutConfirmation(false)
+              setCurrentView('task')
+              const params: Record<string, string> = { task: fetched.id, mode: 'grid' }
+              if (fetched.subjectId) params.subject = fetched.subjectId
+              setSearchParams(params, { replace: true })
+            } catch {
+              setToastMessage({ type: 'warning', text: 'Unable to open the selected task.' })
             }
           }}
           onRefreshNotifications={() => loadCrNotifications(true)}

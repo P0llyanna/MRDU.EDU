@@ -83,6 +83,12 @@ export const StudentDashboardPage: React.FC = () => {
   }, [searchParams, setSearchParams])
 
   useEffect(() => {
+    const taskIdFromUrl = searchParams.get('taskId')
+    if (taskIdFromUrl && activeRollNumber) {
+      navigate(`/task/${taskIdFromUrl}?roll=${encodeURIComponent(activeRollNumber)}`, { replace: true })
+      return
+    }
+
     if (!activeRollNumber) {
       // No active session or query parameter -> redirect to sign in
       navigate('/sign-in?role=student', { replace: true })
@@ -90,7 +96,7 @@ export const StudentDashboardPage: React.FC = () => {
     }
 
     loadData(activeRollNumber)
-  }, [activeRollNumber, loadData, navigate])
+  }, [activeRollNumber, loadData, navigate, searchParams])
 
   const dashboardRef = useRef<StudentDashboardData | null>(null)
   dashboardRef.current = dashboardData
@@ -183,7 +189,15 @@ export const StudentDashboardPage: React.FC = () => {
     const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
     if (!rollToWatch || !studentClassId) return
 
-    const channel = supabase
+    const refreshOnNewNotification = () => {
+      loadNotifications(rollToWatch, true)
+      studentService
+        .getStudentDashboardData(rollToWatch)
+        .then((fresh) => setDashboardData(fresh))
+        .catch(() => {})
+    }
+
+    const dbChannel = supabase
       .channel(`student-notifications:${studentClassId}`)
       .on(
         'postgres_changes',
@@ -199,8 +213,14 @@ export const StudentDashboardPage: React.FC = () => {
       )
       .subscribe()
 
+    const broadcastChannel = supabase
+      .channel(`class-notifications:${studentClassId}`)
+      .on('broadcast', { event: 'new_notification' }, refreshOnNewNotification)
+      .subscribe()
+
     return () => {
-      supabase.removeChannel(channel)
+      supabase.removeChannel(dbChannel)
+      supabase.removeChannel(broadcastChannel)
     }
   }, [dashboardData?.student?.rollNumber, activeRollNumber, studentClassId, loadNotifications])
 

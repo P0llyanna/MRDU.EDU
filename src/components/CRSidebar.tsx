@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import {
   LayoutDashboard,
   Plus,
@@ -80,6 +80,17 @@ export const CRSidebar: React.FC<CRSidebarProps> = ({
 
   const generalTasks = tasks.filter((t) => !t.subjectId)
   const generalTaskCount = generalTasks.length
+
+  const subjectCodeById = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const sub of subjects) {
+      const code = sub.code?.trim()
+      if (code) {
+        map.set(sub.id, code)
+      }
+    }
+    return map
+  }, [subjects])
 
   return (
     <>
@@ -288,13 +299,8 @@ export const CRSidebar: React.FC<CRSidebarProps> = ({
                             }`}
                           />
                           <span className="text-[13px] truncate font-medium">
-                            {sub.name}
+                            {sub.code?.trim() || sub.name}
                           </span>
-                          {sub.code && (
-                            <span className="text-[10px] text-slate-400 font-normal">
-                              ({sub.code})
-                            </span>
-                          )}
                         </div>
                       </button>
 
@@ -417,9 +423,12 @@ export const CRSidebar: React.FC<CRSidebarProps> = ({
 
                         {/* Sub-meta: Subject badge, stats, due date */}
                         <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-400 pl-5 min-w-0 flex-wrap">
-                          {task.subjectName ? (
-                            <span className="font-bold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded text-[9px] shrink-0 border border-purple-200">
-                              {task.subjectName}
+                          {task.subjectId || task.subjectName ? (
+                            <span
+                              className="font-bold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded text-[9px] shrink-0 border border-purple-200"
+                              title={task.subjectName || undefined}
+                            >
+                              {(task.subjectId ? subjectCodeById.get(task.subjectId) : undefined) || task.subjectName}
                             </span>
                           ) : (
                             <span className="font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.2 rounded text-[9px] shrink-0 border border-emerald-200">
