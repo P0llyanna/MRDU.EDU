@@ -215,7 +215,7 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
             <p className="text-sm font-medium">No students match your filter criteria.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-4 sm:gap-6 justify-items-center">
+          <div className="grid grid-cols-3 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-5 gap-3 sm:gap-6 justify-items-center">
             {filteredStudents.map((student) => (
               <StudentCircleButton
                 key={student.rollNumber}

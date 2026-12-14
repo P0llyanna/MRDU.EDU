@@ -2000,6 +2000,7 @@ export const FacultyDashboardPage: React.FC = () => {
                         onToggleUncheckWithoutConfirmation={(enabled) =>
                           setUncheckWithoutConfirmation(enabled)
                         }
+                        stickyTopClass="top-16"
                       />
 
                       {/* Search and Student Count Bar */}
@@ -2135,7 +2136,7 @@ export const FacultyDashboardPage: React.FC = () => {
                               </p>
                             </div>
                           ) : (
-                          <div className="flex flex-wrap gap-3 sm:gap-6 justify-center sm:justify-start pt-1">
+                          <div className="grid grid-cols-3 gap-3 justify-items-center sm:flex sm:flex-wrap sm:gap-6 sm:justify-start pt-1">
                             {gridFilteredStudents.map((std) => {
                               const sub = currentActiveTask
                                 ? submissions.find(
