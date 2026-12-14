@@ -13,8 +13,10 @@ export interface NotificationMetadata {
   dueDate?: string | null
   dueDateLabel?: string | null
   description?: string | null
+  createdBy?: string | null
   facultyName?: string | null
   submissionRecipient?: string | null
+  subjectId?: string | null
   subjectName?: string | null
   classId?: string | null
   className?: string | null

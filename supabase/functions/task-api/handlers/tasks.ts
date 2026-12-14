@@ -225,32 +225,59 @@ export async function handleCreateTask(
     input.classIds && input.classIds.length > 0 ? input.classIds : targetClassId ? [targetClassId] : []
   const targetClassIds = Array.from(new Set(rawClassIds.filter(Boolean)))
 
-  if (ctx.role === 'faculty' && targetClassId && ctx.facultyId) {
-    const { data: cls } = await supabaseAdmin
+  if (ctx.role === 'faculty' && targetClassIds.length > 0 && ctx.facultyId) {
+    const { data: targetClasses } = await supabaseAdmin
       .from('department_classes')
       .select('id, department_id, year_id')
-      .eq('id', targetClassId)
-      .maybeSingle()
+      .in('id', targetClassIds)
 
-    if (cls) {
-      const [yearMatchRes, classMatchRes] = await Promise.all([
+    if (targetClasses && targetClasses.length > 0) {
+      const [{ data: yearAssignments }, { data: classAssignments }] = await Promise.all([
         supabaseAdmin
           .from('faculty_year_assignments')
-          .select('id')
-          .eq('faculty_id', ctx.facultyId)
-          .eq('department_id', cls.department_id)
-          .eq('year_id', cls.year_id)
-          .maybeSingle(),
+          .select('department_id, year_id')
+          .eq('faculty_id', ctx.facultyId),
         supabaseAdmin
           .from('faculty_class_assignments')
-          .select('id')
-          .eq('faculty_id', ctx.facultyId)
-          .eq('class_id', targetClassId)
-          .maybeSingle(),
+          .select('class_id')
+          .eq('faculty_id', ctx.facultyId),
       ])
 
-      if (!yearMatchRes.data && !classMatchRes.data) {
-        return errorResponse('Unauthorized: Target class is outside your assigned department and academic year.', 403)
+      const allowedClassIds = new Set((classAssignments || []).map((c: any) => String(c.class_id)))
+      const allowedYearKeys = new Set(
+        (yearAssignments || []).map((y: any) => `${y.department_id}:${y.year_id}`)
+      )
+
+      for (const cls of targetClasses) {
+        const hasClassAccess = allowedClassIds.has(String(cls.id))
+        const hasYearAccess = allowedYearKeys.has(`${cls.department_id}:${cls.year_id}`)
+        if (!hasClassAccess && !hasYearAccess) {
+          return errorResponse('Unauthorized: Target class is outside your assigned department and academic year.', 403)
+        }
+      }
+    }
+  } else if (ctx.role === 'cr' && targetClassIds.length > 0) {
+    const { data: crProfile } = await supabaseAdmin
+      .from('cr_profiles')
+      .select('department_id, class_name, section_id')
+      .eq('id', effectiveOwnerId)
+      .maybeSingle()
+
+    if (crProfile?.department_id) {
+      const { data: targetClasses } = await supabaseAdmin
+        .from('department_classes')
+        .select('id, department_id, name')
+        .in('id', targetClassIds)
+
+      for (const cls of targetClasses || []) {
+        const sameDept = cls.department_id === crProfile.department_id
+        const sameName =
+          crProfile.class_name &&
+          cls.name.trim().toLowerCase() === crProfile.class_name.trim().toLowerCase()
+        const sameSection = crProfile.section_id && cls.id === crProfile.section_id
+        if (!sameDept || (!sameName && !sameSection)) {
+          return errorResponse('Unauthorized: Target class does not belong to your CR class.', 403)
+        }
       }
     }
   }
@@ -301,6 +328,12 @@ export async function handleCreateTask(
     subjectId: created.subjectId,
     crId: created.crId,
   })
+
+  try {
+    await createNewTaskClassNotifications(supabaseAdmin, ctx, created, targetClassIds)
+  } catch (notifErr) {
+    console.warn('Non-blocking new task notification error:', notifErr)
+  }
 
   return jsonResponse({ success: true, data: created }, 201)
 }
@@ -363,17 +396,16 @@ async function createNewTaskClassNotifications(
       .select('id, name, department_id')
       .in('id', cleanTargets)
 
-    const { data: byName } = await supabaseAdmin
-      .from('department_classes')
-      .select('id, name, department_id')
-      .in('name', cleanTargets)
+    if (byId && byId.length > 0) {
+      matchedClasses = byId
+    } else if (ctx.departmentId) {
+      const { data: byName } = await supabaseAdmin
+        .from('department_classes')
+        .select('id, name, department_id')
+        .eq('department_id', ctx.departmentId)
+        .in('name', cleanTargets)
 
-    const seen = new Set<string>()
-    for (const row of [...(byId || []), ...(byName || [])]) {
-      if (!seen.has(row.id)) {
-        seen.add(row.id)
-        matchedClasses.push(row)
-      }
+      matchedClasses = byName || []
     }
   } else if (task.crId) {
     const { data: cr } = await supabaseAdmin
@@ -420,15 +452,17 @@ async function createNewTaskClassNotifications(
       class_id: cls.id,
       class_name: cls.name,
       faculty_id: ctx.facultyId || null,
-      title: 'New Task Assigned',
+      title: 'New Task Available',
       message,
       metadata: {
         taskTitle: task.name,
         dueDate: task.dueDate,
         dueDateLabel,
         description: cleanDescription,
+        createdBy: facultyName,
         facultyName,
         submissionRecipient,
+        subjectId: task.subjectId,
         subjectName: task.subjectName,
         classId: cls.id,
         className: cls.name,

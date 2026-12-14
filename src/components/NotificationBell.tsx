@@ -175,7 +175,43 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
           </div>
 
           {/* Detailed breakdown for Student & New Task notifications */}
-          {notif.notificationType === 'new_task' || notif.notificationType === 'due_reminder' ? (
+          {notif.notificationType === 'new_task' ? (
+            <div className="mt-1 space-y-1 text-[11px] text-slate-600">
+              <div className="grid grid-cols-1 gap-0.5 text-slate-600">
+                <span>
+                  Subject:{' '}
+                  <strong className="font-semibold text-slate-700">
+                    {meta.subjectName || 'Other'}
+                  </strong>
+                </span>
+                {meta.taskTitle && (
+                  <span>
+                    Task Name:{' '}
+                    <strong className="font-semibold text-slate-800">{meta.taskTitle}</strong>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 font-medium text-slate-700">
+                  <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                  Due Date: {meta.dueDateLabel || 'No due date'}
+                </span>
+                {(meta.createdBy || meta.facultyName) && (
+                  <span>
+                    Created By:{' '}
+                    <strong className="font-semibold text-slate-700">
+                      {meta.createdBy || meta.facultyName}
+                    </strong>
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1">
+                  <UserCheck className="w-3 h-3 text-slate-400 shrink-0" />
+                  Submit To:{' '}
+                  <strong className="font-semibold text-slate-700">
+                    {meta.submissionRecipient || 'Class CR'}
+                  </strong>
+                </span>
+              </div>
+            </div>
+          ) : notif.notificationType === 'due_reminder' ? (
             <div className="mt-1 space-y-1 text-[11px] text-slate-600">
               <p className={`text-slate-600 leading-relaxed ${compact ? 'line-clamp-2' : ''}`}>
                 {notif.message}

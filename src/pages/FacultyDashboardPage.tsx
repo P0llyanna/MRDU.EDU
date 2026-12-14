@@ -260,18 +260,55 @@ export const FacultyDashboardPage: React.FC = () => {
     }
   }
 
-  const handleSelectFacultyNotification = (notif: AppNotification) => {
-    if (notif.classId && dashboardData?.classes) {
-      const targetClass = dashboardData.classes.find((c) => c.id === notif.classId)
+  const handleSelectFacultyNotification = async (notif: AppNotification) => {
+    if (!notif.taskId) return
+
+    let targetSubjectId = notif.metadata?.subjectId || null
+    let targetClassId = notif.classId || notif.metadata?.classId || null
+
+    if (!targetSubjectId || !targetClassId) {
+      try {
+        const fetched = await taskService.getTaskById(notif.taskId)
+        if (!fetched) {
+          setToastMessage({ type: 'warning', text: 'This task is no longer available.' })
+          return
+        }
+        targetSubjectId = targetSubjectId || fetched.subjectId || null
+        targetClassId = targetClassId || fetched.classId || fetched.classIds?.[0] || null
+      } catch {
+        setToastMessage({ type: 'warning', text: 'Unable to open the selected task.' })
+        return
+      }
+    }
+
+    let nextDeptId = selectedDeptId
+    let nextYearId = selectedYearId
+    let nextClassId = selectedClassId
+    if (targetClassId && dashboardData?.classes) {
+      const targetClass = dashboardData.classes.find((c) => c.id === targetClassId)
       if (targetClass) {
+        nextDeptId = targetClass.departmentId
+        nextYearId = targetClass.yearId
+        nextClassId = targetClass.id
         setSelectedDeptId(targetClass.departmentId)
         setSelectedYearId(targetClass.yearId)
         setSelectedClassId(targetClass.id)
       }
     }
-    if (notif.taskId) {
-      setSelectedTaskId(notif.taskId)
+
+    let nextSubjectId = selectedSubjectId
+    if (targetSubjectId && dashboardData?.subjects.some((s) => s.id === targetSubjectId)) {
+      nextSubjectId = targetSubjectId
+      setSelectedSubjectId(targetSubjectId)
     }
+
+    setSelectedTaskId(notif.taskId)
+    const params: Record<string, string> = { task: notif.taskId }
+    if (nextDeptId) params.dept = nextDeptId
+    if (nextYearId) params.year = nextYearId
+    if (nextSubjectId) params.subject = nextSubjectId
+    if (nextClassId) params.class = nextClassId
+    setSearchParams(params, { replace: true })
   }
 
   // 1. Initial Load: Fetch ONLY authorized faculty data
