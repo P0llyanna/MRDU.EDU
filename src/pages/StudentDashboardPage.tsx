@@ -98,6 +98,28 @@ export const StudentDashboardPage: React.FC = () => {
     loadData(activeRollNumber)
   }, [activeRollNumber, loadData, navigate, searchParams])
 
+  const loadNotifications = useCallback(async (roll: string, silent = false) => {
+    try {
+      if (!silent) setIsLoadingNotifications(true)
+      const res = await notificationService.getStudentNotifications(roll)
+      setNotifications(res.notifications || [])
+      setUnreadCount(res.unreadCount || 0)
+      if (res.classId) {
+        setStudentClassId(res.classId)
+      }
+    } catch (err) {
+      console.warn('Failed to load student notifications:', err)
+    } finally {
+      if (!silent) setIsLoadingNotifications(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const rollToLoad = dashboardData?.student?.rollNumber || activeRollNumber
+    if (!rollToLoad) return
+    loadNotifications(rollToLoad)
+  }, [dashboardData?.student?.rollNumber, activeRollNumber, loadNotifications])
+
   useEffect(() => {
     const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
     if (!rollToWatch || !studentClassId) return
