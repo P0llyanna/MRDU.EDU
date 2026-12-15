@@ -645,6 +645,58 @@ Deno.serve(async (req: Request) => {
     // DOMAIN 3: FACULTY MANAGEMENT (SUPABASE AUTH DRIVEN)
     // =========================================================================
 
+    const buildHydratedFacultyProfile = (
+      row: any,
+      depts: any[],
+      years: any[],
+      subjs: any[],
+      classes: any[]
+    ) => {
+      const facId = row.id
+      const userDepts = depts.filter((d: any) => d.faculty_id === facId).map((d: any) => d.department_id)
+      const userYears = years
+        .filter((y: any) => y.faculty_id === facId)
+        .map((y: any) => ({ deptId: y.department_id, yearId: y.year_id }))
+      const userSubjs = subjs
+        .filter((s: any) => s.faculty_id === facId)
+        .map((s: any) => ({ deptId: s.department_id, yearId: s.year_id, subjectId: s.subject_id }))
+      const userClasses = classes
+        .filter((c: any) => c.faculty_id === facId)
+        .map((c: any) => ({ deptId: c.department_id, yearId: c.year_id, classId: c.class_id }))
+
+      const assignments: any[] = []
+      for (const s of userSubjs) {
+        assignments.push({ departmentId: s.deptId, yearId: s.yearId, subjectId: s.subjectId })
+      }
+      for (const c of userClasses) {
+        assignments.push({ departmentId: c.deptId, yearId: c.yearId, classId: c.classId })
+      }
+      for (const y of userYears) {
+        const hasDetail =
+          userSubjs.some((s: any) => s.deptId === y.deptId && s.yearId === y.yearId) ||
+          userClasses.some((c: any) => c.deptId === y.deptId && c.yearId === y.yearId)
+        if (!hasDetail) {
+          assignments.push({ departmentId: y.deptId, yearId: y.yearId })
+        }
+      }
+
+      return {
+        id: row.id,
+        name: row.name,
+        username: row.username,
+        role: 'faculty',
+        isActive: row.is_active,
+        departmentIds: [...new Set(userDepts)],
+        yearIds: userYears,
+        subjectIds: userSubjs,
+        classIds: userClasses,
+        assignments,
+        mustChangePassword: row.must_change_password ?? false,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      }
+    }
+
     // 3.1 List Faculty
     if ((req.method === 'GET' && resource === 'faculty') || action === 'get-faculty') {
       const [profilesRes, deptsRes, yearsRes, subjsRes, classesRes] = await Promise.all([
@@ -664,67 +716,9 @@ Deno.serve(async (req: Request) => {
       const subjs = subjsRes.data || []
       const classes = classesRes.data || []
 
-      const facultyList = (profilesRes.data || []).map((row: any) => {
-        const facId = row.id
-        const userDepts = depts.filter((d: any) => d.faculty_id === facId).map((d: any) => d.department_id)
-        const userYears = years.filter((y: any) => y.faculty_id === facId).map((y: any) => ({
-          deptId: y.department_id,
-          yearId: y.year_id,
-        }))
-        const userSubjs = subjs.filter((s: any) => s.faculty_id === facId).map((s: any) => ({
-          deptId: s.department_id,
-          yearId: s.year_id,
-          subjectId: s.subject_id,
-        }))
-        const userClasses = classes.filter((c: any) => c.faculty_id === facId).map((c: any) => ({
-          deptId: c.department_id,
-          yearId: c.year_id,
-          classId: c.class_id,
-        }))
-
-        const assignments: any[] = []
-        for (const s of userSubjs) {
-          assignments.push({
-            departmentId: s.deptId,
-            yearId: s.yearId,
-            subjectId: s.subjectId,
-          })
-        }
-        for (const c of userClasses) {
-          assignments.push({
-            departmentId: c.deptId,
-            yearId: c.yearId,
-            classId: c.classId,
-          })
-        }
-        for (const y of userYears) {
-          const hasDetail =
-            userSubjs.some((s: any) => s.deptId === y.deptId && s.yearId === y.yearId) ||
-            userClasses.some((c: any) => c.deptId === y.deptId && c.yearId === y.yearId)
-          if (!hasDetail) {
-            assignments.push({
-              departmentId: y.deptId,
-              yearId: y.yearId,
-            })
-          }
-        }
-
-        return {
-          id: row.id,
-          name: row.name,
-          username: row.username,
-          role: 'faculty',
-          isActive: row.is_active,
-          departmentIds: [...new Set(userDepts)],
-          yearIds: userYears,
-          subjectIds: userSubjs,
-          classIds: userClasses,
-          assignments,
-          mustChangePassword: row.must_change_password ?? false,
-          createdAt: row.created_at,
-          updatedAt: row.updated_at,
-        }
-      })
+      const facultyList = (profilesRes.data || []).map((row: any) =>
+        buildHydratedFacultyProfile(row, depts, years, subjs, classes)
+      )
 
       return jsonResponse({ success: true, data: facultyList })
     }
@@ -848,19 +842,22 @@ Deno.serve(async (req: Request) => {
         console.error('Error inserting assignments for faculty:', err)
       }
 
+      const [dRes, yRes, sRes, cRes] = await Promise.all([
+        supabaseAdmin.from('faculty_department_assignments').select('*').eq('faculty_id', facultyId),
+        supabaseAdmin.from('faculty_year_assignments').select('*').eq('faculty_id', facultyId),
+        supabaseAdmin.from('faculty_subject_assignments').select('*').eq('faculty_id', facultyId),
+        supabaseAdmin.from('faculty_class_assignments').select('*').eq('faculty_id', facultyId),
+      ])
+
       return jsonResponse({
         success: true,
-        faculty: {
-          id: newProfile.id,
-          name: newProfile.name,
-          username: newProfile.username,
-          role: 'faculty',
-          isActive: newProfile.is_active,
-          departmentIds,
-          mustChangePassword: false,
-          createdAt: newProfile.created_at,
-          updatedAt: newProfile.updated_at,
-        },
+        faculty: buildHydratedFacultyProfile(
+          newProfile,
+          dRes.data || [],
+          yRes.data || [],
+          sRes.data || [],
+          cRes.data || []
+        ),
       }, 201)
     }
 
@@ -1043,7 +1040,23 @@ Deno.serve(async (req: Request) => {
         if (cErr) return errorResponse(`Failed to save class assignments: ${cErr.message}`, 500)
       }
 
-      return jsonResponse({ success: true, faculty: updatedProfile })
+      const [dRes, yRes, sRes, cRes] = await Promise.all([
+        supabaseAdmin.from('faculty_department_assignments').select('*').eq('faculty_id', targetId),
+        supabaseAdmin.from('faculty_year_assignments').select('*').eq('faculty_id', targetId),
+        supabaseAdmin.from('faculty_subject_assignments').select('*').eq('faculty_id', targetId),
+        supabaseAdmin.from('faculty_class_assignments').select('*').eq('faculty_id', targetId),
+      ])
+
+      return jsonResponse({
+        success: true,
+        faculty: buildHydratedFacultyProfile(
+          updatedProfile,
+          dRes.data || [],
+          yRes.data || [],
+          sRes.data || [],
+          cRes.data || []
+        ),
+      })
     }
 
     // 3.4 Toggle Faculty Status
@@ -1130,8 +1143,14 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Delete assignments and profile
+      // Delete faculty-only notifications, assignments, and profile
+      // (Do NOT delete tasks, task_submissions, or class/CR notifications)
       await Promise.all([
+        supabaseAdmin
+          .from('notifications')
+          .delete()
+          .eq('faculty_id', targetId)
+          .eq('recipient_type', 'faculty'),
         supabaseAdmin.from('faculty_department_assignments').delete().eq('faculty_id', targetId),
         supabaseAdmin.from('faculty_year_assignments').delete().eq('faculty_id', targetId),
         supabaseAdmin.from('faculty_subject_assignments').delete().eq('faculty_id', targetId),

@@ -70,6 +70,8 @@ export async function handleGetTaskById(
     const allowed = await canAccessTaskRow(supabaseAdmin, ctx, {
       cr_id: cached.crId,
       subject_id: cached.subjectId,
+      class_id: cached.classId,
+      class_ids: cached.classIds,
     })
     if (!allowed) return errorResponse('Unauthorized: Cannot access this task.', 403)
     return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
@@ -127,8 +129,34 @@ export async function handleGetTasksBySubject(
 ): Promise<Response> {
   if (!subjectId) return jsonResponse({ success: true, data: [] })
 
-  if (ctx.role === 'faculty' && !ctx.facultySubjectIds.includes(subjectId)) {
-    return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
+  if (ctx.role === 'faculty') {
+    if (!ctx.facultySubjectIds.includes(subjectId)) {
+      return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
+    }
+    if (classId && UUID_REGEX.test(String(classId).trim())) {
+      const targetCid = String(classId).trim()
+      if (!ctx.facultyClassIds.includes(targetCid)) {
+        const { data: cls } = await supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, year_id')
+          .eq('id', targetCid)
+          .maybeSingle()
+        if (cls && !ctx.facultyYearKeys.includes(`${cls.department_id}:${cls.year_id}`)) {
+          return errorResponse('Unauthorized: Selected class is outside your assigned department and academic year.', 403)
+        }
+      }
+    }
+  }
+
+  if (ctx.role === 'cr' && ctx.departmentId) {
+    const { data: subj } = await supabaseAdmin
+      .from('subjects')
+      .select('department_id')
+      .eq('id', subjectId)
+      .maybeSingle()
+    if (!subj || subj.department_id !== ctx.departmentId) {
+      return errorResponse('Unauthorized: Subject does not belong to your department.', 403)
+    }
   }
 
   const { data, error } = await supabaseAdmin
@@ -140,7 +168,9 @@ export async function handleGetTasksBySubject(
   if (error) return errorResponse(`Failed to load tasks for subject: ${error.message}`, 500)
 
   let mapped = (data || []).map(mapRowToTask)
-  if (classId || (classAliases && classAliases.length > 0)) {
+  if (ctx.role === 'cr') {
+    mapped = mapped.filter((t) => doesTaskMatchClass(t, ctx.crClassId, ctx.crClassAliases))
+  } else if (classId || (classAliases && classAliases.length > 0)) {
     mapped = mapped.filter((t) => doesTaskMatchClass(t, classId, classAliases))
   }
 
@@ -155,7 +185,33 @@ export async function handleGetTasksForSubjects(
   classId?: string | null,
   classAliases?: string[]
 ): Promise<Response> {
-  if ((!subjectIds || subjectIds.length === 0) && !crId) {
+  let effectiveSubjectIds = Array.isArray(subjectIds) ? subjectIds.filter(Boolean) : []
+  let effectiveCrId = crId
+  let effectiveClassId = classId
+  let effectiveClassAliases = classAliases
+
+  if (ctx.role === 'cr') {
+    effectiveCrId = ctx.userId
+    effectiveClassId = ctx.crClassId
+    effectiveClassAliases = ctx.crClassAliases
+
+    if (ctx.departmentId && effectiveSubjectIds.length > 0) {
+      const { data: deptSubjs } = await supabaseAdmin
+        .from('subjects')
+        .select('id')
+        .eq('department_id', ctx.departmentId)
+        .in('id', effectiveSubjectIds)
+      effectiveSubjectIds = (deptSubjs || []).map((s: any) => s.id)
+    }
+  } else if (ctx.role === 'faculty') {
+    effectiveSubjectIds = effectiveSubjectIds.filter((id) => ctx.facultySubjectIds.includes(id))
+    effectiveCrId = undefined
+  }
+
+  if (effectiveSubjectIds.length === 0 && !effectiveCrId) {
+    if (ctx.role === 'faculty') {
+      return jsonResponse({ success: true, data: [] })
+    }
     return await handleGetTasks(supabaseAdmin, ctx)
   }
 
@@ -164,22 +220,24 @@ export async function handleGetTasksForSubjects(
     .select('*, subjects(name)')
     .order('created_at', { ascending: false })
 
-  if (subjectIds.length > 0 && crId) {
-    query = query.or(`subject_id.in.(${subjectIds.join(',')}),cr_id.eq.${crId}`)
-  } else if (subjectIds.length > 0) {
-    query = query.in('subject_id', subjectIds)
-  } else if (crId) {
-    query = query.eq('cr_id', crId)
+  if (effectiveSubjectIds.length > 0 && effectiveCrId) {
+    query = query.or(`subject_id.in.(${effectiveSubjectIds.join(',')}),cr_id.eq.${effectiveCrId}`)
+  } else if (effectiveSubjectIds.length > 0) {
+    query = query.in('subject_id', effectiveSubjectIds)
+  } else if (effectiveCrId) {
+    query = query.eq('cr_id', effectiveCrId)
   }
 
   const { data, error } = await query
   if (error) return errorResponse(`Failed to load tasks: ${error.message}`, 500)
 
   let mapped = (data || []).map(mapRowToTask)
-  if (classId || (classAliases && classAliases.length > 0)) {
+  if (ctx.role === 'cr') {
+    mapped = mapped.filter((t) => doesTaskMatchClass(t, effectiveClassId, effectiveClassAliases))
+  } else if (effectiveClassId || (effectiveClassAliases && effectiveClassAliases.length > 0)) {
     mapped = mapped.filter((t) => {
-      if (crId && t.crId === crId) return true
-      return doesTaskMatchClass(t, classId, classAliases)
+      if (effectiveCrId && t.crId === effectiveCrId) return true
+      return doesTaskMatchClass(t, effectiveClassId, effectiveClassAliases)
     })
   }
 
@@ -203,7 +261,7 @@ export async function handleCreateTask(
   const cleanName = (input.name || '').trim()
   if (!cleanName) return errorResponse('Task name is required.', 400)
 
-  if (ctx.role === 'faculty' && input.subjectId && !ctx.facultySubjectIds.includes(input.subjectId)) {
+  if (ctx.role === 'faculty' && (!input.subjectId || !ctx.facultySubjectIds.includes(input.subjectId))) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
   }
 
@@ -290,6 +348,7 @@ export async function handleCreateTask(
     subject_id: input.subjectId || null,
     assigned_to: dbSubmitTo,
   }
+  if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
   if (targetClassIds.length > 0) insertPayload.class_ids = targetClassIds
 
@@ -563,7 +622,12 @@ async function findSiblingTaskRows(
   let query = supabaseAdmin
     .from('tasks')
     .select('*')
-    .eq('cr_id', existing.cr_id)
+
+  if (existing.cr_id) {
+    query = query.eq('cr_id', existing.cr_id)
+  } else {
+    query = query.is('cr_id', null)
+  }
 
   if (existing.subject_id) {
     query = query.eq('subject_id', existing.subject_id)
