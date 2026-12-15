@@ -1125,7 +1125,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
               type="button"
               disabled={!fetchClassId || !fetchDate || isFetching}
               onClick={handleFetchAttendance}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-green-100 hover:bg-green-200 active:bg-green-300 text-green-800 border border-green-300 font-bold text-xs shadow-xs transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isFetching ? (
                 <>

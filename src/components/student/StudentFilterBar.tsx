@@ -37,7 +37,7 @@ export const StudentFilterBar: React.FC<StudentFilterBarProps> = ({
           onClick={() => onFilterChange('pending')}
           className={`px-3 sm:px-3.5 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer whitespace-nowrap ${
             activeFilter === 'pending'
-              ? 'bg-slate-800 text-white'
+              ? 'bg-green-100 text-green-800 border border-green-300'
               : 'text-slate-600 hover:bg-slate-100'
           }`}
         >

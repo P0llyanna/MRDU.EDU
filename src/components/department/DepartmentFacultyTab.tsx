@@ -379,7 +379,6 @@ export const DepartmentFacultyTab: React.FC<DepartmentFacultyTabProps> = ({
         const updated = await adminService.updateFaculty(editTarget.id, {
           name: cleanName,
           username: cleanUsername,
-          password: password || undefined,
           departmentIds: mergedDeptIds,
           assignments: mergedAssignments,
         })
@@ -808,8 +807,8 @@ export const DepartmentFacultyTab: React.FC<DepartmentFacultyTabProps> = ({
         {/* Modal Header */}
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 sm:px-8 pt-5 sm:pt-7 pb-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5 text-emerald-400" />
+            <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5 text-green-700" />
             </div>
             <div className="min-w-0">
               <h3 className="text-base font-bold text-slate-900 truncate">
@@ -976,11 +975,11 @@ export const DepartmentFacultyTab: React.FC<DepartmentFacultyTabProps> = ({
                             onClick={() => handleToggleYear(year.id)}
                             className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                               isYearSelected
-                                ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                ? 'bg-green-100 text-green-800 border-green-300 shadow-xs'
                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                             }`}
                           >
-                            <Calendar className={`w-3 h-3 ${isYearSelected ? 'text-emerald-400' : 'text-slate-400'}`} />
+                            <Calendar className={`w-3 h-3 ${isYearSelected ? 'text-green-700' : 'text-slate-400'}`} />
                             <span>{year.name}</span>
                           </button>
                         )

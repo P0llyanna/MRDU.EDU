@@ -83,11 +83,12 @@ export const adminService = {
   // =========================================================================
 
   /**
-   * Fetches all registered CR user profiles ordered by creation date descending.
+   * Fetches all registered CR user profiles ordered by creation date descending,
+   * excluding administrator accounts.
    */
   async getCRProfiles(): Promise<CRProfile[]> {
     const res = await callAdminApi<{ success: boolean; data: CRProfile[] }>('get-cr-profiles')
-    return res.data || []
+    return (res.data || []).filter((profile) => profile.role?.toLowerCase() !== 'admin')
   },
 
   /**
@@ -289,13 +290,13 @@ export const adminService = {
 
   /**
    * Updates a faculty profile and re-assigns department, year, subject, and class matrices.
+   * Password is never modified here; use resetFacultyPassword instead.
    */
   async updateFaculty(
     id: string,
     data: {
       name: string
       username?: string
-      password?: string
       departmentIds?: string[]
       assignments?: FacultyAssignment[]
     }
@@ -304,7 +305,6 @@ export const adminService = {
       id,
       name: data.name,
       username: data.username,
-      password: data.password,
       departmentIds: data.departmentIds || [],
       assignments: data.assignments || [],
     })

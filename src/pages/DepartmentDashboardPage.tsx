@@ -1475,16 +1475,16 @@ export const DepartmentDashboardPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isLoggingIn}
-                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-xs transition-all cursor-pointer mt-2 disabled:opacity-50"
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-xs transition-all cursor-pointer mt-2 disabled:opacity-50"
               >
                 {isLoggingIn ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <Loader2 className="w-4 h-4 animate-spin text-green-700" />
                     <span>Signing in...</span>
                   </>
                 ) : (
                   <>
-                    <Shield className="w-4 h-4 text-emerald-400" />
+                    <Shield className="w-4 h-4 text-green-700" />
                     <span>Admin Sign In</span>
                   </>
                 )}
@@ -1528,7 +1528,7 @@ export const DepartmentDashboardPage: React.FC = () => {
         </p>
         <Link
           to="/admin"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors shadow-xs"
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-green-100 text-green-800 border border-green-300 text-xs font-bold hover:bg-green-200 transition-colors shadow-xs"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Return to Admin Dashboard</span>
@@ -1711,7 +1711,7 @@ export const DepartmentDashboardPage: React.FC = () => {
               <div className="bg-white rounded-3xl border border-slate-200/80 p-5 sm:p-7 shadow-xs relative overflow-hidden">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-slate-900 text-white flex items-center justify-center font-black text-base sm:text-xl tracking-wider shadow-sm shrink-0">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center font-black text-base sm:text-xl tracking-wider shadow-sm shrink-0">
                       {department.code || department.name.slice(0, 3).toUpperCase()}
                     </div>
                     <div>
@@ -1755,11 +1755,11 @@ export const DepartmentDashboardPage: React.FC = () => {
                   onClick={handleSelectOverview}
                   className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     deptView === 'overview'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <Layers className={`w-3.5 h-3.5 ${deptView === 'overview' ? 'text-emerald-400' : 'text-slate-400'}`} />
+                  <Layers className={`w-3.5 h-3.5 ${deptView === 'overview' ? 'text-green-700' : 'text-slate-400'}`} />
                   <span>Overview</span>
                 </button>
                 <button
@@ -1767,15 +1767,15 @@ export const DepartmentDashboardPage: React.FC = () => {
                   onClick={handleSelectFaculty}
                   className={`flex-1 sm:flex-initial px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
                     deptView === 'faculty'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
-                  <GraduationCap className={`w-3.5 h-3.5 ${deptView === 'faculty' ? 'text-emerald-400' : 'text-slate-400'}`} />
+                  <GraduationCap className={`w-3.5 h-3.5 ${deptView === 'faculty' ? 'text-green-700' : 'text-slate-400'}`} />
                   <span>Faculty</span>
                   <span
                     className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${
-                      deptView === 'faculty' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                      deptView === 'faculty' ? 'bg-green-200 text-green-900' : 'bg-slate-200 text-slate-700'
                     }`}
                   >
                     {deptFacultyCount}
@@ -2041,30 +2041,30 @@ export const DepartmentDashboardPage: React.FC = () => {
               </div>
 
               {/* Data Model & Schema Transparency Alert Box */}
-              <div className="bg-slate-900 text-slate-300 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="bg-green-50 text-green-900 border border-green-300 rounded-3xl p-5 sm:p-6 shadow-xs space-y-3">
                 <div className="flex items-start gap-3">
-                  <div className="p-2 rounded-xl bg-slate-800 text-amber-400 shrink-0">
+                  <div className="p-2 rounded-xl bg-green-100 text-amber-600 border border-green-200 shrink-0">
                     <Info className="w-5 h-5" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white">
+                    <h3 className="text-sm font-bold text-green-900">
                       Data Model & Analytics Architecture Note
                     </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
+                    <p className="text-xs text-green-800/80 leading-relaxed">
                       This Department Dashboard reflects live data from the existing database schema without destructive changes:
                     </p>
-                    <ul className="text-xs text-slate-400 space-y-1.5 list-disc pl-4 pt-1">
+                    <ul className="text-xs text-green-800/80 space-y-1.5 list-disc pl-4 pt-1">
                       <li>
-                        <strong className="text-slate-200">Department-Specific Academic Years:</strong> Persisted using the application's department metadata storage pattern, fully scoped to this department ({department.id}).
+                        <strong className="text-green-950">Department-Specific Academic Years:</strong> Persisted using the application's department metadata storage pattern, fully scoped to this department ({department.id}).
                       </li>
                       <li>
-                        <strong className="text-slate-200">Total Student Strength:</strong> Calculated dynamically from enrolled student records ({deptStudents.length} students).
+                        <strong className="text-green-950">Total Student Strength:</strong> Calculated dynamically from enrolled student records ({deptStudents.length} students).
                       </li>
                       <li>
-                        <strong className="text-slate-200">Gender Distribution:</strong> Marked as <span className="text-amber-300 font-semibold">Unavailable</span> because neither <code className="text-slate-200 bg-slate-800 px-1 py-0.5 rounded">students</code> nor <code className="text-slate-200 bg-slate-800 px-1 py-0.5 rounded">student_profiles</code> tables include gender fields.
+                        <strong className="text-green-950">Gender Distribution:</strong> Marked as <span className="text-amber-700 font-semibold">Unavailable</span> because neither <code className="text-green-900 bg-green-100 border border-green-200 px-1 py-0.5 rounded">students</code> nor <code className="text-green-900 bg-green-100 border border-green-200 px-1 py-0.5 rounded">student_profiles</code> tables include gender fields.
                       </li>
                       <li>
-                        <strong className="text-slate-200">Year-to-Student Mapping:</strong> Student records are generated and scoped by department and academic year tier.
+                        <strong className="text-green-950">Year-to-Student Mapping:</strong> Student records are generated and scoped by department and academic year tier.
                       </li>
                     </ul>
                   </div>
@@ -2121,7 +2121,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleSelectOverview}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 transition-colors shadow-xs cursor-pointer"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
                       <span>Return to Overview</span>
@@ -2138,7 +2138,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   onClick={() => handleTabChange('students')}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
                     yearActiveTab === 'students'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
@@ -2147,7 +2147,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                       yearActiveTab === 'students'
-                        ? 'bg-slate-800 text-slate-200'
+                        ? 'bg-green-200 text-green-900'
                         : 'bg-slate-200 text-slate-700'
                     }`}
                   >
@@ -2161,7 +2161,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   onClick={() => handleTabChange('subjects')}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
                     yearActiveTab === 'subjects'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
@@ -2170,7 +2170,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                       yearActiveTab === 'subjects'
-                        ? 'bg-slate-800 text-slate-200'
+                        ? 'bg-green-200 text-green-900'
                         : 'bg-slate-200 text-slate-700'
                     }`}
                   >
@@ -2184,7 +2184,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   onClick={() => handleTabChange('classes')}
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 shrink-0 ${
                     yearActiveTab === 'classes'
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                 >
@@ -2193,7 +2193,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
                       yearActiveTab === 'classes'
-                        ? 'bg-slate-800 text-slate-200'
+                        ? 'bg-green-200 text-green-900'
                         : 'bg-slate-200 text-slate-700'
                     }`}
                   >
@@ -2224,7 +2224,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenStudentModal('regular')}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 active:bg-black transition-colors shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 transition-colors shadow-xs cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Add Students</span>
@@ -2325,7 +2325,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => handleOpenStudentModal('regular')}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 transition-colors shadow-xs cursor-pointer"
                         >
                           <UserPlus className="w-3.5 h-3.5 text-emerald-400" />
                           <span>Add Students</span>
@@ -2584,7 +2584,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleOpenAddSubject}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 transition-colors shadow-xs cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>+ Add First Subject</span>
@@ -2718,7 +2718,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleOpenAddClass}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 transition-colors shadow-xs cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>+ Add First Class</span>
@@ -2738,7 +2738,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                             {/* Class Card Header with Actions */}
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-3 min-w-0 flex-1">
-                                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs group-hover:bg-emerald-950 transition-colors">
+                                <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center font-bold text-xs shrink-0 shadow-2xs group-hover:bg-green-200 transition-colors">
                                   <Layers className="w-5 h-5 text-emerald-400" />
                                 </div>
                                 <div className="min-w-0 flex-1">
@@ -3062,7 +3062,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={!liveRangeValidation.isValid}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                   >
                     <span>Review & Confirm Range</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -3139,22 +3139,22 @@ export const DepartmentDashboardPage: React.FC = () => {
                 </div>
 
                 {isGeneratingStudents && (
-                  <div className="p-4 rounded-2xl bg-slate-900 text-white space-y-2">
+                  <div className="p-4 rounded-2xl bg-green-50 text-green-900 border border-green-300 space-y-2">
                     <div className="flex items-center justify-between text-xs font-bold">
                       <div className="flex items-center gap-2">
-                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                        <Loader2 className="w-4 h-4 animate-spin text-green-600" />
                         <span>Generating & Saving Student Records...</span>
                       </div>
                       {generationProgress && (
-                        <span className="font-mono text-emerald-300">
+                        <span className="font-mono text-green-800">
                           {generationProgress.completed} / {generationProgress.total}
                         </span>
                       )}
                     </div>
                     {generationProgress && (
-                      <div className="w-full bg-slate-700 h-2 rounded-full overflow-hidden">
+                      <div className="w-full bg-green-200 h-2 rounded-full overflow-hidden">
                         <div
-                          className="bg-emerald-500 h-full transition-all duration-150"
+                          className="bg-green-600 h-full transition-all duration-150"
                           style={{
                             width: `${(generationProgress.completed / generationProgress.total) * 100}%`,
                           }}
@@ -3325,7 +3325,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingAdd || !newYearName.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingAdd && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Add Year</span>
@@ -3397,7 +3397,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingRename || !renameYearName.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingRename && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Save Changes</span>
@@ -3545,7 +3545,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingAddClass || !newClassName.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingAddClass && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Add Class</span>
@@ -3617,7 +3617,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingRenameClass || !renameClassName.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingRenameClass && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Save Changes</span>
@@ -3945,7 +3945,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                     Boolean(settingsLiveCalculation?.rangeError) ||
                     Boolean(settingsLiveCalculation?.overlapWarning)
                   }
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingClassSettings && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Save Settings</span>
@@ -3968,8 +3968,8 @@ export const DepartmentDashboardPage: React.FC = () => {
               {/* Header */}
               <div className="flex items-start justify-between gap-3 px-5 sm:px-6 pt-5 sm:pt-6 pb-4 border-b border-slate-100 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
-                    <Layers className="w-6 h-6 text-emerald-400" />
+                  <div className="w-11 h-11 rounded-2xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center shrink-0 shadow-sm">
+                    <Layers className="w-6 h-6 text-green-700" />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -4311,7 +4311,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingAddSubject || !newSubjectName.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 border border-green-300 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
                 >
                   {isSubmittingAddSubject && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Add Subject</span>
@@ -4498,7 +4498,7 @@ export const DepartmentDashboardPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSavingStudent}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 transition-colors shadow-xs disabled:opacity-50 cursor-pointer"
                 >
                   {isSavingStudent ? (
                     <>

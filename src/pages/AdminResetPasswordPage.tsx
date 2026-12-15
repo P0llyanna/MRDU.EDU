@@ -219,9 +219,9 @@ export const AdminResetPasswordPage: React.FC = () => {
               </div>
               <Link
                 to="/admin"
-                className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all"
+                className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all"
               >
-                <ArrowLeft className="w-4 h-4 text-emerald-400" />
+                <ArrowLeft className="w-4 h-4 text-green-700" />
                 <span>Return to Admin Login</span>
               </Link>
             </div>
@@ -260,14 +260,14 @@ export const AdminResetPasswordPage: React.FC = () => {
                     await signOut()
                     navigate('/admin', { replace: true })
                   }}
-                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer"
+                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all cursor-pointer"
                 >
                   <span>Sign Out &amp; Go to Admin Login</span>
                 </button>
               ) : (
                 <Link
                   to="/admin"
-                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all"
+                  className="w-full inline-flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all"
                 >
                   <span>Go to Admin Login</span>
                 </Link>
@@ -379,7 +379,7 @@ export const AdminResetPasswordPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isUpdating}
-                  className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
+                  className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
                 >
                   {isUpdating ? (
                     <>

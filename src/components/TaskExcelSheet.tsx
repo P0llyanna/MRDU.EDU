@@ -186,7 +186,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
             onClick={() => setStatusFilter('all')}
             className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
               statusFilter === 'all'
-                ? 'bg-slate-900 text-white shadow-xs'
+                ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -208,7 +208,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
             onClick={() => setStatusFilter('pending')}
             className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
               statusFilter === 'pending'
-                ? 'bg-slate-900 text-white shadow-xs'
+                ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
