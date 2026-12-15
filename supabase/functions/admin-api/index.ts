@@ -118,6 +118,7 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin
           .from('cr_profiles')
           .select('*, departments(name)')
+          .or('role.is.null,role.neq.admin')
           .order('created_at', { ascending: false }),
         supabaseAdmin
           .from('department_classes')
@@ -681,6 +682,33 @@ Deno.serve(async (req: Request) => {
           classId: c.class_id,
         }))
 
+        const assignments: any[] = []
+        for (const s of userSubjs) {
+          assignments.push({
+            departmentId: s.deptId,
+            yearId: s.yearId,
+            subjectId: s.subjectId,
+          })
+        }
+        for (const c of userClasses) {
+          assignments.push({
+            departmentId: c.deptId,
+            yearId: c.yearId,
+            classId: c.classId,
+          })
+        }
+        for (const y of userYears) {
+          const hasDetail =
+            userSubjs.some((s: any) => s.deptId === y.deptId && s.yearId === y.yearId) ||
+            userClasses.some((c: any) => c.deptId === y.deptId && c.yearId === y.yearId)
+          if (!hasDetail) {
+            assignments.push({
+              departmentId: y.deptId,
+              yearId: y.yearId,
+            })
+          }
+        }
+
         return {
           id: row.id,
           name: row.name,
@@ -691,6 +719,7 @@ Deno.serve(async (req: Request) => {
           yearIds: userYears,
           subjectIds: userSubjs,
           classIds: userClasses,
+          assignments,
           mustChangePassword: row.must_change_password ?? false,
           createdAt: row.created_at,
           updatedAt: row.updated_at,
@@ -835,39 +864,87 @@ Deno.serve(async (req: Request) => {
       }, 201)
     }
 
-    // 3.3 Update Faculty Account
+    // 3.3 Update Faculty Account (does NOT modify password; use reset-faculty-password for password resets)
     if ((req.method === 'PUT' && resource === 'faculty') || action === 'update-faculty') {
       const targetId = subId || body.id
       if (!targetId) return errorResponse('Faculty ID is required.')
 
-      const { name, username, password, departmentIds = [], assignments = [] } = body
-      const cleanUsername = username ? username.trim().toLowerCase() : undefined
+      const { name, username, departmentIds = [], assignments = [] } = body
+      const cleanName = typeof name === 'string' ? name.trim() : ''
+      const cleanUsername = typeof username === 'string' ? username.trim().toLowerCase() : undefined
 
-      // Fetch existing profile to find user_id
-      const { data: currentProfile } = await supabaseAdmin.from('faculty_profiles').select('*').eq('id', targetId).single()
-      if (!currentProfile) return errorResponse('Faculty profile not found.', 404)
+      if (name !== undefined && !cleanName) {
+        return errorResponse('Faculty name cannot be empty.')
+      }
 
-      // Update Supabase Auth user if exists
+      if (cleanUsername !== undefined) {
+        if (!cleanUsername || !/^[a-z0-9_.-]{2,50}$/.test(cleanUsername)) {
+          return errorResponse(
+            'Username must be 2-50 characters with only lowercase letters, numbers, underscores, hyphens, or dots.'
+          )
+        }
+      }
+
+      // Fetch existing profile to find user_id and current values for rollback
+      const { data: currentProfile, error: fetchErr } = await supabaseAdmin
+        .from('faculty_profiles')
+        .select('*')
+        .eq('id', targetId)
+        .single()
+      if (fetchErr || !currentProfile) return errorResponse('Faculty profile not found.', 404)
+
+      const nextName = cleanName || currentProfile.name
+      const nextUsername = cleanUsername || currentProfile.username
+      const usernameChanged = nextUsername !== currentProfile.username.toLowerCase()
+
+      // Enforce username uniqueness across faculty_profiles
+      if (cleanUsername) {
+        const { data: existingUsername } = await supabaseAdmin
+          .from('faculty_profiles')
+          .select('id')
+          .ilike('username', cleanUsername)
+          .neq('id', targetId)
+          .maybeSingle()
+
+        if (existingUsername) {
+          return errorResponse(`Username "@${cleanUsername}" is already taken by another faculty member.`, 409)
+        }
+      }
+
+      // Update Supabase Auth user (email & metadata only — NEVER touch password)
+      let authUpdated = false
       if (currentProfile.user_id) {
-        const authUpdates: any = {}
-        if (cleanUsername) authUpdates.email = `${cleanUsername}@faculty.seer.app`
-        if (password && password.length >= 6) authUpdates.password = password
-        if (name) {
+        const authUpdates: Record<string, any> = {}
+        if (usernameChanged) {
+          authUpdates.email = `${nextUsername}@faculty.seer.app`
+          authUpdates.email_confirm = true
+        }
+        if (cleanName || usernameChanged) {
           authUpdates.user_metadata = {
-            name: name.trim(),
-            username: cleanUsername || currentProfile.username,
+            name: nextName,
+            username: nextUsername,
             role: 'faculty',
           }
         }
         if (Object.keys(authUpdates).length > 0) {
-          await supabaseAdmin.auth.admin.updateUserById(currentProfile.user_id, authUpdates)
+          const { error: authUpdateErr } = await supabaseAdmin.auth.admin.updateUserById(
+            currentProfile.user_id,
+            authUpdates
+          )
+          if (authUpdateErr) {
+            const status = authUpdateErr.message?.toLowerCase().includes('already') ? 409 : 400
+            return errorResponse(`Failed to update authentication username: ${authUpdateErr.message}`, status)
+          }
+          authUpdated = true
         }
       }
 
       // Update database profile
-      const updateData: any = { updated_at: new Date().toISOString() }
-      if (name) updateData.name = name.trim()
-      if (cleanUsername) updateData.username = cleanUsername
+      const updateData: Record<string, any> = {
+        name: nextName,
+        username: nextUsername,
+        updated_at: new Date().toISOString(),
+      }
 
       const { data: updatedProfile, error: profileErr } = await supabaseAdmin
         .from('faculty_profiles')
@@ -876,20 +953,42 @@ Deno.serve(async (req: Request) => {
         .select()
         .single()
 
-      if (profileErr) return errorResponse(profileErr.message, 500)
+      if (profileErr || !updatedProfile) {
+        // Rollback Auth email/metadata if DB update failed
+        if (authUpdated && currentProfile.user_id) {
+          await supabaseAdmin.auth.admin.updateUserById(currentProfile.user_id, {
+            email: `${currentProfile.username.toLowerCase()}@faculty.seer.app`,
+            email_confirm: true,
+            user_metadata: {
+              name: currentProfile.name,
+              username: currentProfile.username,
+              role: 'faculty',
+            },
+          }).catch(() => {})
+        }
+        return errorResponse(profileErr?.message || 'Failed to update faculty profile.', 500)
+      }
 
-      // Replace assignments
-      await Promise.all([
+      // Replace assignments cleanly with deduplication
+      const delResults = await Promise.all([
         supabaseAdmin.from('faculty_department_assignments').delete().eq('faculty_id', targetId),
         supabaseAdmin.from('faculty_year_assignments').delete().eq('faculty_id', targetId),
         supabaseAdmin.from('faculty_subject_assignments').delete().eq('faculty_id', targetId),
         supabaseAdmin.from('faculty_class_assignments').delete().eq('faculty_id', targetId),
       ])
+      const delErr = delResults.find((r) => r.error)?.error
+      if (delErr) {
+        return errorResponse(`Failed to clear previous assignments: ${delErr.message}`, 500)
+      }
 
-      if (departmentIds.length > 0) {
-        await supabaseAdmin.from('faculty_department_assignments').insert(
-          departmentIds.map((d: string) => ({ faculty_id: targetId, department_id: d }))
+      const uniqueDeptIds = Array.from(new Set((departmentIds as string[]).filter(Boolean)))
+      if (uniqueDeptIds.length > 0) {
+        const { error: deptInsErr } = await supabaseAdmin.from('faculty_department_assignments').insert(
+          uniqueDeptIds.map((d: string) => ({ faculty_id: targetId, department_id: d }))
         )
+        if (deptInsErr) {
+          return errorResponse(`Failed to save department assignments: ${deptInsErr.message}`, 500)
+        }
       }
 
       const yearInserts: any[] = []
@@ -897,20 +996,52 @@ Deno.serve(async (req: Request) => {
       const classInserts: any[] = []
 
       for (const ass of assignments) {
+        if (!ass.departmentId) continue
         if (ass.yearId && !yearInserts.some((y) => y.department_id === ass.departmentId && y.year_id === ass.yearId)) {
           yearInserts.push({ faculty_id: targetId, department_id: ass.departmentId, year_id: ass.yearId })
         }
-        if (ass.subjectId) {
-          subjInserts.push({ faculty_id: targetId, department_id: ass.departmentId, year_id: ass.yearId, subject_id: ass.subjectId })
+        if (
+          ass.subjectId &&
+          ass.yearId &&
+          !subjInserts.some(
+            (s) => s.department_id === ass.departmentId && s.year_id === ass.yearId && s.subject_id === ass.subjectId
+          )
+        ) {
+          subjInserts.push({
+            faculty_id: targetId,
+            department_id: ass.departmentId,
+            year_id: ass.yearId,
+            subject_id: ass.subjectId,
+          })
         }
-        if (ass.classId) {
-          classInserts.push({ faculty_id: targetId, department_id: ass.departmentId, year_id: ass.yearId, class_id: ass.classId })
+        if (
+          ass.classId &&
+          ass.yearId &&
+          !classInserts.some(
+            (c) => c.department_id === ass.departmentId && c.year_id === ass.yearId && c.class_id === ass.classId
+          )
+        ) {
+          classInserts.push({
+            faculty_id: targetId,
+            department_id: ass.departmentId,
+            year_id: ass.yearId,
+            class_id: ass.classId,
+          })
         }
       }
 
-      if (yearInserts.length > 0) await supabaseAdmin.from('faculty_year_assignments').insert(yearInserts)
-      if (subjInserts.length > 0) await supabaseAdmin.from('faculty_subject_assignments').insert(subjInserts)
-      if (classInserts.length > 0) await supabaseAdmin.from('faculty_class_assignments').insert(classInserts)
+      if (yearInserts.length > 0) {
+        const { error: yErr } = await supabaseAdmin.from('faculty_year_assignments').insert(yearInserts)
+        if (yErr) return errorResponse(`Failed to save year assignments: ${yErr.message}`, 500)
+      }
+      if (subjInserts.length > 0) {
+        const { error: sErr } = await supabaseAdmin.from('faculty_subject_assignments').insert(subjInserts)
+        if (sErr) return errorResponse(`Failed to save subject assignments: ${sErr.message}`, 500)
+      }
+      if (classInserts.length > 0) {
+        const { error: cErr } = await supabaseAdmin.from('faculty_class_assignments').insert(classInserts)
+        if (cErr) return errorResponse(`Failed to save class assignments: ${cErr.message}`, 500)
+      }
 
       return jsonResponse({ success: true, faculty: updatedProfile })
     }
@@ -1108,14 +1239,35 @@ Deno.serve(async (req: Request) => {
       }
 
       if (type === 'subjects' || action === 'get-options-subjects') {
-        const { data, error } = await supabaseAdmin
-          .from('subjects')
-          .select('*')
-          .eq('department_id', deptId)
-          .order('name', { ascending: true })
+        const academicYearId = body.academicYearId || yearId
+        const [subjectsRes, assocRes] = await Promise.all([
+          supabaseAdmin
+            .from('subjects')
+            .select('*')
+            .eq('department_id', deptId)
+            .order('name', { ascending: true }),
+          academicYearId
+            ? supabaseAdmin
+                .from('department_year_subjects')
+                .select('subject_id')
+                .eq('department_id', deptId)
+                .eq('year_id', academicYearId)
+            : Promise.resolve({ data: [] as any[], error: null }),
+        ])
 
-        if (error) return errorResponse(error.message, 500)
-        return jsonResponse({ success: true, data: data || [] })
+        if (subjectsRes.error) return errorResponse(subjectsRes.error.message, 500)
+        const allSubjects = subjectsRes.data || []
+        const mappedIds = (assocRes.data || []).map((r: any) => r.subject_id)
+
+        if (academicYearId && mappedIds.length > 0) {
+          const idSet = new Set(mappedIds)
+          return jsonResponse({
+            success: true,
+            data: allSubjects.filter((s: any) => idSet.has(s.id)),
+          })
+        }
+
+        return jsonResponse({ success: true, data: allSubjects })
       }
 
       if (type === 'classes' || action === 'get-options-classes') {

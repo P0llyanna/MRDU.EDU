@@ -433,7 +433,7 @@ export const AdminPage: React.FC = () => {
       setIsLoadingList(true)
       setListError(null)
       const data = await adminService.getCRProfiles()
-      setCrList(data)
+      setCrList(data.filter((profile) => profile.role?.toLowerCase() !== 'admin'))
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch CR accounts.'
       setListError(msg)
@@ -761,12 +761,12 @@ export const AdminPage: React.FC = () => {
       setFacultyFormUsername(faculty.username)
       setFacultyFormPassword('')
       setFacultyFormShowPassword(false)
-      setSelectedDeptIds([...faculty.departmentIds])
+      setSelectedDeptIds([...(faculty.departmentIds || [])])
 
       const yList: { deptId: string; yearId: string }[] = []
       const sList: { deptId: string; yearId: string; subjectId: string }[] = []
 
-      for (const a of faculty.assignments) {
+      for (const a of faculty.assignments || []) {
         if (a.yearId) {
           if (!yList.some((y) => y.deptId === a.departmentId && y.yearId === a.yearId)) {
             yList.push({ deptId: a.departmentId, yearId: a.yearId })
@@ -785,7 +785,7 @@ export const AdminPage: React.FC = () => {
       setIsAddFacultyModalOpen(true)
 
       // Preload options
-      for (const deptId of faculty.departmentIds) {
+      for (const deptId of faculty.departmentIds || []) {
         loadOptionsForDept(deptId)
         const deptYears = yList.filter((y) => y.deptId === deptId)
         for (const y of deptYears) {
@@ -848,6 +848,7 @@ export const AdminPage: React.FC = () => {
 
   const handleSaveFaculty = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSubmittingFaculty) return
     setFacultyFormError(null)
 
     const cleanName = facultyFormName.trim()
@@ -869,14 +870,17 @@ export const AdminPage: React.FC = () => {
       return
     }
 
+    const duplicateUsername = facultyList.some(
+      (f) => f.id !== editTargetFaculty?.id && f.username.toLowerCase() === cleanUsername
+    )
+    if (duplicateUsername) {
+      setFacultyFormError(`Username "@${cleanUsername}" is already taken by another faculty member.`)
+      return
+    }
+
     if (!editTargetFaculty) {
       if (!password || password.length < 6) {
         setFacultyFormError('Initial password must be at least 6 characters long.')
-        return
-      }
-    } else {
-      if (password && password.length < 6) {
-        setFacultyFormError('New password must be at least 6 characters long.')
         return
       }
     }
@@ -922,7 +926,6 @@ export const AdminPage: React.FC = () => {
         const updated = await adminService.updateFaculty(editTargetFaculty.id, {
           name: cleanName,
           username: cleanUsername,
-          password: password ? password : undefined,
           departmentIds: selectedDeptIds,
           assignments,
         })
@@ -1577,7 +1580,7 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isSendingReset}
-                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
+                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
                   >
                     {isSendingReset ? (
                       <>
@@ -1681,7 +1684,7 @@ export const AdminPage: React.FC = () => {
                   <button
                     type="submit"
                     disabled={isLoggingIn}
-                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-black shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
+                    className="w-full flex justify-center items-center gap-2 py-3 px-4 rounded-xl text-sm font-semibold text-green-800 bg-green-100 hover:bg-green-200 active:bg-green-300 border border-green-300 shadow-sm transition-all cursor-pointer mt-2 disabled:opacity-50"
                   >
                     {isLoggingIn ? (
                       <>
@@ -1772,7 +1775,7 @@ export const AdminPage: React.FC = () => {
               onClick={() => setActiveTab('crs')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'crs'
-                  ? 'bg-slate-900 text-white shadow-sm'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
@@ -1780,7 +1783,7 @@ export const AdminPage: React.FC = () => {
               <span>Class Representatives</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] ${
-                  activeTab === 'crs' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                  activeTab === 'crs' ? 'bg-green-200 text-green-900' : 'bg-slate-200 text-slate-700'
                 }`}
               >
                 {crList.length}
@@ -1792,7 +1795,7 @@ export const AdminPage: React.FC = () => {
               onClick={() => setActiveTab('departments')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'departments'
-                  ? 'bg-slate-900 text-white shadow-sm'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
@@ -1800,7 +1803,7 @@ export const AdminPage: React.FC = () => {
               <span>Departments & Classes</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] ${
-                  activeTab === 'departments' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                  activeTab === 'departments' ? 'bg-green-200 text-green-900' : 'bg-slate-200 text-slate-700'
                 }`}
               >
                 {departments.length}
@@ -1812,7 +1815,7 @@ export const AdminPage: React.FC = () => {
               onClick={() => setActiveTab('faculty')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                 activeTab === 'faculty'
-                  ? 'bg-slate-900 text-white shadow-sm'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
@@ -1820,7 +1823,7 @@ export const AdminPage: React.FC = () => {
               <span>Faculty</span>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] ${
-                  activeTab === 'faculty' ? 'bg-slate-800 text-slate-200' : 'bg-slate-200 text-slate-700'
+                  activeTab === 'faculty' ? 'bg-green-200 text-green-900' : 'bg-slate-200 text-slate-700'
                 }`}
               >
                 {facultyList.length}
@@ -1836,7 +1839,7 @@ export const AdminPage: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>+ Add CR</span>
+                <span>Add CR</span>
               </button>
             )}
 
@@ -1847,7 +1850,7 @@ export const AdminPage: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>+ Create Department</span>
+                <span>Create Department</span>
               </button>
             )}
 
@@ -2061,7 +2064,7 @@ export const AdminPage: React.FC = () => {
                         <td colSpan={7} className="py-12 text-center text-slate-400">
                           {searchQuery
                             ? 'No accounts matching your search.'
-                            : 'No Class Representatives created yet. Click "+ Add CR" above to create one.'}
+                            : 'No Class Representatives created yet. Click "Add CR" above to create one.'}
                         </td>
                       </tr>
                     ) : (
@@ -2249,7 +2252,7 @@ export const AdminPage: React.FC = () => {
                   </div>
                 ) : departments.length === 0 ? (
                   <div className="col-span-full py-12 text-center text-slate-400">
-                    No departments created yet. Click "+ Create Department" to create one.
+                    No departments created yet. Click "Create Department" to create one.
                   </div>
                 ) : (
                   departments.map((dept) => (
@@ -2261,7 +2264,7 @@ export const AdminPage: React.FC = () => {
                     >
                       {/* Logo / Badge and Department Name / Code */}
                       <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                        <div className="w-11 h-11 rounded-xl bg-slate-900 group-hover:bg-emerald-950 text-white flex items-center justify-center font-black text-xs sm:text-sm tracking-wide shrink-0 shadow-xs transition-colors">
+                        <div className="w-11 h-11 rounded-xl bg-green-100 group-hover:bg-green-200 text-green-800 border border-green-300 flex items-center justify-center font-black text-xs sm:text-sm tracking-wide shrink-0 shadow-xs transition-colors">
                           {dept.code || dept.name.slice(0, 3).toUpperCase()}
                         </div>
                         <div className="min-w-0 flex-1">
@@ -2399,7 +2402,7 @@ export const AdminPage: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
-                    <span>+ Add Faculty</span>
+                    <span>Add Faculty</span>
                   </button>
                 </div>
               </div>
@@ -2447,7 +2450,7 @@ export const AdminPage: React.FC = () => {
                               className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
                             >
                               <UserPlus className="w-3.5 h-3.5" />
-                              <span>+ Add Faculty</span>
+                              <span>Add Faculty</span>
                             </button>
                           </div>
                         </td>
@@ -2657,7 +2660,7 @@ export const AdminPage: React.FC = () => {
                     setActiveTab('departments')
                     handleOpenCreateDept()
                   }}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-xl font-bold cursor-pointer hover:bg-slate-800"
+                  className="px-4 py-2 bg-green-100 text-green-800 border border-green-300 rounded-xl font-bold cursor-pointer hover:bg-green-200"
                 >
                   Create Department Now →
                 </button>
@@ -2828,7 +2831,7 @@ export const AdminPage: React.FC = () => {
                 setCreatedConfirmation(null)
                 setIsAddModalOpen(false)
               }}
-              className="w-full py-2.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 cursor-pointer"
+              className="w-full py-2.5 bg-green-100 text-green-800 border border-green-300 rounded-xl text-xs font-bold hover:bg-green-200 cursor-pointer"
             >
               Done
             </button>
@@ -3238,8 +3241,8 @@ export const AdminPage: React.FC = () => {
             <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                  <Building2 className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5 text-green-700" />
                 </div>
                 <div>
                   <h3 id="create-dept-title" className="text-base font-bold text-slate-900">
@@ -3362,8 +3365,8 @@ export const AdminPage: React.FC = () => {
             <div className="modal-scroll-body p-5 sm:p-8 space-y-6">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-                  <Edit3 className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center shrink-0">
+                  <Edit3 className="w-5 h-5 text-green-700" />
                 </div>
                 <div>
                   <h3 id="edit-dept-title" className="text-base font-bold text-slate-900">
@@ -3542,8 +3545,8 @@ export const AdminPage: React.FC = () => {
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-slate-900 text-white flex items-center justify-center">
-                  <GraduationCap className="w-5 h-5 text-emerald-400" />
+                <div className="w-10 h-10 rounded-xl bg-green-100 text-green-800 border border-green-300 flex items-center justify-center">
+                  <GraduationCap className="w-5 h-5 text-green-700" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900">
@@ -3623,40 +3626,34 @@ export const AdminPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Password Input */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {editTargetFaculty ? (
-                      <>
-                        Reset Password <span className="text-slate-400 font-normal">(Leave blank to keep unchanged)</span>
-                      </>
-                    ) : (
-                      <>
-                        Initial Password <span className="text-rose-500">*</span>
-                      </>
-                    )}
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={facultyFormShowPassword ? 'text' : 'password'}
-                      required={!editTargetFaculty}
-                      placeholder={editTargetFaculty ? 'Enter new password if changing...' : 'Minimum 6 characters...'}
-                      value={facultyFormPassword}
-                      onChange={(e) => setFacultyFormPassword(e.target.value)}
-                      className="block w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFacultyFormShowPassword((prev) => !prev)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
-                    >
-                      {facultyFormShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
+                {/* Password Input (only when creating a new faculty account) */}
+                {!editTargetFaculty && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Initial Password <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={facultyFormShowPassword ? 'text' : 'password'}
+                        required
+                        placeholder="Minimum 6 characters..."
+                        value={facultyFormPassword}
+                        onChange={(e) => setFacultyFormPassword(e.target.value)}
+                        className="block w-full px-3.5 py-2.5 pr-10 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setFacultyFormShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded cursor-pointer"
+                      >
+                        {facultyFormShowPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                    <span className="text-[10px] text-slate-400 mt-1 block">
+                      Secured with PBKDF2-SHA256 password hashing. Passwords are never stored in plain text.
+                    </span>
                   </div>
-                  <span className="text-[10px] text-slate-400 mt-1 block">
-                    Secured with PBKDF2-SHA256 password hashing. Passwords are never stored in plain text.
-                  </span>
-                </div>
+                )}
               </div>
 
               {/* Assignments Hierarchy */}
@@ -3783,11 +3780,11 @@ export const AdminPage: React.FC = () => {
                                       onClick={() => handleToggleYear(deptId, year.id)}
                                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all flex items-center gap-1.5 cursor-pointer ${
                                         isYearSelected
-                                          ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                                          ? 'bg-green-100 text-green-800 border-green-300 shadow-xs'
                                           : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
                                       }`}
                                     >
-                                      <Calendar className={`w-3 h-3 ${isYearSelected ? 'text-emerald-400' : 'text-slate-400'}`} />
+                                      <Calendar className={`w-3 h-3 ${isYearSelected ? 'text-green-700' : 'text-slate-400'}`} />
                                       <span>{year.name}</span>
                                     </button>
                                   )

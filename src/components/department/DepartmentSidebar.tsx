@@ -126,7 +126,7 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
 
           {/* Department Branding Card */}
           <div className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80">
-            <div className="w-10 h-10 rounded-lg bg-slate-900 text-white flex items-center justify-center font-black text-xs tracking-wider shrink-0 shadow-xs">
+            <div className="w-10 h-10 rounded-lg bg-green-100 text-green-800 border border-green-300 flex items-center justify-center font-black text-xs tracking-wider shrink-0 shadow-xs">
               {department.code || department.name.slice(0, 3).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
@@ -152,17 +152,17 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
               onClick={handleOverviewClick}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 isOverviewActive
-                  ? 'bg-slate-900 text-white shadow-xs'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                   : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <LayoutDashboard className={`w-4 h-4 ${isOverviewActive ? 'text-emerald-400' : 'text-slate-400'}`} />
+                <LayoutDashboard className={`w-4 h-4 ${isOverviewActive ? 'text-green-700' : 'text-slate-400'}`} />
                 <span>Overview</span>
               </div>
               <ChevronRight
                 className={`w-3.5 h-3.5 transition-transform ${
-                  isOverviewActive ? 'text-slate-400 translate-x-0.5' : 'text-slate-300 opacity-0 group-hover:opacity-100'
+                  isOverviewActive ? 'text-green-700 translate-x-0.5' : 'text-slate-300 opacity-0 group-hover:opacity-100'
                 }`}
               />
             </button>
@@ -172,17 +172,17 @@ export const DepartmentSidebar: React.FC<DepartmentSidebarProps> = ({
               onClick={handleFacultyClick}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 isFacultyActive
-                  ? 'bg-slate-900 text-white shadow-xs'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-xs'
                   : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
               }`}
             >
               <div className="flex items-center gap-2.5">
-                <GraduationCap className={`w-4 h-4 ${isFacultyActive ? 'text-emerald-400' : 'text-slate-400'}`} />
+                <GraduationCap className={`w-4 h-4 ${isFacultyActive ? 'text-green-700' : 'text-slate-400'}`} />
                 <span>Faculty</span>
               </div>
               <span
                 className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                  isFacultyActive ? 'bg-slate-800 text-slate-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  isFacultyActive ? 'bg-green-200 text-green-900' : 'bg-slate-100 text-slate-600 border border-slate-200'
                 }`}
               >
                 {facultyCount}

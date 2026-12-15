@@ -316,7 +316,6 @@ export const facultyService = {
     return adminService.updateFaculty(id, {
       name: input.name || '',
       username: input.username,
-      password: input.password,
       departmentIds: input.departmentIds,
       assignments: input.assignments,
     })
