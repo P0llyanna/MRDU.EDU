@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -12,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { User } from '@supabase/supabase-js';
 
@@ -284,97 +285,211 @@ export default function CrDashboardScreen() {
     };
   }, [selectedTaskId]);
 
-  // 4. Realtime Synchronization (browser & native only, skipped in SSR)
+  // 4. Realtime Synchronization (browser & native only, gated by focus + AppState)
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const [isAppActive, setIsAppActive] = useState(() => AppState.currentState === 'active');
+  const needsReconcileRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+        needsReconcileRef.current = true;
+      };
+    }, [])
+  );
+
   useEffect(() => {
-    if (!user?.id || typeof WebSocket === 'undefined') return;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const active = nextState === 'active';
+      setIsAppActive(active);
+      if (!active) {
+        needsReconcileRef.current = true;
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
+  const MAX_REALTIME_IN_IDS = 25;
+  const channelSeqRef = useRef(0);
+
+  const cappedTaskIdsSignature = useMemo(() => {
+    const ids: string[] = [];
+    if (selectedTaskId && tasks.some((t) => t.id === selectedTaskId)) {
+      ids.push(selectedTaskId);
+    }
+    const sorted = [...tasks].sort((a, b) => {
+      const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return bTime - aTime;
+    });
+    for (const t of sorted) {
+      if (ids.length >= MAX_REALTIME_IN_IDS) break;
+      if (!ids.includes(t.id)) ids.push(t.id);
+    }
+    return ids.sort().join(',');
+  }, [tasks, selectedTaskId]);
+
+  const cappedSubjectIdsSignature = useMemo(() => {
+    return subjects
+      .map((s) => s.id)
+      .sort()
+      .slice(0, MAX_REALTIME_IN_IDS)
+      .join(',');
+  }, [subjects]);
+
+  useEffect(() => {
+    if (!user?.id || !isScreenFocused || !isAppActive) return;
+
+    if (needsReconcileRef.current) {
+      needsReconcileRef.current = false;
+      loadDashboardData(true);
+      if (selectedTaskIdRef.current) {
+        crDashboardService
+          .getTaskSubmissions(selectedTaskIdRef.current)
+          .then((subs) => setTaskSubmissions(subs))
+          .catch(() => {});
+      }
+    }
+  }, [user?.id, isScreenFocused, isAppActive, loadDashboardData]);
+
+  useEffect(() => {
+    if (!user?.id || !isScreenFocused || !isAppActive || typeof WebSocket === 'undefined') return;
 
     let isSubscribed = true;
-    const channel = supabase.channel(`cr-mobile-realtime-${user.id}`);
+    const seenTaskEvents = new Map<string, number>();
+    channelSeqRef.current += 1;
+    const channel = supabase.channel(`cr-mobile-realtime-${user.id}-${channelSeqRef.current}`);
 
-    channel
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'task_submissions' },
-        (payload: any) => {
-          if (!isSubscribed) return;
+    const handleSubmissionChange = (payload: any) => {
+      if (!isSubscribed) return;
 
-          if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old || payload.new;
-            if (!oldRow) return;
-            const tId = oldRow.task_id;
-            const rollNum =
-              oldRow.roll_number !== undefined ? formatRollNumber(oldRow.roll_number) : undefined;
+      if (payload.eventType === 'DELETE') {
+        const oldRow = payload.old || payload.new;
+        if (!oldRow) return;
+        const tId = oldRow.task_id;
+        const rollNum =
+          oldRow.roll_number !== undefined ? formatRollNumber(oldRow.roll_number) : undefined;
 
-            setAllSubmissions((prev) =>
-              prev.filter((s) =>
-                tId && rollNum !== undefined
-                  ? !(s.taskId === tId && s.rollNumber === rollNum)
-                  : s.id !== oldRow.id
-              )
-            );
-            if (tId && selectedTaskIdRef.current === tId) {
-              setTaskSubmissions((prev) =>
-                prev.filter((s) => s.rollNumber !== rollNum && s.id !== oldRow.id)
-              );
-            }
-          } else {
-            const newRow = payload.new;
-            if (!newRow || !newRow.task_id) return;
-            const mapped = mapRowToSubmission(newRow);
-
-            setAllSubmissions((prev) => [
-              ...prev.filter(
-                (s) => !(s.taskId === mapped.taskId && s.rollNumber === mapped.rollNumber)
-              ),
-              mapped,
-            ]);
-            if (selectedTaskIdRef.current === mapped.taskId) {
-              setTaskSubmissions((prev) => [
-                ...prev.filter((s) => s.rollNumber !== mapped.rollNumber),
-                mapped,
-              ]);
-            }
-          }
+        setAllSubmissions((prev) =>
+          prev.filter((s) =>
+            tId && rollNum !== undefined
+              ? !(s.taskId === tId && s.rollNumber === rollNum)
+              : s.id !== oldRow.id
+          )
+        );
+        if (tId && selectedTaskIdRef.current === tId) {
+          setTaskSubmissions((prev) =>
+            prev.filter((s) => s.rollNumber !== rollNum && s.id !== oldRow.id)
+          );
         }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tasks' },
-        (payload: any) => {
-          if (!isSubscribed) return;
-          if (payload.eventType === 'DELETE') {
-            const oldRow = payload.old || payload.new;
-            if (!oldRow?.id) return;
-            setTasks((prev) => prev.filter((t) => t.id !== oldRow.id));
-            setAllSubmissions((prev) => prev.filter((s) => s.taskId !== oldRow.id));
-            if (selectedTaskIdRef.current === oldRow.id) {
-              setSelectedTaskId(null);
-              setCurrentView('dashboard');
-            }
-          } else {
-            const newRow = payload.new;
-            if (!newRow?.id) return;
-            const mapped = mapRowToTask(newRow);
-            const belongs =
-              mapped.crId === user.id ||
-              (mapped.subjectId != null &&
-                subjectIdsRef.current.includes(mapped.subjectId) &&
-                doesTaskMatchClass(mapped, crClassIdRef.current, crClassAliasesRef.current));
-            if (!belongs) return;
-            setTasks((prev) => {
-              const exists = prev.some((t) => t.id === mapped.id);
-              return exists ? prev.map((t) => (t.id === mapped.id ? mapped : t)) : [mapped, ...prev];
-            });
-          }
+      } else {
+        const newRow = payload.new;
+        if (!newRow || !newRow.task_id) return;
+        const mapped = mapRowToSubmission(newRow);
+
+        setAllSubmissions((prev) => [
+          ...prev.filter(
+            (s) => !(s.taskId === mapped.taskId && s.rollNumber === mapped.rollNumber)
+          ),
+          mapped,
+        ]);
+        if (selectedTaskIdRef.current === mapped.taskId) {
+          setTaskSubmissions((prev) => [
+            ...prev.filter((s) => s.rollNumber !== mapped.rollNumber),
+            mapped,
+          ]);
         }
-      )
-      .subscribe();
+      }
+    };
+
+    const handleTaskChange = (payload: any) => {
+      if (!isSubscribed) return;
+      const rowId = (payload.new?.id ?? payload.old?.id) as string | undefined;
+      if (rowId) {
+        const dedupeKey = `${payload.eventType}:${rowId}:${payload.commit_timestamp ?? ''}`;
+        const now = Date.now();
+        const prevTs = seenTaskEvents.get(dedupeKey);
+        if (prevTs && now - prevTs < 2000) return;
+        seenTaskEvents.set(dedupeKey, now);
+        if (seenTaskEvents.size > 100) {
+          const oldestKey = seenTaskEvents.keys().next().value;
+          if (oldestKey) seenTaskEvents.delete(oldestKey);
+        }
+      }
+      if (payload.eventType === 'DELETE') {
+        const oldRow = payload.old || payload.new;
+        if (!oldRow?.id) return;
+        setTasks((prev) => prev.filter((t) => t.id !== oldRow.id));
+        setAllSubmissions((prev) => prev.filter((s) => s.taskId !== oldRow.id));
+        if (selectedTaskIdRef.current === oldRow.id) {
+          setSelectedTaskId(null);
+          setCurrentView('dashboard');
+        }
+      } else {
+        const newRow = payload.new;
+        if (!newRow?.id) return;
+        const mapped = mapRowToTask(newRow);
+        const belongs =
+          mapped.crId === user.id ||
+          (mapped.subjectId != null &&
+            subjectIdsRef.current.includes(mapped.subjectId) &&
+            doesTaskMatchClass(mapped, crClassIdRef.current, crClassAliasesRef.current));
+        if (!belongs) return;
+        setTasks((prev) => {
+          const exists = prev.some((t) => t.id === mapped.id);
+          return exists ? prev.map((t) => (t.id === mapped.id ? mapped : t)) : [mapped, ...prev];
+        });
+      }
+    };
+
+    if (cappedTaskIdsSignature) {
+      channel.on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'task_submissions',
+          filter: `task_id=in.(${cappedTaskIdsSignature})`,
+        },
+        handleSubmissionChange
+      );
+    }
+
+    channel.on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'tasks',
+        filter: `cr_id=eq.${user.id}`,
+      },
+      handleTaskChange
+    );
+
+    if (cappedSubjectIdsSignature) {
+      channel.on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'tasks',
+          filter: `subject_id=in.(${cappedSubjectIdsSignature})`,
+        },
+        handleTaskChange
+      );
+    }
+
+    channel.subscribe();
 
     return () => {
       isSubscribed = false;
       supabase.removeChannel(channel);
     };
-  }, [user?.id]);
+  }, [user?.id, isScreenFocused, isAppActive, cappedTaskIdsSignature, cappedSubjectIdsSignature]);
 
   // Derived Roll Numbers (saved class students OR CR profile roll range fallback)
   const rollNumbers = useMemo<(number | string)[]>(() => {
