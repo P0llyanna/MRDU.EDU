@@ -34,6 +34,7 @@ interface FacultyAttendanceManagerProps {
   facultyName: string
   defaultClassId?: string | null
   activeTab?: 'take' | 'fetch' | 'all'
+  isActive?: boolean
 }
 
 interface ActiveLockState {
@@ -111,6 +112,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
   facultyId,
   defaultClassId,
   activeTab = 'all',
+  isActive = true,
 }) => {
   const [classes, setClasses] = useState<AttendanceClassOption[]>([])
   const [isLoadingClasses, setIsLoadingClasses] = useState(true)
@@ -334,96 +336,142 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
   )
 
   // Supabase Realtime subscription on attendance_sessions for authorized classes
-  const classIdsSignature = useMemo(() => classes.map((c) => c.id).sort().join(','), [classes])
+  // Gated by isActive (or active lock), visibilitychange (when no lock held), and keyed on classIdsSignature.
+  const MAX_REALTIME_CLASS_IDS = 25
+  const channelSeqRef = useRef(0)
+  const classesRef = useRef<AttendanceClassOption[]>(classes)
+  classesRef.current = classes
+  const classIdsSignature = useMemo(() => {
+    const ids: string[] = []
+    for (const priorityId of [activeLock?.classId, takeClassId, fetchClassId]) {
+      if (priorityId && classes.some((c) => c.id === priorityId) && !ids.includes(priorityId)) {
+        ids.push(priorityId)
+      }
+    }
+    for (const c of classes) {
+      if (ids.length >= MAX_REALTIME_CLASS_IDS) break
+      if (!ids.includes(c.id)) ids.push(c.id)
+    }
+    return ids.sort().join(',')
+  }, [classes, activeLock?.classId, takeClassId, fetchClassId])
+  const hasActiveLock = activeLock !== null
 
   useEffect(() => {
-    if (!facultyId || classes.length === 0) return
+    if (!facultyId || !classIdsSignature || (!isActive && !hasActiveLock)) return
 
-    const authorizedSet = new Set(classes.map((c) => c.id))
-    const channel = supabase.channel(`faculty-attendance-sessions-${facultyId}`)
+    const authorizedSet = new Set(classesRef.current.map((c) => c.id))
+    let channel: ReturnType<typeof supabase.channel> | null = null
 
-    channel
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'attendance_sessions',
-        },
-        (payload) => {
-          const row = (payload.new || payload.old) as AttendanceSessionInfo | undefined
-          if (!row || !row.class_id || !authorizedSet.has(row.class_id)) return
+    const subscribeChannel = () => {
+      if (channel) return
+      if (document.visibilityState === 'hidden' && !activeLockRef.current) return
 
-          const key = makeSessionKey(row.class_id, row.attendance_date, row.session_type)
-          setLiveSessions((prev) => ({ ...prev, [key]: row }))
+      channelSeqRef.current += 1
+      channel = supabase
+        .channel(`faculty-attendance-sessions-${facultyId}-${channelSeqRef.current}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'attendance_sessions',
+            filter: `class_id=in.(${classIdsSignature})`,
+          },
+          (payload) => {
+            const row = (payload.new || payload.old) as AttendanceSessionInfo | undefined
+            if (!row || !row.class_id || !authorizedSet.has(row.class_id)) return
 
-          // If we currently hold an active lock on this exact session, verify we weren't superseded
-          const currentLock = activeLockRef.current
-          if (currentLock && currentLock.sessionId === row.id) {
-            const superseded =
-              row.lock_owner_faculty_id !== facultyId ||
-              row.lock_version !== currentLock.lockVersion
-            if (superseded && row.lock_owner_faculty_id !== null) {
-              setActiveLock(null)
-              setActiveLockContext(null)
-              setTakeError(
-                `Editing ownership for ${currentLock.className} — ${currentLock.sessionType} on ${formatReadableDate(
-                  currentLock.attendanceDate
-                )} was acquired by another session.`
-              )
+            const key = makeSessionKey(row.class_id, row.attendance_date, row.session_type)
+            setLiveSessions((prev) => ({ ...prev, [key]: row }))
+
+            // If we currently hold an active lock on this exact session, verify we weren't superseded
+            const currentLock = activeLockRef.current
+            if (currentLock && currentLock.sessionId === row.id) {
+              const superseded =
+                row.lock_owner_faculty_id !== facultyId ||
+                row.lock_version !== currentLock.lockVersion
+              if (superseded && row.lock_owner_faculty_id !== null) {
+                setActiveLock(null)
+                setActiveLockContext(null)
+                setTakeError(
+                  `Editing ownership for ${currentLock.className} — ${currentLock.sessionType} on ${formatReadableDate(
+                    currentLock.attendanceDate
+                  )} was acquired by another session.`
+                )
+              }
+            }
+
+            // If this session was just submitted & released, auto-refresh read-only views
+            if (!row.lock_owner_faculty_id && row.submission_status === 'submitted') {
+              setSubmittedTakeSession((prev) => {
+                if (
+                  prev &&
+                  prev.session.class_id === row.class_id &&
+                  prev.session.attendance_date === row.attendance_date &&
+                  prev.session.session_type === row.session_type
+                ) {
+                  attendanceApiService
+                    .fetchAttendance({
+                      classId: row.class_id,
+                      attendanceDate: row.attendance_date,
+                      sessionType: row.session_type,
+                    })
+                    .then((fresh) => {
+                      if (fresh.found && fresh.session) {
+                        setSubmittedTakeSession({
+                          session: fresh.session,
+                          students: fresh.students,
+                          statusMap: buildStatusMap(fresh.students, fresh.records, 'absent'),
+                          className: fresh.classInfo.name,
+                        })
+                      }
+                    })
+                    .catch(() => {})
+                }
+                return prev
+              })
+
+              setFetchedData((prev) => {
+                if (
+                  prev &&
+                  prev.classId === row.class_id &&
+                  prev.attendanceDate === row.attendance_date &&
+                  prev.sessionType === row.session_type
+                ) {
+                  refreshFetchedAttendance(row.class_id, row.attendance_date, row.session_type)
+                }
+                return prev
+              })
             }
           }
+        )
+        .subscribe()
+    }
 
-          // If this session was just submitted & released, auto-refresh read-only views
-          if (!row.lock_owner_faculty_id && row.submission_status === 'submitted') {
-            setSubmittedTakeSession((prev) => {
-              if (
-                prev &&
-                prev.session.class_id === row.class_id &&
-                prev.session.attendance_date === row.attendance_date &&
-                prev.session.session_type === row.session_type
-              ) {
-                attendanceApiService
-                  .fetchAttendance({
-                    classId: row.class_id,
-                    attendanceDate: row.attendance_date,
-                    sessionType: row.session_type,
-                  })
-                  .then((fresh) => {
-                    if (fresh.found && fresh.session) {
-                      setSubmittedTakeSession({
-                        session: fresh.session,
-                        students: fresh.students,
-                        statusMap: buildStatusMap(fresh.students, fresh.records, 'absent'),
-                        className: fresh.classInfo.name,
-                      })
-                    }
-                  })
-                  .catch(() => {})
-              }
-              return prev
-            })
+    const unsubscribeChannel = () => {
+      if (!channel) return
+      supabase.removeChannel(channel)
+      channel = null
+    }
 
-            setFetchedData((prev) => {
-              if (
-                prev &&
-                prev.classId === row.class_id &&
-                prev.attendanceDate === row.attendance_date &&
-                prev.sessionType === row.session_type
-              ) {
-                refreshFetchedAttendance(row.class_id, row.attendance_date, row.session_type)
-              }
-              return prev
-            })
-          }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!activeLockRef.current) {
+          unsubscribeChannel()
         }
-      )
-      .subscribe()
+      } else {
+        subscribeChannel()
+      }
+    }
+
+    subscribeChannel()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
-      supabase.removeChannel(channel)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      unsubscribeChannel()
     }
-  }, [facultyId, classIdsSignature, classes, refreshFetchedAttendance])
+  }, [facultyId, classIdsSignature, isActive, hasActiveLock, refreshFetchedAttendance])
 
   // Helper to release previous lock before acquiring a new one
   const releaseCurrentLockIfAny = async () => {

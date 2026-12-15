@@ -228,24 +228,48 @@ export const FacultyDashboardPage: React.FC = () => {
     if (!facultyProfile?.id) return
     loadFacultyNotifications()
 
-    const channel = supabase
-      .channel(`faculty-notifications:${facultyProfile.id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `faculty_id=eq.${facultyProfile.id}`,
-        },
-        () => {
-          loadFacultyNotifications(true)
-        }
-      )
-      .subscribe()
+    let channel: ReturnType<typeof supabase.channel> | null = null
+
+    const subscribeNotifications = () => {
+      if (channel || document.visibilityState === 'hidden') return
+      channel = supabase
+        .channel(`faculty-notifications:${facultyProfile.id}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `faculty_id=eq.${facultyProfile.id}`,
+          },
+          () => {
+            loadFacultyNotifications(true)
+          }
+        )
+        .subscribe()
+    }
+
+    const unsubscribeNotifications = () => {
+      if (!channel) return
+      supabase.removeChannel(channel)
+      channel = null
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        unsubscribeNotifications()
+      } else {
+        subscribeNotifications()
+        loadFacultyNotifications(true)
+      }
+    }
+
+    subscribeNotifications()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
-      supabase.removeChannel(channel)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      unsubscribeNotifications()
     }
   }, [facultyProfile?.id, loadFacultyNotifications])
 
@@ -503,134 +527,207 @@ export const FacultyDashboardPage: React.FC = () => {
   // ==========================================
   // REALTIME SYNCHRONIZATION FOR FACULTY
   // ==========================================
+  const MAX_REALTIME_IN_IDS = 25
+  const channelSeqRef = useRef(0)
+
+  const facultyTaskIdsSignature = useMemo(() => {
+    const ids: string[] = []
+    if (selectedTaskId && tasks.some((t) => t.id === selectedTaskId)) {
+      ids.push(selectedTaskId)
+    }
+    const sorted = [...tasks].sort((a, b) => {
+      const aTime = new Date(a.updatedAt || a.createdAt || 0).getTime()
+      const bTime = new Date(b.updatedAt || b.createdAt || 0).getTime()
+      return bTime - aTime
+    })
+    for (const t of sorted) {
+      if (ids.length >= MAX_REALTIME_IN_IDS) break
+      if (!ids.includes(t.id)) ids.push(t.id)
+    }
+    return ids.sort().join(',')
+  }, [tasks, selectedTaskId])
+
   useEffect(() => {
-    if (!facultyProfile?.id) return
+    if (!facultyProfile?.id || !selectedSubjectId) return
 
     let isSubscribed = true
-    const channelName = `faculty-dashboard-realtime-${facultyProfile.id}`
-    const channel = supabase.channel(channelName)
+    let channel: ReturnType<typeof supabase.channel> | null = null
 
-    channel
-      // 1. Task Submissions live sync
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'task_submissions',
-        },
-        (payload: RealtimePostgresChangesPayload<TaskSubmissionRow>) => {
-          if (!isSubscribed) return
+    const handleSubmissionChange = (payload: RealtimePostgresChangesPayload<TaskSubmissionRow>) => {
+      if (!isSubscribed) return
 
-          if (payload.eventType === 'DELETE') {
-            const oldRow = (payload.old || payload.new) as TaskSubmissionRow
-            if (!oldRow) return
-            const taskId = oldRow.task_id
-            const rollNum =
-              oldRow.roll_number !== undefined
-                ? formatRollNumber(oldRow.roll_number)
-                : undefined
+      if (payload.eventType === 'DELETE') {
+        const oldRow = (payload.old || payload.new) as TaskSubmissionRow
+        if (!oldRow) return
+        const taskId = oldRow.task_id
+        const rollNum =
+          oldRow.roll_number !== undefined
+            ? formatRollNumber(oldRow.roll_number)
+            : undefined
 
-            setSubmissions((prev) =>
-              prev.filter((s) => {
-                if (taskId && rollNum !== undefined) {
-                  return !(
-                    s.taskId === taskId &&
-                    String(s.rollNumber).toUpperCase() === String(rollNum).toUpperCase()
-                  )
-                }
-                return s.id !== oldRow.id
-              })
-            )
-          } else {
-            // INSERT or UPDATE
-            const newRow = payload.new as TaskSubmissionRow
-            if (!newRow || !newRow.task_id) return
-            const mapped = mapRowToSubmission(newRow)
-
-            setSubmissions((prev) => {
-              const existingIdx = prev.findIndex(
-                (s) =>
-                  s.taskId === mapped.taskId &&
-                  String(s.rollNumber).toUpperCase() === String(mapped.rollNumber).toUpperCase()
+        setSubmissions((prev) =>
+          prev.filter((s) => {
+            if (taskId && rollNum !== undefined) {
+              return !(
+                s.taskId === taskId &&
+                String(s.rollNumber).toUpperCase() === String(rollNum).toUpperCase()
               )
-              if (existingIdx >= 0) {
-                const existing = prev[existingIdx]
-                if (
-                  existing.updatedAt &&
-                  mapped.updatedAt &&
-                  new Date(existing.updatedAt).getTime() > new Date(mapped.updatedAt).getTime()
-                ) {
-                  return prev
-                }
-                const copy = [...prev]
-                copy[existingIdx] = mapped
-                return copy
-              }
-              return [...prev, mapped]
-            })
+            }
+            return s.id !== oldRow.id
+          })
+        )
+      } else {
+        const newRow = payload.new as TaskSubmissionRow
+        if (!newRow || !newRow.task_id) return
+        const mapped = mapRowToSubmission(newRow)
+
+        setSubmissions((prev) => {
+          const existingIdx = prev.findIndex(
+            (s) =>
+              s.taskId === mapped.taskId &&
+              String(s.rollNumber).toUpperCase() === String(mapped.rollNumber).toUpperCase()
+          )
+          if (existingIdx >= 0) {
+            const existing = prev[existingIdx]
+            if (
+              existing.updatedAt &&
+              mapped.updatedAt &&
+              new Date(existing.updatedAt).getTime() > new Date(mapped.updatedAt).getTime()
+            ) {
+              return prev
+            }
+            const copy = [...prev]
+            copy[existingIdx] = mapped
+            return copy
           }
+          return [...prev, mapped]
+        })
+      }
+    }
+
+    const handleTaskChange = (payload: RealtimePostgresChangesPayload<TaskRow>) => {
+      if (!isSubscribed) return
+
+      if (payload.eventType === 'INSERT') {
+        const newTask = mapRowToTask(payload.new as TaskRow)
+        const matchesCurrentScope =
+          selectedSubjectIdRef.current &&
+          newTask.subjectId === selectedSubjectIdRef.current &&
+          doesTaskMatchClass(newTask, selectedClassIdRef.current, selectedClassAliasesRef.current)
+
+        if (matchesCurrentScope) {
+          setTasks((prev) => {
+            if (prev.some((t) => t.id === newTask.id)) return prev
+            return [newTask, ...prev]
+          })
+          setSelectedTaskId((prev) => prev || newTask.id)
         }
-      )
-      // 2. Tasks table live sync
-      .on(
+      } else if (payload.eventType === 'UPDATE') {
+        const updated = mapRowToTask(payload.new as TaskRow)
+        const matchesCurrentScope =
+          selectedSubjectIdRef.current &&
+          updated.subjectId === selectedSubjectIdRef.current &&
+          doesTaskMatchClass(updated, selectedClassIdRef.current, selectedClassAliasesRef.current)
+
+        if (matchesCurrentScope) {
+          setTasks((prev) =>
+            prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
+          )
+        } else {
+          setTasks((prev) => prev.filter((t) => t.id !== updated.id))
+        }
+      } else if (payload.eventType === 'DELETE') {
+        const deleted = (payload.old || payload.new) as TaskRow
+        if (!deleted?.id) return
+        setTasks((prev) => prev.filter((t) => t.id !== deleted.id))
+        setSubmissions((prev) => prev.filter((s) => s.taskId !== deleted.id))
+        setSelectedTaskId((prev) => (prev === deleted.id ? null : prev))
+      }
+    }
+
+    const subscribeChannel = () => {
+      if (channel || document.visibilityState === 'hidden') return
+      channelSeqRef.current += 1
+      const nextChannel = supabase.channel(`faculty-dashboard-realtime-${facultyProfile.id}-${channelSeqRef.current}`)
+
+      if (facultyTaskIdsSignature) {
+        nextChannel.on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'task_submissions',
+            filter: `task_id=in.(${facultyTaskIdsSignature})`,
+          },
+          handleSubmissionChange
+        )
+      }
+
+      nextChannel.on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'tasks',
+          filter: `subject_id=eq.${selectedSubjectId}`,
         },
-        (payload: RealtimePostgresChangesPayload<TaskRow>) => {
-          if (!isSubscribed) return
-
-          if (payload.eventType === 'INSERT') {
-            const newTask = mapRowToTask(payload.new as TaskRow)
-            const matchesCurrentScope =
-              selectedSubjectIdRef.current &&
-              newTask.subjectId === selectedSubjectIdRef.current &&
-              doesTaskMatchClass(newTask, selectedClassIdRef.current, selectedClassAliasesRef.current)
-
-            if (matchesCurrentScope) {
-              setTasks((prev) => {
-                if (prev.some((t) => t.id === newTask.id)) return prev
-                return [newTask, ...prev]
-              })
-              setSelectedTaskId((prev) => prev || newTask.id)
-            }
-          } else if (payload.eventType === 'UPDATE') {
-            const updated = mapRowToTask(payload.new as TaskRow)
-            const matchesCurrentScope =
-              selectedSubjectIdRef.current &&
-              updated.subjectId === selectedSubjectIdRef.current &&
-              doesTaskMatchClass(updated, selectedClassIdRef.current, selectedClassAliasesRef.current)
-
-            if (matchesCurrentScope) {
-              setTasks((prev) =>
-                prev.map((t) => (t.id === updated.id ? { ...t, ...updated } : t))
-              )
-            } else {
-              setTasks((prev) => prev.filter((t) => t.id !== updated.id))
-            }
-          } else if (payload.eventType === 'DELETE') {
-            const deleted = (payload.old || payload.new) as TaskRow
-            if (!deleted?.id) return
-            setTasks((prev) => prev.filter((t) => t.id !== deleted.id))
-            setSubmissions((prev) => prev.filter((s) => s.taskId !== deleted.id))
-            setSelectedTaskId((prev) => (prev === deleted.id ? null : prev))
-          }
-        }
+        handleTaskChange
       )
-      .subscribe((status, error) => {
+
+      nextChannel.subscribe((status, error) => {
         if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
           console.error('Faculty realtime subscription error:', status, error)
         }
       })
 
+      channel = nextChannel
+    }
+
+    const unsubscribeChannel = () => {
+      if (!channel) return
+      supabase.removeChannel(channel)
+      channel = null
+    }
+
+    const refreshScopeOnReturn = async () => {
+      if (!selectedSubjectIdRef.current) return
+      try {
+        const freshTasks = await taskService.getTasksBySubject(
+          selectedSubjectIdRef.current,
+          selectedClassIdRef.current,
+          selectedClassAliasesRef.current
+        )
+        const taskIds = freshTasks.map((t) => t.id)
+        const freshSubs = taskIds.length > 0
+          ? await taskService.getAllSubmissionsForTasks(taskIds)
+          : []
+        if (isSubscribed) {
+          setTasks(freshTasks)
+          setSubmissions(freshSubs)
+        }
+      } catch {
+        // Keep current view if background refresh fails
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        unsubscribeChannel()
+      } else {
+        subscribeChannel()
+        refreshScopeOnReturn()
+      }
+    }
+
+    subscribeChannel()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
     return () => {
       isSubscribed = false
-      supabase.removeChannel(channel)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      unsubscribeChannel()
     }
-  }, [facultyProfile?.id])
+  }, [facultyProfile?.id, selectedSubjectId, facultyTaskIdsSignature])
 
   // Computed data for UI
   const availableYears = useMemo(() => {
@@ -1593,6 +1690,7 @@ export const FacultyDashboardPage: React.FC = () => {
                 facultyName={facultyProfile.name}
                 defaultClassId={selectedClassId}
                 activeTab={activeSection === 'fetch-attendance' ? 'fetch' : 'take'}
+                isActive={activeSection === 'take-attendance' || activeSection === 'fetch-attendance'}
               />
             </div>
           )}

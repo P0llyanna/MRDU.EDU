@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Loader2,
@@ -98,98 +98,11 @@ export const StudentDashboardPage: React.FC = () => {
     loadData(activeRollNumber)
   }, [activeRollNumber, loadData, navigate, searchParams])
 
-  const dashboardRef = useRef<StudentDashboardData | null>(null)
-  dashboardRef.current = dashboardData
-
-  // Targeted Realtime sync for student dashboard (refreshes via student-api / shared Redis cache)
-  useEffect(() => {
-    const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
-    if (!rollToWatch) return
-
-    let isSubscribed = true
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-    const scheduleSilentRefresh = () => {
-      if (!isSubscribed) return
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(async () => {
-        if (!isSubscribed) return
-        try {
-          const fresh = await studentService.getStudentDashboardData(rollToWatch)
-          if (isSubscribed) setDashboardData(fresh)
-        } catch {
-          // Keep current view if background refresh fails
-        }
-      }, 250)
-    }
-
-    const canonicalUpper = rollToWatch.trim().toUpperCase()
-    const channel = supabase
-      .channel(`student-dashboard-realtime-${canonicalUpper}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'task_submissions' },
-        (payload: any) => {
-          const row = payload.new || payload.old || {}
-          const rowRoll = row.roll_number ? String(row.roll_number).trim().toUpperCase() : null
-          const currentTasks = dashboardRef.current?.allTasks || []
-          const isRelevantTask = row.task_id ? currentTasks.some((t) => t.id === row.task_id) : false
-          if (rowRoll === canonicalUpper || (payload.eventType === 'DELETE' && (isRelevantTask || !rowRoll))) {
-            scheduleSilentRefresh()
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tasks' },
-        (payload: any) => {
-          const row = payload.new || payload.old || {}
-          const current = dashboardRef.current
-          if (!current) return
-          const subjectMatch = row.subject_id && current.subjects.some((s) => s.id === row.subject_id)
-          const taskMatch = row.id && current.allTasks.some((t) => t.id === row.id)
-          const crMatch = row.cr_id && current.allTasks.some((t) => t.crId === row.cr_id)
-          if (subjectMatch || taskMatch || crMatch || payload.eventType === 'DELETE') {
-            scheduleSilentRefresh()
-          }
-        }
-      )
-      .subscribe()
-
-    return () => {
-      isSubscribed = false
-      if (debounceTimer) clearTimeout(debounceTimer)
-      supabase.removeChannel(channel)
-    }
-  }, [dashboardData?.student?.rollNumber, activeRollNumber])
-
-  const loadNotifications = useCallback(async (roll: string, silent = false) => {
-    try {
-      if (!silent) setIsLoadingNotifications(true)
-      const res = await notificationService.getStudentNotifications(roll)
-      setNotifications(res.notifications || [])
-      setUnreadCount(res.unreadCount || 0)
-      if (res.classId) {
-        setStudentClassId(res.classId)
-      }
-    } catch (err) {
-      console.warn('Failed to load student notifications:', err)
-    } finally {
-      if (!silent) setIsLoadingNotifications(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    const rollToLoad = dashboardData?.student?.rollNumber || activeRollNumber
-    if (!rollToLoad) return
-    loadNotifications(rollToLoad)
-  }, [dashboardData?.student?.rollNumber, activeRollNumber, loadNotifications])
-
   useEffect(() => {
     const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber
     if (!rollToWatch || !studentClassId) return
 
-    const refreshOnNewNotification = () => {
+    const refreshOnReturn = () => {
       loadNotifications(rollToWatch, true)
       studentService
         .getStudentDashboardData(rollToWatch)
@@ -197,30 +110,37 @@ export const StudentDashboardPage: React.FC = () => {
         .catch(() => {})
     }
 
-    const dbChannel = supabase
-      .channel(`student-notifications:${studentClassId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `class_id=eq.${studentClassId}`,
-        },
-        () => {
-          loadNotifications(rollToWatch, true)
-        }
-      )
-      .subscribe()
+    let broadcastChannel: ReturnType<typeof supabase.channel> | null = null
 
-    const broadcastChannel = supabase
-      .channel(`class-notifications:${studentClassId}`)
-      .on('broadcast', { event: 'new_notification' }, refreshOnNewNotification)
-      .subscribe()
+    const subscribeBroadcast = () => {
+      if (broadcastChannel || document.visibilityState === 'hidden') return
+      broadcastChannel = supabase
+        .channel(`class-notifications:${studentClassId}`)
+        .on('broadcast', { event: 'new_notification' }, refreshOnReturn)
+        .subscribe()
+    }
+
+    const unsubscribeBroadcast = () => {
+      if (!broadcastChannel) return
+      supabase.removeChannel(broadcastChannel)
+      broadcastChannel = null
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        unsubscribeBroadcast()
+      } else {
+        subscribeBroadcast()
+        refreshOnReturn()
+      }
+    }
+
+    subscribeBroadcast()
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     return () => {
-      supabase.removeChannel(dbChannel)
-      supabase.removeChannel(broadcastChannel)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      unsubscribeBroadcast()
     }
   }, [dashboardData?.student?.rollNumber, activeRollNumber, studentClassId, loadNotifications])
 

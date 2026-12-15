@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 
 import { AlertCircleIcon } from '@/components/AuthPortalShell';
 import { AttendanceGrid } from '@/components/attendance/AttendanceGrid';
@@ -309,13 +311,121 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
   );
 
   // Supabase Realtime subscription on attendance_sessions for authorized classes
-  const classIdsSignature = useMemo(() => classes.map((c) => c.id).sort().join(','), [classes]);
+  // Gated by screen focus + AppState, and keyed on classIdsSignature (with ref for classes) to avoid churn.
+  const MAX_REALTIME_CLASS_IDS = 25;
+  const channelSeqRef = useRef(0);
+  const classesRef = useRef<AttendanceClassOption[]>(classes);
+  classesRef.current = classes;
+  const classIdsSignature = useMemo(() => {
+    const ids: string[] = [];
+    for (const priorityId of [activeLock?.classId, takeClassId, fetchClassId]) {
+      if (priorityId && classes.some((c) => c.id === priorityId) && !ids.includes(priorityId)) {
+        ids.push(priorityId);
+      }
+    }
+    for (const c of classes) {
+      if (ids.length >= MAX_REALTIME_CLASS_IDS) break;
+      if (!ids.includes(c.id)) ids.push(c.id);
+    }
+    return ids.sort().join(',');
+  }, [classes, activeLock?.classId, takeClassId, fetchClassId]);
+
+  const [isScreenFocused, setIsScreenFocused] = useState(true);
+  const [isAppActive, setIsAppActive] = useState(() => AppState.currentState === 'active');
+  const needsReconcileRef = useRef(false);
+
+  const selectionRef = useRef({
+    takeClassId,
+    takeDate,
+    takeSession,
+    fetchClassId,
+    fetchDate,
+    fetchSession,
+    fetchedData,
+  });
+  selectionRef.current = {
+    takeClassId,
+    takeDate,
+    takeSession,
+    fetchClassId,
+    fetchDate,
+    fetchSession,
+    fetchedData,
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsScreenFocused(true);
+      return () => {
+        setIsScreenFocused(false);
+        needsReconcileRef.current = true;
+      };
+    }, [])
+  );
 
   useEffect(() => {
-    if (!facultyId || classes.length === 0) return;
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const active = nextState === 'active';
+      setIsAppActive(active);
+      if (!active) {
+        needsReconcileRef.current = true;
+      }
+    });
+    return () => {
+      subscription.remove();
+    };
+  }, []);
 
-    const authorizedSet = new Set(classes.map((c) => c.id));
-    const channel = supabase.channel(`mobile-faculty-attendance-sessions-${facultyId}`);
+  useEffect(() => {
+    if (!facultyId || !classIdsSignature || !isScreenFocused || !isAppActive) return;
+
+    if (needsReconcileRef.current) {
+      needsReconcileRef.current = false;
+      const sel = selectionRef.current;
+      if (sel.takeClassId && /^\d{4}-\d{2}-\d{2}$/.test(sel.takeDate)) {
+        attendanceApiService
+          .getLockStatus({
+            classId: sel.takeClassId,
+            attendanceDate: sel.takeDate,
+            sessionType: sel.takeSession,
+          })
+          .then((res) => {
+            if (!res.session) return;
+            const key = makeAttendanceSessionKey(
+              res.session.class_id,
+              res.session.attendance_date,
+              res.session.session_type
+            );
+            setLiveSessions((prev) => ({ ...prev, [key]: res.session! }));
+          })
+          .catch(() => {});
+      }
+      if (sel.fetchedData) {
+        refreshFetchedAttendance(
+          sel.fetchedData.classId,
+          sel.fetchedData.attendanceDate,
+          sel.fetchedData.sessionType
+        );
+      }
+    }
+  }, [facultyId, classIdsSignature, isScreenFocused, isAppActive, refreshFetchedAttendance]);
+
+  useEffect(() => {
+    if (
+      !facultyId ||
+      !classIdsSignature ||
+      !isScreenFocused ||
+      !isAppActive ||
+      typeof WebSocket === 'undefined'
+    ) {
+      return;
+    }
+
+    const authorizedSet = new Set(classesRef.current.map((c) => c.id));
+    channelSeqRef.current += 1;
+    const channel = supabase.channel(
+      `mobile-faculty-attendance-sessions-${facultyId}-${channelSeqRef.current}`
+    );
 
     channel
       .on(
@@ -324,6 +434,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
           event: '*',
           schema: 'public',
           table: 'attendance_sessions',
+          filter: `class_id=in.(${classIdsSignature})`,
         },
         (payload) => {
           const row = (payload.new || payload.old) as AttendanceSessionInfo | undefined;
@@ -400,7 +511,7 @@ export const FacultyAttendanceManager: React.FC<FacultyAttendanceManagerProps> =
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [facultyId, classIdsSignature, classes, refreshFetchedAttendance]);
+  }, [facultyId, classIdsSignature, isScreenFocused, isAppActive, refreshFetchedAttendance]);
 
   const releaseCurrentLockIfAny = async () => {
     const current = activeLockRef.current;

@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AlertCircleIcon } from '@/components/AuthPortalShell';
@@ -31,7 +31,6 @@ import { StudentSidebarModal } from '@/components/student/StudentSidebarModal';
 import { StudentStats } from '@/components/student/StudentStats';
 import { SubjectCard } from '@/components/student/SubjectCard';
 import { studentService } from '@/services/studentService';
-import { supabase } from '@/services/supabase';
 import type {
   StudentDashboardData,
   StudentSubjectData,
@@ -119,70 +118,20 @@ export default function StudentDashboardScreen() {
     };
   }, [rollParam, loadData]);
 
-  const dashboardRef = useRef<StudentDashboardData | null>(null);
-  dashboardRef.current = dashboardData;
+  const hasFocusedOnceRef = useRef(false);
 
-  // Targeted Realtime sync for mobile student dashboard (browser & native only, skipped in SSR)
-  useEffect(() => {
-    const rollToWatch = dashboardData?.student?.rollNumber || activeRollNumber;
-    if (!rollToWatch || typeof WebSocket === 'undefined') return;
-
-    let isSubscribed = true;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleSilentRefresh = () => {
-      if (!isSubscribed) return;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (!isSubscribed) return;
-        try {
-          const fresh = await studentService.getStudentDashboardData(rollToWatch);
-          if (isSubscribed) setDashboardData(fresh);
-        } catch {
-          // Keep current view if background refresh fails
-        }
-      }, 250);
-    };
-
-    const canonicalUpper = rollToWatch.trim().toUpperCase();
-    const channel = supabase
-      .channel(`mobile-student-dashboard-${canonicalUpper}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'task_submissions' },
-        (payload: any) => {
-          const row = payload.new || payload.old || {};
-          const rowRoll = row.roll_number ? String(row.roll_number).trim().toUpperCase() : null;
-          const currentTasks = dashboardRef.current?.allTasks || [];
-          const isRelevantTask = row.task_id ? currentTasks.some((t) => t.id === row.task_id) : false;
-          if (rowRoll === canonicalUpper || (payload.eventType === 'DELETE' && (isRelevantTask || !rowRoll))) {
-            scheduleSilentRefresh();
-          }
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tasks' },
-        (payload: any) => {
-          const row = payload.new || payload.old || {};
-          const current = dashboardRef.current;
-          if (!current) return;
-          const subjectMatch = row.subject_id && current.subjects.some((s) => s.id === row.subject_id);
-          const taskMatch = row.id && current.allTasks.some((t) => t.id === row.id);
-          const crMatch = row.cr_id && current.allTasks.some((t) => t.crId === row.cr_id);
-          if (subjectMatch || taskMatch || crMatch || payload.eventType === 'DELETE') {
-            scheduleSilentRefresh();
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      isSubscribed = false;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, [dashboardData?.student?.rollNumber, activeRollNumber]);
+  // Refresh student dashboard silently when navigating back to this screen
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      const rollToRefresh = dashboardData?.student?.rollNumber || activeRollNumber;
+      if (!rollToRefresh) return;
+      loadData(rollToRefresh, true);
+    }, [dashboardData?.student?.rollNumber, activeRollNumber, loadData])
+  );
 
   const handleSignOut = async () => {
     await studentService.clearStudentSession();

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AlertCircleIcon, ArrowLeftIcon } from '@/components/AuthPortalShell';
@@ -28,7 +28,6 @@ import {
   formatFullAcademicDate,
   studentService,
 } from '@/services/studentService';
-import { supabase } from '@/services/supabase';
 import type { TaskDashboardData } from '@/types/student';
 import { getSubmitTo } from '@/utils/submitTo';
 
@@ -105,47 +104,19 @@ export default function TaskDetailScreen() {
     };
   }, [resolvedTaskId, rollParam, loadTask]);
 
-  // Targeted Realtime sync for mobile task detail (browser & native only, skipped in SSR)
-  useEffect(() => {
-    if (!resolvedTaskId || typeof WebSocket === 'undefined') return;
+  const hasFocusedOnceRef = useRef(false);
 
-    let isSubscribed = true;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleSilentRefresh = () => {
-      if (!isSubscribed) return;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(async () => {
-        if (!isSubscribed) return;
-        try {
-          const fresh = await studentService.getTaskDashboardData(resolvedTaskId, activeRollNumber);
-          if (isSubscribed) setData(fresh);
-        } catch {
-          // Keep current view if background refresh fails
-        }
-      }, 250);
-    };
-
-    const channel = supabase
-      .channel(`mobile-task-detail-${resolvedTaskId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'task_submissions', filter: `task_id=eq.${resolvedTaskId}` },
-        () => scheduleSilentRefresh()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tasks', filter: `id=eq.${resolvedTaskId}` },
-        () => scheduleSilentRefresh()
-      )
-      .subscribe();
-
-    return () => {
-      isSubscribed = false;
-      if (debounceTimer) clearTimeout(debounceTimer);
-      supabase.removeChannel(channel);
-    };
-  }, [resolvedTaskId, activeRollNumber]);
+  // Refresh task detail silently when returning to this screen
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasFocusedOnceRef.current) {
+        hasFocusedOnceRef.current = true;
+        return;
+      }
+      if (!resolvedTaskId) return;
+      loadTask(resolvedTaskId, activeRollNumber, true);
+    }, [resolvedTaskId, activeRollNumber, loadTask])
+  );
 
   const handleBackToDashboard = () => {
     if (router.canGoBack()) {
