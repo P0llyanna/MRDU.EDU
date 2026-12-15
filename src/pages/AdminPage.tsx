@@ -714,19 +714,6 @@ export const AdminPage: React.FC = () => {
   // Faculty Actions & Dependent Options
   // ----------------------------------------------------
 
-  const loadOptionsForDept = useCallback(async (deptId: string) => {
-    if (!deptId) return
-    setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
-    try {
-      const years = await adminService.getYearsByDepartment(deptId)
-      setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
-    } catch (err) {
-      console.error(`Failed to load academic years for department ${deptId}:`, err)
-    } finally {
-      setLoadingDeptYears((prev) => ({ ...prev, [deptId]: false }))
-    }
-  }, [])
-
   const loadOptionsForYear = useCallback(async (deptId: string, yearId: string) => {
     if (!deptId || !yearId) return
     const key = `${deptId}:${yearId}`
@@ -740,6 +727,76 @@ export const AdminPage: React.FC = () => {
       setLoadingYearDetails((prev) => ({ ...prev, [key]: false }))
     }
   }, [])
+
+  const loadOptionsForDept = useCallback(async (deptId: string) => {
+    if (!deptId) return
+    setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
+    try {
+      const years = await adminService.getYearsByDepartment(deptId)
+      setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
+
+      // Normalize any legacy yearId (e.g. year name) to the canonical academic_years.id
+      if (years.length > 0) {
+        const yearIdMap = new Map<string, string>()
+        for (const yr of years) {
+          yearIdMap.set(yr.id, yr.id)
+          if (yr.name) {
+            yearIdMap.set(yr.name.trim().toLowerCase(), yr.id)
+          }
+        }
+        setSelectedYearIds((prev) => {
+          let changed = false
+          const next = prev.map((entry) => {
+            if (entry.deptId !== deptId) return entry
+            const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
+            if (canonical && canonical !== entry.yearId) {
+              changed = true
+              return { ...entry, yearId: canonical }
+            }
+            return entry
+          })
+          return changed ? next : prev
+        })
+        setSelectedSubjIds((prev) => {
+          let changed = false
+          const next = prev.map((entry) => {
+            if (entry.deptId !== deptId) return entry
+            const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
+            if (canonical && canonical !== entry.yearId) {
+              changed = true
+              return { ...entry, yearId: canonical }
+            }
+            return entry
+          })
+          return changed ? next : prev
+        })
+      }
+    } catch (err) {
+      console.error(`Failed to load academic years for department ${deptId}:`, err)
+    } finally {
+      setLoadingDeptYears((prev) => ({ ...prev, [deptId]: false }))
+    }
+  }, [])
+
+  // Ensure subjects are loaded after normalized year selections commit
+  useEffect(() => {
+    if (!isAddFacultyModalOpen) return
+    for (const { deptId, yearId } of selectedYearIds) {
+      const years = academicYearsMap[deptId]
+      if (!years || !years.some((y) => y.id === yearId)) continue
+      const key = `${deptId}:${yearId}`
+      if (subjectsMap[key] === undefined && !loadingYearDetails[key]) {
+        loadOptionsForYear(deptId, yearId)
+      }
+    }
+  }, [
+    isAddFacultyModalOpen,
+    selectedYearIds,
+    academicYearsMap,
+    subjectsMap,
+    loadingYearDetails,
+    loadOptionsForYear,
+  ])
 
   const handleOpenAddFaculty = useCallback(() => {
     setFacultyFormName('')
@@ -761,13 +818,49 @@ export const AdminPage: React.FC = () => {
       setFacultyFormUsername(faculty.username)
       setFacultyFormPassword('')
       setFacultyFormShowPassword(false)
-      setSelectedDeptIds([...(faculty.departmentIds || [])])
 
+      const deptSet = new Set<string>(faculty.departmentIds || [])
       const yList: { deptId: string; yearId: string }[] = []
       const sList: { deptId: string; yearId: string; subjectId: string }[] = []
 
+      // 1. Read structured yearIds if returned by admin-api / faculty-api
+      for (const y of (faculty.yearIds || []) as unknown as Array<{ deptId?: string; departmentId?: string; yearId?: string } | string>) {
+        if (typeof y === 'object' && y !== null) {
+          const dId = y.deptId || y.departmentId
+          const yId = y.yearId
+          if (dId && yId) {
+            deptSet.add(dId)
+            if (!yList.some((item) => item.deptId === dId && item.yearId === yId)) {
+              yList.push({ deptId: dId, yearId: yId })
+            }
+          }
+        }
+      }
+
+      // 2. Read structured subjectIds if returned by admin-api / faculty-api
+      for (const s of (faculty.subjectIds || []) as unknown as Array<{ deptId?: string; departmentId?: string; yearId?: string; subjectId?: string } | string>) {
+        if (typeof s === 'object' && s !== null) {
+          const dId = s.deptId || s.departmentId
+          const yId = s.yearId
+          const sId = s.subjectId
+          if (dId && yId && sId) {
+            deptSet.add(dId)
+            if (!yList.some((item) => item.deptId === dId && item.yearId === yId)) {
+              yList.push({ deptId: dId, yearId: yId })
+            }
+            if (!sList.some((item) => item.deptId === dId && item.yearId === yId && item.subjectId === sId)) {
+              sList.push({ deptId: dId, yearId: yId, subjectId: sId })
+            }
+          }
+        }
+      }
+
+      // 3. Also read unified assignments array
       for (const a of faculty.assignments || []) {
-        if (a.yearId) {
+        if (a.departmentId) {
+          deptSet.add(a.departmentId)
+        }
+        if (a.departmentId && a.yearId) {
           if (!yList.some((y) => y.deptId === a.departmentId && y.yearId === a.yearId)) {
             yList.push({ deptId: a.departmentId, yearId: a.yearId })
           }
@@ -779,13 +872,15 @@ export const AdminPage: React.FC = () => {
         }
       }
 
+      const nextDeptIds = Array.from(deptSet)
+      setSelectedDeptIds(nextDeptIds)
       setSelectedYearIds(yList)
       setSelectedSubjIds(sList)
       setFacultyFormError(null)
       setIsAddFacultyModalOpen(true)
 
-      // Preload options
-      for (const deptId of faculty.departmentIds || []) {
+      // Preload options for all assigned departments and years
+      for (const deptId of nextDeptIds) {
         loadOptionsForDept(deptId)
         const deptYears = yList.filter((y) => y.deptId === deptId)
         for (const y of deptYears) {

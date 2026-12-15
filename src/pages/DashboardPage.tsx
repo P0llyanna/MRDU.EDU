@@ -787,7 +787,12 @@ export const DashboardPage: React.FC = () => {
               // ignore
             }
           }
-          const freshTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId)
+          const freshTasks = await taskService.getTasksForSubjects(
+            subjectIds,
+            user.id,
+            crClassId,
+            crClassAliasesRef.current
+          )
           const taskIds = freshTasks.map((t) => t.id)
           const freshAllSubs = await taskService.getAllSubmissionsForTasks(taskIds)
           if (isSubscribed) {

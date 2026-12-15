@@ -1233,6 +1233,10 @@ export const FacultyDashboardPage: React.FC = () => {
     try {
       setIsSubmittingTask(true)
       const assignedLabel = facultyProfile?.name?.trim() || ''
+      const taskGroupId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(16).slice(2)}`
       const createdTasks: Task[] = []
 
       for (const targetClass of targetClasses) {
@@ -1258,6 +1262,7 @@ export const FacultyDashboardPage: React.FC = () => {
             assignedTo: assignedLabel,
             classId: targetClass.id,
             classIds: [targetClass.id, targetClass.name],
+            taskGroupId,
           },
           user?.id || facultyProfile?.userId || ''
         )

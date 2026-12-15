@@ -30,6 +30,7 @@ export function mapRowToTask(row: any) {
     subjectName: row.subjects?.name || null,
     classId,
     classIds,
+    taskGroupId: row.task_group_id || null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -70,6 +71,8 @@ export async function handleGetTaskById(
     const allowed = await canAccessTaskRow(supabaseAdmin, ctx, {
       cr_id: cached.crId,
       subject_id: cached.subjectId,
+      class_id: cached.classId,
+      class_ids: cached.classIds,
     })
     if (!allowed) return errorResponse('Unauthorized: Cannot access this task.', 403)
     return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
@@ -127,8 +130,34 @@ export async function handleGetTasksBySubject(
 ): Promise<Response> {
   if (!subjectId) return jsonResponse({ success: true, data: [] })
 
-  if (ctx.role === 'faculty' && !ctx.facultySubjectIds.includes(subjectId)) {
-    return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
+  if (ctx.role === 'faculty') {
+    if (!ctx.facultySubjectIds.includes(subjectId)) {
+      return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
+    }
+    if (classId && UUID_REGEX.test(String(classId).trim())) {
+      const targetCid = String(classId).trim()
+      if (!ctx.facultyClassIds.includes(targetCid)) {
+        const { data: cls } = await supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, year_id')
+          .eq('id', targetCid)
+          .maybeSingle()
+        if (cls && !ctx.facultyYearKeys.includes(`${cls.department_id}:${cls.year_id}`)) {
+          return errorResponse('Unauthorized: Selected class is outside your assigned department and academic year.', 403)
+        }
+      }
+    }
+  }
+
+  if (ctx.role === 'cr' && ctx.departmentId) {
+    const { data: subj } = await supabaseAdmin
+      .from('subjects')
+      .select('department_id')
+      .eq('id', subjectId)
+      .maybeSingle()
+    if (!subj || subj.department_id !== ctx.departmentId) {
+      return errorResponse('Unauthorized: Subject does not belong to your department.', 403)
+    }
   }
 
   const { data, error } = await supabaseAdmin
@@ -140,7 +169,9 @@ export async function handleGetTasksBySubject(
   if (error) return errorResponse(`Failed to load tasks for subject: ${error.message}`, 500)
 
   let mapped = (data || []).map(mapRowToTask)
-  if (classId || (classAliases && classAliases.length > 0)) {
+  if (ctx.role === 'cr') {
+    mapped = mapped.filter((t) => doesTaskMatchClass(t, ctx.crClassId, ctx.crClassAliases))
+  } else if (classId || (classAliases && classAliases.length > 0)) {
     mapped = mapped.filter((t) => doesTaskMatchClass(t, classId, classAliases))
   }
 
@@ -155,7 +186,33 @@ export async function handleGetTasksForSubjects(
   classId?: string | null,
   classAliases?: string[]
 ): Promise<Response> {
-  if ((!subjectIds || subjectIds.length === 0) && !crId) {
+  let effectiveSubjectIds = Array.isArray(subjectIds) ? subjectIds.filter(Boolean) : []
+  let effectiveCrId = crId
+  let effectiveClassId = classId
+  let effectiveClassAliases = classAliases
+
+  if (ctx.role === 'cr') {
+    effectiveCrId = ctx.userId
+    effectiveClassId = ctx.crClassId
+    effectiveClassAliases = ctx.crClassAliases
+
+    if (ctx.departmentId && effectiveSubjectIds.length > 0) {
+      const { data: deptSubjs } = await supabaseAdmin
+        .from('subjects')
+        .select('id')
+        .eq('department_id', ctx.departmentId)
+        .in('id', effectiveSubjectIds)
+      effectiveSubjectIds = (deptSubjs || []).map((s: any) => s.id)
+    }
+  } else if (ctx.role === 'faculty') {
+    effectiveSubjectIds = effectiveSubjectIds.filter((id) => ctx.facultySubjectIds.includes(id))
+    effectiveCrId = undefined
+  }
+
+  if (effectiveSubjectIds.length === 0 && !effectiveCrId) {
+    if (ctx.role === 'faculty') {
+      return jsonResponse({ success: true, data: [] })
+    }
     return await handleGetTasks(supabaseAdmin, ctx)
   }
 
@@ -164,22 +221,24 @@ export async function handleGetTasksForSubjects(
     .select('*, subjects(name)')
     .order('created_at', { ascending: false })
 
-  if (subjectIds.length > 0 && crId) {
-    query = query.or(`subject_id.in.(${subjectIds.join(',')}),cr_id.eq.${crId}`)
-  } else if (subjectIds.length > 0) {
-    query = query.in('subject_id', subjectIds)
-  } else if (crId) {
-    query = query.eq('cr_id', crId)
+  if (effectiveSubjectIds.length > 0 && effectiveCrId) {
+    query = query.or(`subject_id.in.(${effectiveSubjectIds.join(',')}),cr_id.eq.${effectiveCrId}`)
+  } else if (effectiveSubjectIds.length > 0) {
+    query = query.in('subject_id', effectiveSubjectIds)
+  } else if (effectiveCrId) {
+    query = query.eq('cr_id', effectiveCrId)
   }
 
   const { data, error } = await query
   if (error) return errorResponse(`Failed to load tasks: ${error.message}`, 500)
 
   let mapped = (data || []).map(mapRowToTask)
-  if (classId || (classAliases && classAliases.length > 0)) {
+  if (ctx.role === 'cr') {
+    mapped = mapped.filter((t) => doesTaskMatchClass(t, effectiveClassId, effectiveClassAliases))
+  } else if (effectiveClassId || (effectiveClassAliases && effectiveClassAliases.length > 0)) {
     mapped = mapped.filter((t) => {
-      if (crId && t.crId === crId) return true
-      return doesTaskMatchClass(t, classId, classAliases)
+      if (effectiveCrId && t.crId === effectiveCrId) return true
+      return doesTaskMatchClass(t, effectiveClassId, effectiveClassAliases)
     })
   }
 
@@ -197,13 +256,14 @@ export async function handleCreateTask(
     assignedTo?: string | null
     classId?: string | null
     classIds?: string[]
+    taskGroupId?: string | null
   },
   crId?: string
 ): Promise<Response> {
   const cleanName = (input.name || '').trim()
   if (!cleanName) return errorResponse('Task name is required.', 400)
 
-  if (ctx.role === 'faculty' && input.subjectId && !ctx.facultySubjectIds.includes(input.subjectId)) {
+  if (ctx.role === 'faculty' && (!input.subjectId || !ctx.facultySubjectIds.includes(input.subjectId))) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
   }
 
@@ -282,6 +342,11 @@ export async function handleCreateTask(
     }
   }
 
+  const resolvedTaskGroupId =
+    input.taskGroupId && UUID_REGEX.test(String(input.taskGroupId).trim())
+      ? String(input.taskGroupId).trim()
+      : crypto.randomUUID()
+
   const insertPayload: Record<string, any> = {
     cr_id: effectiveOwnerId,
     name: cleanName,
@@ -289,7 +354,9 @@ export async function handleCreateTask(
     due_date: input.dueDate || null,
     subject_id: input.subjectId || null,
     assigned_to: dbSubmitTo,
+    task_group_id: resolvedTaskGroupId,
   }
+  if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
   if (targetClassIds.length > 0) insertPayload.class_ids = targetClassIds
 
@@ -299,20 +366,22 @@ export async function handleCreateTask(
     .select('*, subjects(name)')
     .single()
 
+  // Only retry PGRST204 if optional metadata columns (created_by_faculty_id / task_group_id)
+  // are missing in an unmigrated schema; NEVER strip class_id or class_ids.
   if (insertRes.error && insertRes.error.code === 'PGRST204') {
-    const fallbackPayload = {
-      cr_id: effectiveOwnerId,
-      name: cleanName,
-      description: input.description && input.description.trim() ? input.description : null,
-      due_date: input.dueDate || null,
-      subject_id: input.subjectId || null,
-      assigned_to: dbSubmitTo,
+    const errMsg = String(insertRes.error.message || '')
+    const missingOptionalCol =
+      errMsg.includes('created_by_faculty_id') || errMsg.includes('task_group_id')
+    if (missingOptionalCol) {
+      const retryPayload: Record<string, any> = { ...insertPayload }
+      if (errMsg.includes('created_by_faculty_id')) delete retryPayload.created_by_faculty_id
+      if (errMsg.includes('task_group_id')) delete retryPayload.task_group_id
+      insertRes = await supabaseAdmin
+        .from('tasks')
+        .insert(retryPayload)
+        .select('*, subjects(name)')
+        .single()
     }
-    insertRes = await supabaseAdmin
-      .from('tasks')
-      .insert(fallbackPayload)
-      .select('*, subjects(name)')
-      .single()
   }
 
   if (insertRes.error || !insertRes.data) {
@@ -320,8 +389,11 @@ export async function handleCreateTask(
   }
 
   const created = mapRowToTask(insertRes.data)
-  created.classId = targetClassId || created.classId
-  created.classIds = targetClassIds.length > 0 ? targetClassIds : created.classIds
+  if ((targetClassId || targetClassIds.length > 0) && !created.classId && (!created.classIds || created.classIds.length === 0)) {
+    // Clean up the un-scoped row so we never leave an orphaned global task
+    await supabaseAdmin.from('tasks').delete().eq('id', created.id)
+    return errorResponse('Failed to persist requested class association for task.', 500)
+  }
 
   await refreshTaskCaches(supabaseAdmin, created.id, 'create', {
     departmentId: ctx.departmentId,
@@ -560,23 +632,19 @@ async function findSiblingTaskRows(
   supabaseAdmin: SupabaseClient,
   existing: any
 ): Promise<any[]> {
-  let query = supabaseAdmin
-    .from('tasks')
-    .select('*')
-    .eq('cr_id', existing.cr_id)
-
-  if (existing.subject_id) {
-    query = query.eq('subject_id', existing.subject_id)
-  } else {
-    query = query.is('subject_id', null)
+  if (!existing.task_group_id) {
+    return [existing]
   }
 
-  const { data: candidates = [] } = await query
-  const targetName = String(existing.name || '').trim().toLowerCase()
-  const matched = (candidates || []).filter(
-    (row: any) => String(row.name || '').trim().toLowerCase() === targetName
-  )
-  return matched.length > 0 ? matched : [existing]
+  const { data: matched = [], error } = await supabaseAdmin
+    .from('tasks')
+    .select('*')
+    .eq('task_group_id', existing.task_group_id)
+
+  if (error || !matched || matched.length === 0) {
+    return [existing]
+  }
+  return matched
 }
 
 function extractTaskClassIds(row: any): string[] {

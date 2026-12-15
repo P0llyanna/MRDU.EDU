@@ -113,6 +113,7 @@ export interface Task {
   subjectName?: string | null;
   classId?: string | null;
   classIds?: string[];
+  taskGroupId?: string | null;
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;
@@ -141,6 +142,7 @@ export interface CreateTaskInput {
   assignedTo?: string | null;
   classId?: string | null;
   classIds?: string[];
+  taskGroupId?: string | null;
 }
 
 export interface TaskOverviewStats {
