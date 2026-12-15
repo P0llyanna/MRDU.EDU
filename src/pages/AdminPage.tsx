@@ -728,63 +728,75 @@ export const AdminPage: React.FC = () => {
     }
   }, [])
 
-  const loadOptionsForDept = useCallback(
-    async (deptId: string) => {
-      if (!deptId) return
-      setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
-      try {
-        const years = await adminService.getYearsByDepartment(deptId)
-        setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
+  const loadOptionsForDept = useCallback(async (deptId: string) => {
+    if (!deptId) return
+    setLoadingDeptYears((prev) => ({ ...prev, [deptId]: true }))
+    try {
+      const years = await adminService.getYearsByDepartment(deptId)
+      setAcademicYearsMap((prev) => ({ ...prev, [deptId]: years }))
 
-        // Normalize any legacy yearId (e.g. year name) to the canonical academic_years.id
-        if (years.length > 0) {
-          const yearIdMap = new Map<string, string>()
-          for (const yr of years) {
-            yearIdMap.set(yr.id, yr.id)
-            if (yr.name) {
-              yearIdMap.set(yr.name.trim().toLowerCase(), yr.id)
-            }
-          }
-          const newlyResolvedYearIds: string[] = []
-          setSelectedYearIds((prev) => {
-            let changed = false
-            const next = prev.map((entry) => {
-              if (entry.deptId !== deptId) return entry
-              const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
-              if (canonical && canonical !== entry.yearId) {
-                changed = true
-                newlyResolvedYearIds.push(canonical)
-                return { ...entry, yearId: canonical }
-              }
-              return entry
-            })
-            return changed ? next : prev
-          })
-          setSelectedSubjIds((prev) => {
-            let changed = false
-            const next = prev.map((entry) => {
-              if (entry.deptId !== deptId) return entry
-              const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
-              if (canonical && canonical !== entry.yearId) {
-                changed = true
-                return { ...entry, yearId: canonical }
-              }
-              return entry
-            })
-            return changed ? next : prev
-          })
-          for (const resolvedId of newlyResolvedYearIds) {
-            loadOptionsForYear(deptId, resolvedId)
+      // Normalize any legacy yearId (e.g. year name) to the canonical academic_years.id
+      if (years.length > 0) {
+        const yearIdMap = new Map<string, string>()
+        for (const yr of years) {
+          yearIdMap.set(yr.id, yr.id)
+          if (yr.name) {
+            yearIdMap.set(yr.name.trim().toLowerCase(), yr.id)
           }
         }
-      } catch (err) {
-        console.error(`Failed to load academic years for department ${deptId}:`, err)
-      } finally {
-        setLoadingDeptYears((prev) => ({ ...prev, [deptId]: false }))
+        setSelectedYearIds((prev) => {
+          let changed = false
+          const next = prev.map((entry) => {
+            if (entry.deptId !== deptId) return entry
+            const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
+            if (canonical && canonical !== entry.yearId) {
+              changed = true
+              return { ...entry, yearId: canonical }
+            }
+            return entry
+          })
+          return changed ? next : prev
+        })
+        setSelectedSubjIds((prev) => {
+          let changed = false
+          const next = prev.map((entry) => {
+            if (entry.deptId !== deptId) return entry
+            const canonical = yearIdMap.get(entry.yearId) || yearIdMap.get(entry.yearId.trim().toLowerCase())
+            if (canonical && canonical !== entry.yearId) {
+              changed = true
+              return { ...entry, yearId: canonical }
+            }
+            return entry
+          })
+          return changed ? next : prev
+        })
       }
-    },
-    [loadOptionsForYear]
-  )
+    } catch (err) {
+      console.error(`Failed to load academic years for department ${deptId}:`, err)
+    } finally {
+      setLoadingDeptYears((prev) => ({ ...prev, [deptId]: false }))
+    }
+  }, [])
+
+  // Ensure subjects are loaded after normalized year selections commit
+  useEffect(() => {
+    if (!isAddFacultyModalOpen) return
+    for (const { deptId, yearId } of selectedYearIds) {
+      const years = academicYearsMap[deptId]
+      if (!years || !years.some((y) => y.id === yearId)) continue
+      const key = `${deptId}:${yearId}`
+      if (subjectsMap[key] === undefined && !loadingYearDetails[key]) {
+        loadOptionsForYear(deptId, yearId)
+      }
+    }
+  }, [
+    isAddFacultyModalOpen,
+    selectedYearIds,
+    academicYearsMap,
+    subjectsMap,
+    loadingYearDetails,
+    loadOptionsForYear,
+  ])
 
   const handleOpenAddFaculty = useCallback(() => {
     setFacultyFormName('')

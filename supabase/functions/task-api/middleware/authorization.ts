@@ -72,7 +72,7 @@ export async function authorizeTaskCaller(
 
   const { data: crProfile } = await supabaseAdmin
     .from('cr_profiles')
-    .select('role, department_id, section_id, class_name')
+    .select('role, department_id, section_id, class_name, dept_code, starting_roll_no, ending_roll_no')
     .eq('id', user.id)
     .maybeSingle()
 
@@ -96,23 +96,50 @@ export async function authorizeTaskCaller(
 
   if (crProfile) {
     let crClassId: string | null = crProfile.section_id ? String(crProfile.section_id) : null
-    const aliasSet = new Set<string>()
-    if (crProfile.section_id) aliasSet.add(String(crProfile.section_id))
-    if (crProfile.class_name) aliasSet.add(String(crProfile.class_name).trim())
+    const canonicalAliasSet = new Set<string>()
+    if (crProfile.section_id) canonicalAliasSet.add(String(crProfile.section_id))
 
     if (crProfile.department_id && crProfile.class_name) {
-      const { data: deptClass } = await supabaseAdmin
+      const { data: deptClasses = [] } = await supabaseAdmin
         .from('department_classes')
-        .select('id, name')
+        .select('id, name, year_id, regular_first_roll, regular_last_roll, assigned_roll_numbers')
         .eq('department_id', crProfile.department_id)
         .ilike('name', crProfile.class_name.trim())
-        .maybeSingle()
 
-      if (deptClass?.id) {
-        crClassId = String(deptClass.id)
-        aliasSet.add(String(deptClass.id))
-        if (deptClass.name) aliasSet.add(String(deptClass.name).trim())
+      let resolvedClass: any = null
+      if (deptClasses && deptClasses.length === 1) {
+        resolvedClass = deptClasses[0]
+      } else if (deptClasses && deptClasses.length > 1) {
+        // Disambiguate same-named classes across academic years using section_id or roll range
+        resolvedClass =
+          deptClasses.find((c: any) => crProfile.section_id && String(c.id) === String(crProfile.section_id)) ||
+          deptClasses.find((c: any) => {
+            if (!crProfile.starting_roll_no || !crProfile.ending_roll_no) return false
+            const crStart = String(crProfile.starting_roll_no).trim()
+            const crEnd = String(crProfile.ending_roll_no).trim()
+            const clsFirst = String(c.regular_first_roll || '').trim()
+            const clsLast = String(c.regular_last_roll || '').trim()
+            if (clsFirst && clsLast && clsFirst.endsWith(crStart) && clsLast.endsWith(crEnd)) {
+              return true
+            }
+            if (Array.isArray(c.assigned_roll_numbers) && crProfile.dept_code) {
+              const prefix = String(crProfile.dept_code).trim().toUpperCase()
+              const sample = `${prefix}${crStart.padStart(3, '0')}`
+              return c.assigned_roll_numbers.some((r: string) => String(r).trim().toUpperCase() === sample)
+            }
+            return false
+          }) ||
+          null
       }
+
+      if (resolvedClass?.id) {
+        crClassId = String(resolvedClass.id)
+        canonicalAliasSet.add(String(resolvedClass.id))
+      }
+    }
+
+    if (canonicalAliasSet.size === 0 && crProfile.class_name) {
+      canonicalAliasSet.add(String(crProfile.class_name).trim())
     }
 
     return {
@@ -122,7 +149,7 @@ export async function authorizeTaskCaller(
         isAdmin: false,
         departmentId: crProfile.department_id || null,
         crClassId,
-        crClassAliases: Array.from(aliasSet).filter(Boolean),
+        crClassAliases: Array.from(canonicalAliasSet).filter(Boolean),
         facultyId: null,
         facultyName: null,
         facultySubjectIds: [],
@@ -187,11 +214,19 @@ function taskMatchesClassAliases(taskRow: any, crClassId: string | null, crClass
 
   if (rawClassIds.length === 0) return true
 
-  const targets = new Set(
-    [crClassId, ...crClassAliases]
-      .filter(Boolean)
-      .map((v) => String(v).trim().toLowerCase())
-  )
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+  const taskUuidIds = rawClassIds.filter((id) => uuidRegex.test(id))
+  const allTargets = [crClassId, ...crClassAliases]
+    .filter(Boolean)
+    .map((v) => String(v).trim().toLowerCase())
+
+  if (taskUuidIds.length > 0) {
+    const uuidTargets = new Set(allTargets.filter((id) => uuidRegex.test(id)))
+    if (uuidTargets.size === 0) return false
+    return taskUuidIds.some((cid) => uuidTargets.has(cid))
+  }
+
+  const targets = new Set(allTargets)
   if (targets.size === 0) return false
   return rawClassIds.some((cid) => targets.has(cid))
 }

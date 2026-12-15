@@ -35,6 +35,13 @@ ALTER TABLE public.tasks
 CREATE INDEX IF NOT EXISTS idx_tasks_created_by_faculty_id
   ON public.tasks(created_by_faculty_id);
 
+-- Stable task-group identity for multi-class task batches
+ALTER TABLE public.tasks
+  ADD COLUMN IF NOT EXISTS task_group_id UUID;
+
+CREATE INDEX IF NOT EXISTS idx_tasks_task_group_id
+  ON public.tasks(task_group_id);
+
 -- 2. Change notifications.faculty_id FK from ON DELETE CASCADE to ON DELETE SET NULL
 --    so class/student/CR notifications survive faculty account deletion.
 DO $$

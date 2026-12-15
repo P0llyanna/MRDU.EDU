@@ -30,6 +30,7 @@ export function mapRowToTask(row: any) {
     subjectName: row.subjects?.name || null,
     classId,
     classIds,
+    taskGroupId: row.task_group_id || null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -255,6 +256,7 @@ export async function handleCreateTask(
     assignedTo?: string | null
     classId?: string | null
     classIds?: string[]
+    taskGroupId?: string | null
   },
   crId?: string
 ): Promise<Response> {
@@ -340,6 +342,11 @@ export async function handleCreateTask(
     }
   }
 
+  const resolvedTaskGroupId =
+    input.taskGroupId && UUID_REGEX.test(String(input.taskGroupId).trim())
+      ? String(input.taskGroupId).trim()
+      : crypto.randomUUID()
+
   const insertPayload: Record<string, any> = {
     cr_id: effectiveOwnerId,
     name: cleanName,
@@ -347,6 +354,7 @@ export async function handleCreateTask(
     due_date: input.dueDate || null,
     subject_id: input.subjectId || null,
     assigned_to: dbSubmitTo,
+    task_group_id: resolvedTaskGroupId,
   }
   if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
@@ -358,20 +366,22 @@ export async function handleCreateTask(
     .select('*, subjects(name)')
     .single()
 
+  // Only retry PGRST204 if optional metadata columns (created_by_faculty_id / task_group_id)
+  // are missing in an unmigrated schema; NEVER strip class_id or class_ids.
   if (insertRes.error && insertRes.error.code === 'PGRST204') {
-    const fallbackPayload = {
-      cr_id: effectiveOwnerId,
-      name: cleanName,
-      description: input.description && input.description.trim() ? input.description : null,
-      due_date: input.dueDate || null,
-      subject_id: input.subjectId || null,
-      assigned_to: dbSubmitTo,
+    const errMsg = String(insertRes.error.message || '')
+    const missingOptionalCol =
+      errMsg.includes('created_by_faculty_id') || errMsg.includes('task_group_id')
+    if (missingOptionalCol) {
+      const retryPayload: Record<string, any> = { ...insertPayload }
+      if (errMsg.includes('created_by_faculty_id')) delete retryPayload.created_by_faculty_id
+      if (errMsg.includes('task_group_id')) delete retryPayload.task_group_id
+      insertRes = await supabaseAdmin
+        .from('tasks')
+        .insert(retryPayload)
+        .select('*, subjects(name)')
+        .single()
     }
-    insertRes = await supabaseAdmin
-      .from('tasks')
-      .insert(fallbackPayload)
-      .select('*, subjects(name)')
-      .single()
   }
 
   if (insertRes.error || !insertRes.data) {
@@ -379,8 +389,11 @@ export async function handleCreateTask(
   }
 
   const created = mapRowToTask(insertRes.data)
-  created.classId = targetClassId || created.classId
-  created.classIds = targetClassIds.length > 0 ? targetClassIds : created.classIds
+  if ((targetClassId || targetClassIds.length > 0) && !created.classId && (!created.classIds || created.classIds.length === 0)) {
+    // Clean up the un-scoped row so we never leave an orphaned global task
+    await supabaseAdmin.from('tasks').delete().eq('id', created.id)
+    return errorResponse('Failed to persist requested class association for task.', 500)
+  }
 
   await refreshTaskCaches(supabaseAdmin, created.id, 'create', {
     departmentId: ctx.departmentId,
@@ -619,28 +632,19 @@ async function findSiblingTaskRows(
   supabaseAdmin: SupabaseClient,
   existing: any
 ): Promise<any[]> {
-  let query = supabaseAdmin
+  if (!existing.task_group_id) {
+    return [existing]
+  }
+
+  const { data: matched = [], error } = await supabaseAdmin
     .from('tasks')
     .select('*')
+    .eq('task_group_id', existing.task_group_id)
 
-  if (existing.cr_id) {
-    query = query.eq('cr_id', existing.cr_id)
-  } else {
-    query = query.is('cr_id', null)
+  if (error || !matched || matched.length === 0) {
+    return [existing]
   }
-
-  if (existing.subject_id) {
-    query = query.eq('subject_id', existing.subject_id)
-  } else {
-    query = query.is('subject_id', null)
-  }
-
-  const { data: candidates = [] } = await query
-  const targetName = String(existing.name || '').trim().toLowerCase()
-  const matched = (candidates || []).filter(
-    (row: any) => String(row.name || '').trim().toLowerCase() === targetName
-  )
-  return matched.length > 0 ? matched : [existing]
+  return matched
 }
 
 function extractTaskClassIds(row: any): string[] {

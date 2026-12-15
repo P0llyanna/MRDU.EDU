@@ -697,6 +697,29 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    const fetchHydratedFaculty = async (row: any) => {
+      const [dRes, yRes, sRes, cRes] = await Promise.all([
+        supabaseAdmin.from('faculty_department_assignments').select('*').eq('faculty_id', row.id),
+        supabaseAdmin.from('faculty_year_assignments').select('*').eq('faculty_id', row.id),
+        supabaseAdmin.from('faculty_subject_assignments').select('*').eq('faculty_id', row.id),
+        supabaseAdmin.from('faculty_class_assignments').select('*').eq('faculty_id', row.id),
+      ])
+      const readErr = dRes.error || yRes.error || sRes.error || cRes.error
+      if (readErr) {
+        return { error: readErr.message, faculty: null }
+      }
+      return {
+        error: null,
+        faculty: buildHydratedFacultyProfile(
+          row,
+          dRes.data || [],
+          yRes.data || [],
+          sRes.data || [],
+          cRes.data || []
+        ),
+      }
+    }
+
     // 3.1 List Faculty
     if ((req.method === 'GET' && resource === 'faculty') || action === 'get-faculty') {
       const [profilesRes, deptsRes, yearsRes, subjsRes, classesRes] = await Promise.all([
@@ -707,8 +730,10 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin.from('faculty_class_assignments').select('*'),
       ])
 
-      if (profilesRes.error) {
-        return errorResponse(`Failed to fetch faculty list: ${profilesRes.error.message}`, 500)
+      const fetchErr =
+        profilesRes.error || deptsRes.error || yearsRes.error || subjsRes.error || classesRes.error
+      if (fetchErr) {
+        return errorResponse(`Failed to fetch faculty list: ${fetchErr.message}`, 500)
       }
 
       const depts = deptsRes.data || []
@@ -842,22 +867,14 @@ Deno.serve(async (req: Request) => {
         console.error('Error inserting assignments for faculty:', err)
       }
 
-      const [dRes, yRes, sRes, cRes] = await Promise.all([
-        supabaseAdmin.from('faculty_department_assignments').select('*').eq('faculty_id', facultyId),
-        supabaseAdmin.from('faculty_year_assignments').select('*').eq('faculty_id', facultyId),
-        supabaseAdmin.from('faculty_subject_assignments').select('*').eq('faculty_id', facultyId),
-        supabaseAdmin.from('faculty_class_assignments').select('*').eq('faculty_id', facultyId),
-      ])
+      const hydrated = await fetchHydratedFaculty(newProfile)
+      if (hydrated.error || !hydrated.faculty) {
+        return errorResponse(`Faculty created, but failed to load assignments: ${hydrated.error || 'Database error'}`, 500)
+      }
 
       return jsonResponse({
         success: true,
-        faculty: buildHydratedFacultyProfile(
-          newProfile,
-          dRes.data || [],
-          yRes.data || [],
-          sRes.data || [],
-          cRes.data || []
-        ),
+        faculty: hydrated.faculty,
       }, 201)
     }
 
@@ -1040,22 +1057,14 @@ Deno.serve(async (req: Request) => {
         if (cErr) return errorResponse(`Failed to save class assignments: ${cErr.message}`, 500)
       }
 
-      const [dRes, yRes, sRes, cRes] = await Promise.all([
-        supabaseAdmin.from('faculty_department_assignments').select('*').eq('faculty_id', targetId),
-        supabaseAdmin.from('faculty_year_assignments').select('*').eq('faculty_id', targetId),
-        supabaseAdmin.from('faculty_subject_assignments').select('*').eq('faculty_id', targetId),
-        supabaseAdmin.from('faculty_class_assignments').select('*').eq('faculty_id', targetId),
-      ])
+      const hydrated = await fetchHydratedFaculty(updatedProfile)
+      if (hydrated.error || !hydrated.faculty) {
+        return errorResponse(`Faculty updated, but failed to load assignments: ${hydrated.error || 'Database error'}`, 500)
+      }
 
       return jsonResponse({
         success: true,
-        faculty: buildHydratedFacultyProfile(
-          updatedProfile,
-          dRes.data || [],
-          yRes.data || [],
-          sRes.data || [],
-          cRes.data || []
-        ),
+        faculty: hydrated.faculty,
       })
     }
 
@@ -1145,7 +1154,7 @@ Deno.serve(async (req: Request) => {
 
       // Delete faculty-only notifications, assignments, and profile
       // (Do NOT delete tasks, task_submissions, or class/CR notifications)
-      await Promise.all([
+      const cleanupResults = await Promise.all([
         supabaseAdmin
           .from('notifications')
           .delete()
@@ -1157,7 +1166,18 @@ Deno.serve(async (req: Request) => {
         supabaseAdmin.from('faculty_class_assignments').delete().eq('faculty_id', targetId),
       ])
 
-      await supabaseAdmin.from('faculty_profiles').delete().eq('id', targetId)
+      const cleanupErr = cleanupResults.find((r) => r.error)?.error
+      if (cleanupErr) {
+        return errorResponse(`Failed to clean up faculty records: ${cleanupErr.message}`, 500)
+      }
+
+      const { error: delProfileErr } = await supabaseAdmin
+        .from('faculty_profiles')
+        .delete()
+        .eq('id', targetId)
+      if (delProfileErr) {
+        return errorResponse(`Failed to delete faculty profile: ${delProfileErr.message}`, 500)
+      }
 
       return jsonResponse({ success: true, message: 'Faculty member deleted successfully.' })
     }
