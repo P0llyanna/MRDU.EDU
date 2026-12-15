@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
-import { matchRollAgainstCRList, type CRProfileRow } from "../utils/rollMatcher.ts"
+import { resolveStudentAndCR, type CRProfileRow } from "../utils/rollMatcher.ts"
 
 function normalizeRollKey(roll: string): string {
   const clean = (roll || '').trim().toUpperCase()
@@ -43,7 +43,7 @@ async function resolveStudentContext(
     return { error: errorResponse('Unable to verify student record.', 500, 'database_error') }
   }
 
-  const matched = matchRollAgainstCRList(cleanRoll, (crList || []) as CRProfileRow[])
+  const matched = await resolveStudentAndCR(supabaseAdmin, cleanRoll, (crList || []) as CRProfileRow[])
   if (!matched) {
     return { error: errorResponse('Student not found.', 404, 'not_found') }
   }

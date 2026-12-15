@@ -295,13 +295,15 @@ export const DashboardPage: React.FC = () => {
       return sortRollNumbersByGridOrder(generated)
     }
 
-    // Fallback for legacy CR profiles without dept_code
+    // Fallback for legacy CR profiles without dept_code (only when roll ranges are explicitly configured)
     const list: string[] = []
-    const start = Number(profile?.starting_roll_no ?? 91)
-    const end = Number(profile?.ending_roll_no ?? 180)
-    if (!isNaN(start) && !isNaN(end) && start <= end) {
-      for (let r = start; r <= end; r++) {
-        list.push(String(r))
+    if (profile?.starting_roll_no != null && profile?.ending_roll_no != null) {
+      const start = Number(profile.starting_roll_no)
+      const end = Number(profile.ending_roll_no)
+      if (!isNaN(start) && !isNaN(end) && start <= end) {
+        for (let r = start; r <= end; r++) {
+          list.push(String(r))
+        }
       }
     }
     if (profile?.le_starting_roll_no != null && profile?.le_ending_roll_no != null) {

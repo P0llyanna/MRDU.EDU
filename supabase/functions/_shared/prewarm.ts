@@ -168,6 +168,7 @@ export async function prewarmStudentCaches(
       studentsRes,
       crRes,
       sectionsRes,
+      classesRes,
       subjectsRes,
       tasksRes,
       subsRes,
@@ -177,6 +178,7 @@ export async function prewarmStudentCaches(
         .from("cr_profiles")
         .select("id, name, class_name, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no, departments(id, name)"),
       supabaseAdmin.from("department_sections").select("id, section_name"),
+      supabaseAdmin.from("department_classes").select("id, department_id, name"),
       options.departmentId
         ? supabaseAdmin
             .from("subjects")
@@ -208,6 +210,9 @@ export async function prewarmStudentCaches(
     const crList = crRes.data || []
     const sectionMap = new Map<string, string>(
       (sectionsRes.data || []).map((s: any) => [s.id, s.section_name])
+    )
+    const classById = new Map<string, any>(
+      (classesRes.data || []).map((c: any) => [String(c.id), c])
     )
 
     const subjectsByDept = new Map<string, any[]>()
@@ -354,7 +359,25 @@ export async function prewarmStudentCaches(
         let ops = 0
 
         for (const st of slice) {
-          const matched = matchCRForStudent(st.rollNumber, crList)
+          let matched: { cr: any; canonicalRoll: string } | null = null
+          if (st.classId) {
+            const cls = classById.get(String(st.classId))
+            if (cls) {
+              const clsNameLower = String(cls.name || "").trim().toLowerCase()
+              const crMatch = crList.find(
+                (c: any) =>
+                  c.department_id === cls.department_id &&
+                  ((c.class_name && String(c.class_name).trim().toLowerCase() === clsNameLower) ||
+                    (c.section_id && String(c.section_id) === String(cls.id)))
+              )
+              if (crMatch) {
+                matched = { cr: crMatch, canonicalRoll: st.rollNumber.trim().toUpperCase() }
+              }
+            }
+          }
+          if (!matched) {
+            matched = matchCRForStudent(st.rollNumber, crList)
+          }
           if (!matched) continue
 
           const { cr, canonicalRoll } = matched

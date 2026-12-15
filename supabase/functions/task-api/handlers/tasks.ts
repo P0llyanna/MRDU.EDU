@@ -554,7 +554,44 @@ export async function handleUpdateTask(
   return jsonResponse({ success: true, data: mapRowToTask(data) })
 }
 
-export async function handleDeleteTask(
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+async function findSiblingTaskRows(
+  supabaseAdmin: SupabaseClient,
+  existing: any
+): Promise<any[]> {
+  let query = supabaseAdmin
+    .from('tasks')
+    .select('*')
+    .eq('cr_id', existing.cr_id)
+
+  if (existing.subject_id) {
+    query = query.eq('subject_id', existing.subject_id)
+  } else {
+    query = query.is('subject_id', null)
+  }
+
+  const { data: candidates = [] } = await query
+  const targetName = String(existing.name || '').trim().toLowerCase()
+  const matched = (candidates || []).filter(
+    (row: any) => String(row.name || '').trim().toLowerCase() === targetName
+  )
+  return matched.length > 0 ? matched : [existing]
+}
+
+function extractTaskClassIds(row: any): string[] {
+  const raw = [
+    row.class_id,
+    ...(Array.isArray(row.class_ids) ? row.class_ids : []),
+  ]
+    .filter(Boolean)
+    .map((v: any) => String(v).trim())
+
+  const uuids = raw.filter((v) => UUID_REGEX.test(v))
+  return Array.from(new Set(uuids))
+}
+
+export async function handleGetTaskClassAssignments(
   supabaseAdmin: SupabaseClient,
   ctx: TaskCallerContext,
   taskId: string
@@ -568,19 +605,216 @@ export async function handleDeleteTask(
     .maybeSingle()
 
   if (fetchErr) return errorResponse(fetchErr.message, 500)
-  if (!existing) return jsonResponse({ success: true })
+  if (!existing) return errorResponse('Task not found.', 404)
+
+  const allowed = await canAccessTaskRow(supabaseAdmin, ctx, existing)
+  if (!allowed) return errorResponse('Unauthorized: Cannot access this task.', 403)
+
+  const siblingRows = await findSiblingTaskRows(supabaseAdmin, existing)
+  const authorizedRows: any[] = []
+  for (const row of siblingRows) {
+    if (await canAccessTaskRow(supabaseAdmin, ctx, row)) {
+      authorizedRows.push(row)
+    }
+  }
+
+  const allClassIds = Array.from(
+    new Set(authorizedRows.flatMap((row) => extractTaskClassIds(row)))
+  )
+
+  if (allClassIds.length === 0) {
+    return jsonResponse({ success: true, data: [] })
+  }
+
+  const [{ data: deptClasses = [] }, { data: subs = [] }] = await Promise.all([
+    supabaseAdmin
+      .from('department_classes')
+      .select('id, name, department_id, year_id, student_count')
+      .in('id', allClassIds),
+    supabaseAdmin
+      .from('task_submissions')
+      .select('task_id, roll_number, submitted')
+      .in('task_id', authorizedRows.map((r) => r.id))
+      .eq('submitted', true),
+  ])
+
+  const classMap = new Map<string, any>(
+    (deptClasses || []).map((c: any) => [String(c.id), c])
+  )
+
+  const assignments: Array<{
+    classId: string
+    className: string
+    taskId: string
+    studentCount: number
+    submittedCount: number
+  }> = []
+
+  const seenClassIds = new Set<string>()
+  for (const row of authorizedRows) {
+    const rowClassIds = extractTaskClassIds(row)
+    const rowSubsCount = (subs || []).filter((s: any) => s.task_id === row.id).length
+    for (const cid of rowClassIds) {
+      if (seenClassIds.has(cid)) continue
+      seenClassIds.add(cid)
+      const cls = classMap.get(cid)
+      assignments.push({
+        classId: cid,
+        className: cls?.name || cid,
+        taskId: row.id,
+        studentCount: cls?.student_count ?? 0,
+        submittedCount: rowSubsCount,
+      })
+    }
+  }
+
+  assignments.sort((a, b) =>
+    a.className.localeCompare(b.className, undefined, { numeric: true, sensitivity: 'base' })
+  )
+
+  return jsonResponse({ success: true, data: assignments })
+}
+
+export async function handleDeleteTask(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string,
+  classIds?: string[]
+): Promise<Response> {
+  if (!taskId) return errorResponse('Task ID is required.', 400)
+
+  const { data: existing, error: fetchErr } = await supabaseAdmin
+    .from('tasks')
+    .select('*')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (fetchErr) return errorResponse(fetchErr.message, 500)
+  if (!existing) return jsonResponse({ success: true, deletedTaskIds: [], updatedTaskIds: [], deletedClassIds: [] })
 
   const allowed = await canAccessTaskRow(supabaseAdmin, ctx, existing)
   if (!allowed) return errorResponse('Unauthorized: Cannot delete this task.', 403)
 
-  const { error } = await supabaseAdmin.from('tasks').delete().eq('id', taskId)
-  if (error) return errorResponse(`Failed to delete task: ${error.message}`, 500)
+  // Legacy full-row delete when no classIds are specified
+  if (!Array.isArray(classIds)) {
+    const { error } = await supabaseAdmin.from('tasks').delete().eq('id', taskId)
+    if (error) return errorResponse(`Failed to delete task: ${error.message}`, 500)
 
-  await refreshTaskCaches(supabaseAdmin, taskId, 'delete', {
-    departmentId: ctx.departmentId,
-    subjectId: existing.subject_id,
-    crId: existing.cr_id,
+    await refreshTaskCaches(supabaseAdmin, taskId, 'delete', {
+      departmentId: ctx.departmentId,
+      subjectId: existing.subject_id,
+      crId: existing.cr_id,
+    })
+
+    return jsonResponse({
+      success: true,
+      deletedTaskIds: [taskId],
+      updatedTaskIds: [],
+      deletedClassIds: extractTaskClassIds(existing),
+    })
+  }
+
+  const targetDeleteClassIds = Array.from(
+    new Set(classIds.map((c) => String(c).trim()).filter(Boolean))
+  )
+  if (targetDeleteClassIds.length === 0) {
+    return errorResponse('Please select at least one class to delete the task from.', 400)
+  }
+  const deleteClassSet = new Set(targetDeleteClassIds)
+
+  const siblingRows = await findSiblingTaskRows(supabaseAdmin, existing)
+  const authorizedRows: any[] = []
+  for (const row of siblingRows) {
+    if (await canAccessTaskRow(supabaseAdmin, ctx, row)) {
+      authorizedRows.push(row)
+    }
+  }
+
+  const { data: targetDeptClasses = [] } = await supabaseAdmin
+    .from('department_classes')
+    .select('id, name, assigned_roll_numbers')
+    .in('id', targetDeleteClassIds)
+
+  const deleteClassNameSet = new Set(
+    (targetDeptClasses || []).map((c: any) => String(c.name || '').trim().toLowerCase()).filter(Boolean)
+  )
+  const deletedRollNumbers = Array.from(
+    new Set(
+      (targetDeptClasses || []).flatMap((c: any) =>
+        Array.isArray(c.assigned_roll_numbers) ? c.assigned_roll_numbers.map((r: any) => String(r).trim()) : []
+      )
+    )
+  )
+
+  const deletedTaskIds: string[] = []
+  const updatedTaskIds: string[] = []
+
+  for (const row of authorizedRows) {
+    const rowClassIds = extractTaskClassIds(row)
+    const touchesRow = rowClassIds.some((cid) => deleteClassSet.has(cid))
+    if (!touchesRow) continue
+
+    const remainingClassIds = rowClassIds.filter((cid) => !deleteClassSet.has(cid))
+
+    if (remainingClassIds.length === 0) {
+      // All class associations on this task row are deleted -> delete the task row (cascades its submissions & notifications)
+      const { error: delErr } = await supabaseAdmin.from('tasks').delete().eq('id', row.id)
+      if (delErr) return errorResponse(`Failed to delete task: ${delErr.message}`, 500)
+
+      deletedTaskIds.push(row.id)
+      await refreshTaskCaches(supabaseAdmin, row.id, 'delete', {
+        departmentId: ctx.departmentId,
+        subjectId: row.subject_id,
+        crId: row.cr_id,
+      })
+    } else {
+      // Partial class deletion on a shared task row -> remove only selected classes, preserve remaining classes & their submissions/notifications
+      const existingClassIdsArr: string[] = Array.isArray(row.class_ids) ? row.class_ids.map(String) : []
+      const nextClassIdsArr = existingClassIdsArr.filter(
+        (val) => !deleteClassSet.has(val) && !deleteClassNameSet.has(val.trim().toLowerCase())
+      )
+      const nextPrimaryClassId = remainingClassIds[0] || null
+
+      const { error: updErr } = await supabaseAdmin
+        .from('tasks')
+        .update({
+          class_id: nextPrimaryClassId,
+          class_ids: nextClassIdsArr,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', row.id)
+
+      if (updErr) return errorResponse(`Failed to update task classes: ${updErr.message}`, 500)
+
+      // Remove notifications scoped to the deleted classes for this shared task
+      await supabaseAdmin
+        .from('notifications')
+        .delete()
+        .eq('task_id', row.id)
+        .in('class_id', targetDeleteClassIds)
+
+      // Remove submissions belonging to students in the deleted classes
+      if (deletedRollNumbers.length > 0) {
+        await supabaseAdmin
+          .from('task_submissions')
+          .delete()
+          .eq('task_id', row.id)
+          .in('roll_number', deletedRollNumbers)
+      }
+
+      updatedTaskIds.push(row.id)
+      await refreshTaskCaches(supabaseAdmin, row.id, 'update', {
+        departmentId: ctx.departmentId,
+        subjectId: row.subject_id,
+        crId: row.cr_id,
+      })
+    }
+  }
+
+  return jsonResponse({
+    success: true,
+    deletedTaskIds,
+    updatedTaskIds,
+    deletedClassIds: targetDeleteClassIds,
   })
-
-  return jsonResponse({ success: true })
 }
