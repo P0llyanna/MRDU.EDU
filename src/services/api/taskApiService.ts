@@ -64,8 +64,47 @@ export const taskApiService = {
     return res.data
   },
 
-  async deleteTask(taskId: string): Promise<void> {
-    await invokeEdgeApi('task-api', 'delete-task', { taskId })
+  async getTaskClassAssignments(taskId: string): Promise<
+    Array<{
+      classId: string
+      className: string
+      taskId: string
+      studentCount: number
+      submittedCount: number
+    }>
+  > {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      data: Array<{
+        classId: string
+        className: string
+        taskId: string
+        studentCount: number
+        submittedCount: number
+      }>
+    }>('task-api', 'get-task-class-assignments', { taskId })
+    return res.data || []
+  },
+
+  async deleteTask(
+    taskId: string,
+    classIds?: string[]
+  ): Promise<{
+    deletedTaskIds: string[]
+    updatedTaskIds: string[]
+    deletedClassIds: string[]
+  }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      deletedTaskIds?: string[]
+      updatedTaskIds?: string[]
+      deletedClassIds?: string[]
+    }>('task-api', 'delete-task', classIds ? { taskId, classIds } : { taskId })
+    return {
+      deletedTaskIds: res.deletedTaskIds || [],
+      updatedTaskIds: res.updatedTaskIds || [],
+      deletedClassIds: res.deletedClassIds || [],
+    }
   },
 
   async getTaskSubmissions(taskId: string): Promise<TaskSubmission[]> {

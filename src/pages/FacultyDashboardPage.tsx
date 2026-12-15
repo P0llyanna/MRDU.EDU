@@ -156,8 +156,19 @@ export const FacultyDashboardPage: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isEditTaskModalOpen])
 
-  // Delete Task Modal State
+  // Delete Task Modal State (Class-Wise Deletion)
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
+  const [deleteClassAssignments, setDeleteClassAssignments] = useState<
+    Array<{
+      classId: string
+      className: string
+      taskId: string
+      studentCount: number
+      submittedCount: number
+    }>
+  >([])
+  const [selectedClassIdsToDelete, setSelectedClassIdsToDelete] = useState<string[]>([])
+  const [isLoadingDeleteClasses, setIsLoadingDeleteClasses] = useState<boolean>(false)
   const [isDeletingTask, setIsDeletingTask] = useState<boolean>(false)
 
   // Close delete task confirmation modal on Escape key
@@ -967,8 +978,8 @@ export const FacultyDashboardPage: React.FC = () => {
     }
   }
 
-  // Handle Opening Delete Task Modal with Authorization Check
-  const handleDeleteTask = (task: Task) => {
+  // Handle Opening Delete Task Modal with Authorization Check & Class Assignment Fetch
+  const handleDeleteTask = async (task: Task) => {
     // Strict Authorization check: Prevent deleting tasks outside assigned subjects
     if (!task.subjectId || !dashboardData?.subjects.some((s) => s.id === task.subjectId)) {
       setToastMessage({
@@ -978,11 +989,70 @@ export const FacultyDashboardPage: React.FC = () => {
       return
     }
     setTaskToDelete(task)
+    setDeleteClassAssignments([])
+    setSelectedClassIdsToDelete([])
+    setIsLoadingDeleteClasses(true)
+
+    try {
+      const assignments = await taskService.getTaskClassAssignments(task.id)
+      const fallback =
+        assignments.length > 0
+          ? assignments
+          : currentClass
+            ? [
+                {
+                  classId: currentClass.id,
+                  className: currentClass.name,
+                  taskId: task.id,
+                  studentCount: students.length,
+                  submittedCount: submissions.filter((s) => s.taskId === task.id && s.submitted).length,
+                },
+              ]
+            : []
+      setDeleteClassAssignments(fallback)
+      // All classes associated with the task are selected by default
+      setSelectedClassIdsToDelete(fallback.map((a) => a.classId))
+    } catch (err) {
+      console.error('Failed to load task class assignments:', err)
+      if (currentClass) {
+        const fallback = [
+          {
+            classId: currentClass.id,
+            className: currentClass.name,
+            taskId: task.id,
+            studentCount: students.length,
+            submittedCount: submissions.filter((s) => s.taskId === task.id && s.submitted).length,
+          },
+        ]
+        setDeleteClassAssignments(fallback)
+        setSelectedClassIdsToDelete([currentClass.id])
+      }
+    } finally {
+      setIsLoadingDeleteClasses(false)
+    }
   }
 
-  // Handle Confirming Task Deletion
+  const isAllDeleteClassesSelected =
+    deleteClassAssignments.length > 0 &&
+    selectedClassIdsToDelete.length === deleteClassAssignments.length
+
+  const handleToggleAllDeleteClasses = () => {
+    if (isAllDeleteClassesSelected) {
+      setSelectedClassIdsToDelete([])
+    } else {
+      setSelectedClassIdsToDelete(deleteClassAssignments.map((a) => a.classId))
+    }
+  }
+
+  const handleToggleClassForDelete = (classId: string) => {
+    setSelectedClassIdsToDelete((prev) =>
+      prev.includes(classId) ? prev.filter((id) => id !== classId) : [...prev, classId]
+    )
+  }
+
+  // Handle Confirming Class-Wise Task Deletion
   const handleConfirmDeleteTask = async () => {
-    if (!taskToDelete || isDeletingTask) return
+    if (!taskToDelete || isDeletingTask || isLoadingDeleteClasses) return
 
     // Re-verify authorization
     if (!taskToDelete.subjectId || !dashboardData?.subjects.some((s) => s.id === taskToDelete.subjectId)) {
@@ -994,29 +1064,68 @@ export const FacultyDashboardPage: React.FC = () => {
       return
     }
 
+    if (deleteClassAssignments.length > 0 && selectedClassIdsToDelete.length === 0) {
+      setToastMessage({
+        type: 'warning',
+        text: 'Please select at least one class to delete the task from.',
+      })
+      return
+    }
+
     try {
       setIsDeletingTask(true)
-      await taskService.deleteTask(taskToDelete.id)
+      const targetClassIds =
+        deleteClassAssignments.length > 0 ? selectedClassIdsToDelete : undefined
+      const res = await taskService.deleteTask(taskToDelete.id, targetClassIds)
 
-      const deletedId = taskToDelete.id
       const deletedName = taskToDelete.name
+      const deletedClassNames = deleteClassAssignments
+        .filter((a) => selectedClassIdsToDelete.includes(a.classId))
+        .map((a) => a.className)
 
-      // Update tasks and auto-select next available task or null
-      setTasks((prev) => {
-        const nextTasks = prev.filter((t) => t.id !== deletedId)
-        if (selectedTaskId === deletedId) {
-          setSelectedTaskId(nextTasks[0]?.id || null)
+      // Re-fetch tasks for the currently viewed class so UI stays synchronized
+      if (selectedSubjectId) {
+        const currentClassObj = availableClasses.find((c) => c.id === selectedClassId)
+        const classAliases = currentClassObj ? [currentClassObj.id, currentClassObj.name] : []
+        const freshTasks = await taskService.getTasksBySubject(
+          selectedSubjectId,
+          selectedClassId,
+          classAliases
+        )
+        setTasks(freshTasks)
+        if (selectedTaskId && !freshTasks.some((t) => t.id === selectedTaskId)) {
+          setSelectedTaskId(freshTasks[0]?.id || null)
         }
-        return nextTasks
-      })
+      } else {
+        setTasks((prev) => {
+          const nextTasks = prev.filter((t) => !res.deletedTaskIds.includes(t.id))
+          if (selectedTaskId && !nextTasks.some((t) => t.id === selectedTaskId)) {
+            setSelectedTaskId(nextTasks[0]?.id || null)
+          }
+          return nextTasks
+        })
+      }
 
-      // Clean up submissions for this task
-      setSubmissions((prev) => prev.filter((s) => s.taskId !== deletedId))
+      if (res.deletedTaskIds.length > 0) {
+        const deletedSet = new Set(res.deletedTaskIds)
+        setSubmissions((prev) => prev.filter((s) => !deletedSet.has(s.taskId)))
+      }
 
       setTaskToDelete(null)
+      setDeleteClassAssignments([])
+      setSelectedClassIdsToDelete([])
+
+      const classSummary =
+        deletedClassNames.length > 0 ? ` from ${deletedClassNames.join(', ')}` : ''
+      const remainingCount = deleteClassAssignments.length - deletedClassNames.length
+      const retainedNote =
+        remainingCount > 0
+          ? ` Retained in ${remainingCount} ${remainingCount === 1 ? 'other class' : 'other classes'}.`
+          : ''
+
       setToastMessage({
         type: 'success',
-        text: `Task "${deletedName}" and its submission records were deleted successfully.`,
+        text: `Task "${deletedName}" deleted${classSummary}.${retainedNote}`,
       })
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to delete task.'
@@ -2845,9 +2954,9 @@ export const FacultyDashboardPage: React.FC = () => {
 
         {/* Scrollable Content */}
         {taskToDelete && (
-          <div className="modal-scroll-body px-5 sm:px-7 py-4 space-y-3 text-xs">
+          <div className="modal-scroll-body px-5 sm:px-7 py-4 space-y-4 text-xs">
             <p className="text-slate-600 leading-relaxed">
-              Are you sure you want to permanently delete <strong className="text-slate-900 font-bold">"{taskToDelete.name}"</strong>?
+              Select which classes should have <strong className="text-slate-900 font-bold">"{taskToDelete.name}"</strong> deleted. Unselected classes will retain the task and all their submission records.
             </p>
 
             {/* Task Meta Details */}
@@ -2858,26 +2967,141 @@ export const FacultyDashboardPage: React.FC = () => {
               </div>
               {currentClass && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-500">Section:</span>
+                  <span className="text-slate-500">Current Section:</span>
                   <span className="font-semibold text-slate-800 text-right">{currentClass.name}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-500">Recorded Submissions:</span>
-                <span className="font-bold text-emerald-700 text-right">
-                  {submissions.filter((s) => s.taskId === taskToDelete.id && s.submitted).length} of {students.length} students
-                </span>
-              </div>
             </div>
+
+            {/* Class Selection Popup Section (Reused from Create Task) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block font-bold uppercase tracking-wider text-slate-700">
+                  Delete From Classes
+                </label>
+                {!isLoadingDeleteClasses && deleteClassAssignments.length > 0 && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {isAllDeleteClassesSelected
+                      ? `All classes (${deleteClassAssignments.length})`
+                      : `${selectedClassIdsToDelete.length} of ${deleteClassAssignments.length} selected`}
+                  </span>
+                )}
+              </div>
+
+              {isLoadingDeleteClasses ? (
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-rose-600" />
+                  <span>Loading associated classes...</span>
+                </div>
+              ) : deleteClassAssignments.length === 0 ? (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>This task has no class-specific associations and will be permanently deleted.</span>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {/* "All Classes" Toggle */}
+                  <button
+                    type="button"
+                    id="delete-for-all-classes"
+                    onClick={handleToggleAllDeleteClasses}
+                    disabled={isDeletingTask}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                      isAllDeleteClassesSelected
+                        ? 'bg-rose-50 border-rose-500 text-rose-900 shadow-xs ring-1 ring-rose-500/30'
+                        : 'bg-slate-50/80 hover:bg-slate-100 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div
+                        className={`w-4 h-4 rounded-md flex items-center justify-center border transition-colors ${
+                          isAllDeleteClassesSelected
+                            ? 'bg-rose-600 border-rose-600 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {isAllDeleteClassesSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                      </div>
+                      <span>All Classes</span>
+                    </div>
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                        isAllDeleteClassesSelected
+                          ? 'bg-rose-200 text-rose-800'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {deleteClassAssignments.length} {deleteClassAssignments.length === 1 ? 'class' : 'classes'}
+                    </span>
+                  </button>
+
+                  {/* Individual Classes Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-0.5">
+                    {deleteClassAssignments.map((cls) => {
+                      const isSelected = selectedClassIdsToDelete.includes(cls.classId)
+                      return (
+                        <button
+                          key={cls.classId}
+                          type="button"
+                          id={`delete-for-class-${cls.classId}`}
+                          onClick={() => handleToggleClassForDelete(cls.classId)}
+                          disabled={isDeletingTask}
+                          className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs text-left transition-all cursor-pointer disabled:opacity-50 ${
+                            isSelected
+                              ? 'bg-rose-50 border-rose-500 text-rose-900 shadow-xs ring-1 ring-rose-500/30'
+                              : 'bg-slate-50/80 hover:bg-slate-100 border-slate-200 text-slate-700'
+                          }`}
+                        >
+                          <div
+                            className={`w-3.5 h-3.5 rounded-md flex items-center justify-center border shrink-0 transition-colors ${
+                              isSelected
+                                ? 'bg-rose-600 border-rose-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold truncate text-slate-800">{cls.className}</div>
+                            <div className="text-[10px] text-slate-500">
+                              {cls.submittedCount} submitted
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Selected Classes Confirmation Summary */}
+            {deleteClassAssignments.length > 0 && (
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] space-y-1">
+                <div className="font-bold text-slate-700">Selected for deletion:</div>
+                {selectedClassIdsToDelete.length > 0 ? (
+                  <div className="text-rose-700 font-semibold">
+                    {deleteClassAssignments
+                      .filter((a) => selectedClassIdsToDelete.includes(a.classId))
+                      .map((a) => a.className)
+                      .join(', ')}
+                  </div>
+                ) : (
+                  <div className="text-amber-700 font-medium">
+                    No classes selected. Select at least one class to delete.
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Data-Retention / Cascading Explanation */}
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-rose-900">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>Permanent Deletion &amp; Data Retention</span>
+                <span>Class-Specific Deletion &amp; Data Retention</span>
               </div>
               <p className="text-[11px] text-rose-700 leading-relaxed pl-5.5">
-                In accordance with data retention rules, all student submission records, dates, and grading statuses associated with this task will be permanently removed. They will not be orphaned.
+                Deletion applies only to the selected classes. Student submissions and notifications for unselected classes will remain intact.
               </p>
             </div>
           </div>
@@ -2890,6 +3114,8 @@ export const FacultyDashboardPage: React.FC = () => {
             onClick={() => {
               if (!isDeletingTask) {
                 setTaskToDelete(null)
+                setDeleteClassAssignments([])
+                setSelectedClassIdsToDelete([])
               }
             }}
             disabled={isDeletingTask}
@@ -2900,11 +3126,21 @@ export const FacultyDashboardPage: React.FC = () => {
           <button
             type="button"
             onClick={handleConfirmDeleteTask}
-            disabled={isDeletingTask}
+            disabled={
+              isDeletingTask ||
+              isLoadingDeleteClasses ||
+              (deleteClassAssignments.length > 0 && selectedClassIdsToDelete.length === 0)
+            }
             className="px-5 py-2.5 text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
           >
             {isDeletingTask && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{isDeletingTask ? 'Deleting...' : 'Delete Task'}</span>
+            <span>
+              {isDeletingTask
+                ? 'Deleting...'
+                : deleteClassAssignments.length > 0 && selectedClassIdsToDelete.length < deleteClassAssignments.length
+                  ? `Delete from ${selectedClassIdsToDelete.length} ${selectedClassIdsToDelete.length === 1 ? 'Class' : 'Classes'}`
+                  : 'Delete Task'}
+            </span>
           </button>
         </div>
       </Modal>

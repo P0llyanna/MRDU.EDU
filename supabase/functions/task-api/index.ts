@@ -6,6 +6,7 @@ import {
   handleCreateTask,
   handleDeleteTask,
   handleGetTaskById,
+  handleGetTaskClassAssignments,
   handleGetTasks,
   handleGetTasksBySubject,
   handleGetTasksForSubjects,
@@ -91,10 +92,18 @@ Deno.serve(async (req: Request) => {
           body.input || {},
           body.crId ? String(body.crId) : undefined
         )
+      case 'get-task-class-assignments':
+        return await handleGetTaskClassAssignments(supabaseAdmin, auth.ctx, String(body.taskId || ''))
       case 'update-task':
         return await handleUpdateTask(supabaseAdmin, auth.ctx, String(body.taskId || ''), body.updates || {})
       case 'delete-task':
-        return await handleDeleteTask(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'delete-task-for-classes':
+        return await handleDeleteTask(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.taskId || ''),
+          Array.isArray(body.classIds) ? body.classIds : undefined
+        )
 
       case 'get-task-submissions':
         return await handleGetTaskSubmissions(supabaseAdmin, auth.ctx, String(body.taskId || ''))

@@ -30,6 +30,8 @@ export interface CRProfile {
   username: string
   role: string
   class_name: string | null
+  class_id?: string | null
+  allocated_student_count?: number | null
   department_id?: string | null
   section_id?: string | null
   department_name?: string | null

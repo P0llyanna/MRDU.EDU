@@ -98,11 +98,12 @@ export const adminService = {
     username: string
     password: string
     class_name: string
+    class_id?: string | null
     department_id?: string
-    section_id?: string
-    dept_code: string
-    starting_roll_no: string
-    ending_roll_no: string
+    section_id?: string | null
+    dept_code?: string | null
+    starting_roll_no?: string | null
+    ending_roll_no?: string | null
     le_dept_code?: string | null
     le_starting_roll_no?: string | null
     le_ending_roll_no?: string | null
@@ -119,11 +120,12 @@ export const adminService = {
     name: string
     username?: string
     class_name?: string | null
+    class_id?: string | null
     department_id?: string | null
     section_id?: string | null
-    dept_code: string
-    starting_roll_no: string
-    ending_roll_no: string
+    dept_code?: string | null
+    starting_roll_no?: string | null
+    ending_roll_no?: string | null
     le_dept_code?: string | null
     le_starting_roll_no?: string | null
     le_ending_roll_no?: string | null

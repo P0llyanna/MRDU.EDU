@@ -204,12 +204,27 @@ export async function refreshSubmissionCaches(
       const { data: cr } = taskRow.cr_id
         ? await supabaseAdmin
             .from("cr_profiles")
-            .select("class_name, starting_roll_no, ending_roll_no, le_starting_roll_no, le_ending_roll_no")
+            .select("department_id, class_name, starting_roll_no, ending_roll_no, le_starting_roll_no, le_ending_roll_no")
             .eq("id", taskRow.cr_id)
             .maybeSingle()
         : { data: null }
 
-      const classSize = calculateClassSizeFromCR(cr)
+      let classSize = calculateClassSizeFromCR(cr)
+      if (cr?.department_id && cr?.class_name) {
+        const { data: dc } = await supabaseAdmin
+          .from("department_classes")
+          .select("student_count, assigned_roll_numbers")
+          .eq("department_id", cr.department_id)
+          .ilike("name", String(cr.class_name).trim())
+          .maybeSingle()
+        if (dc) {
+          classSize = typeof dc.student_count === "number"
+            ? dc.student_count
+            : Array.isArray(dc.assigned_roll_numbers)
+              ? dc.assigned_roll_numbers.length
+              : 0
+        }
+      }
       const submittedCount = allTaskSubs.filter((s) => s.submitted).length
       const stats = {
         totalStudents: classSize,
@@ -403,7 +418,7 @@ export async function refreshTaskCaches(
     // If task is scoped to specific class(es), resolve eligible student roll numbers
     const hasClassScope = Boolean(mappedTask.classId) || mappedTask.classIds.length > 0
     let eligibleRollSet: Set<string> | null = null
-    if (operation === "create" && hasClassScope) {
+    if ((operation === "create" || operation === "update") && hasClassScope) {
       const targetClassIdSet = Array.from(
         new Set([mappedTask.classId, ...mappedTask.classIds].filter(Boolean).map(String))
       )
@@ -434,9 +449,13 @@ export async function refreshTaskCaches(
         const existsIdx = currentTasks.findIndex((t) => t.id === taskId)
         let nextTasks: any[]
         if (existsIdx >= 0) {
-          nextTasks = [...currentTasks]
-          nextTasks[existsIdx] = studentTaskItem
-          includedRolls.push(slice[idx])
+          if (operation === "update" && eligibleRollSet && !eligibleRollSet.has(rollKey)) {
+            nextTasks = currentTasks.filter((t) => t.id !== taskId)
+          } else {
+            nextTasks = [...currentTasks]
+            nextTasks[existsIdx] = studentTaskItem
+            includedRolls.push(slice[idx])
+          }
         } else if (operation === "create") {
           if (eligibleRollSet && !eligibleRollSet.has(rollKey)) {
             return

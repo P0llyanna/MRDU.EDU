@@ -158,13 +158,43 @@ export const taskService = {
     return { ...created, assignedTo: getSubmitTo(created.assignedTo) }
   },
 
-  async deleteTask(taskId: string): Promise<void> {
-    await taskApiService.deleteTask(taskId)
+  async getTaskClassAssignments(taskId: string): Promise<
+    Array<{
+      classId: string
+      className: string
+      taskId: string
+      studentCount: number
+      submittedCount: number
+    }>
+  > {
+    return taskApiService.getTaskClassAssignments(taskId)
+  },
+
+  async deleteTask(
+    taskId: string,
+    classIds?: string[]
+  ): Promise<{
+    deletedTaskIds: string[]
+    updatedTaskIds: string[]
+    deletedClassIds: string[]
+  }> {
+    const res = await taskApiService.deleteTask(taskId, classIds)
     const classStore = getTaskClassStore()
-    if (classStore[taskId]) {
+    let storeChanged = false
+    for (const delId of res.deletedTaskIds) {
+      if (classStore[delId]) {
+        delete classStore[delId]
+        storeChanged = true
+      }
+    }
+    if (res.deletedTaskIds.length === 0 && !classIds && classStore[taskId]) {
       delete classStore[taskId]
+      storeChanged = true
+    }
+    if (storeChanged) {
       saveTaskClassStore(classStore)
     }
+    return res
   },
 
   async getTaskSubmissions(taskId: string): Promise<TaskSubmission[]> {

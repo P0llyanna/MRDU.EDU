@@ -114,56 +114,139 @@ Deno.serve(async (req: Request) => {
 
     // 1.1 List CR Users
     if ((req.method === 'GET' && (resource === 'cr-users' || action === 'get-cr-profiles')) || action === 'get-cr-profiles') {
-      const { data, error } = await supabaseAdmin
-        .from('cr_profiles')
-        .select('*, departments(name)')
-        .order('created_at', { ascending: false })
+      const [{ data, error }, { data: deptClasses = [] }] = await Promise.all([
+        supabaseAdmin
+          .from('cr_profiles')
+          .select('*, departments(name)')
+          .order('created_at', { ascending: false }),
+        supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, name, student_count, assigned_roll_numbers'),
+      ])
 
       if (error) {
         return errorResponse(`Failed to load CR users: ${error.message}`, 500)
       }
 
-      const profiles = (data || []).map((row: any) => ({
-        id: row.id,
-        name: row.name,
-        username: row.username,
-        role: row.role,
-        class_name: row.class_name,
-        department_id: row.department_id,
-        section_id: row.section_id,
-        department_name: row.departments?.name || null,
-        dept_code: row.dept_code || null,
-        starting_roll_no: row.starting_roll_no,
-        ending_roll_no: row.ending_roll_no,
-        le_dept_code: row.le_dept_code || null,
-        le_starting_roll_no: row.le_starting_roll_no,
-        le_ending_roll_no: row.le_ending_roll_no,
-        must_change_password: row.must_change_password,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-      }))
+      const profiles = (data || []).map((row: any) => {
+        const matchedClass = (deptClasses || []).find(
+          (dc: any) =>
+            dc.department_id === row.department_id &&
+            row.class_name &&
+            String(dc.name).trim().toLowerCase() === String(row.class_name).trim().toLowerCase()
+        )
+        const allocatedCount = matchedClass
+          ? (typeof matchedClass.student_count === 'number'
+              ? matchedClass.student_count
+              : Array.isArray(matchedClass.assigned_roll_numbers)
+                ? matchedClass.assigned_roll_numbers.length
+                : 0)
+          : null
+
+        return {
+          id: row.id,
+          name: row.name,
+          username: row.username,
+          role: row.role,
+          class_name: row.class_name,
+          class_id: matchedClass?.id || null,
+          allocated_student_count: allocatedCount,
+          department_id: row.department_id,
+          section_id: row.section_id,
+          department_name: row.departments?.name || null,
+          dept_code: row.dept_code || null,
+          starting_roll_no: row.starting_roll_no,
+          ending_roll_no: row.ending_roll_no,
+          le_dept_code: row.le_dept_code || null,
+          le_starting_roll_no: row.le_starting_roll_no,
+          le_ending_roll_no: row.le_ending_roll_no,
+          must_change_password: row.must_change_password,
+          created_at: row.created_at,
+          updated_at: row.updated_at,
+        }
+      })
 
       return jsonResponse({ success: true, data: profiles })
     }
 
     // 1.2 Create CR User
     if ((req.method === 'POST' && (resource === 'cr-users' || action === 'create-cr-user')) && !subId) {
-      const { name, username, password, class_name, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no } = body
+      const { name, username, password, class_name, class_id, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no } = body
 
       if (!name || typeof name !== 'string' || !name.trim()) {
         return errorResponse('Full name is required.')
-      }
-      if (!username || typeof username !== 'string' || !username.trim()) {
-        return errorResponse('Username is required.')
       }
       if (!password || typeof password !== 'string' || password.length < 6) {
         return errorResponse('Temporary password must be at least 6 characters.')
       }
 
-      const cleanUsername = username.trim().toLowerCase()
+      let resolvedDepartmentId: string | null = department_id || null
+      let resolvedClassName: string = typeof class_name === 'string' ? class_name.trim() : ''
+      let resolvedSectionId: string | null = null
+
+      if (class_id) {
+        const { data: classRow, error: classErr } = await supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, name')
+          .eq('id', class_id)
+          .maybeSingle()
+
+        if (classErr || !classRow) {
+          return errorResponse('Selected class does not exist in Department & Classes.', 404)
+        }
+        if (resolvedDepartmentId && classRow.department_id !== resolvedDepartmentId) {
+          return errorResponse('Selected class does not belong to the selected department.', 400)
+        }
+        resolvedDepartmentId = classRow.department_id
+        resolvedClassName = classRow.name
+      } else if (resolvedDepartmentId && resolvedClassName) {
+        const { data: classRow } = await supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, name')
+          .eq('department_id', resolvedDepartmentId)
+          .ilike('name', resolvedClassName)
+          .maybeSingle()
+
+        if (classRow) {
+          resolvedClassName = classRow.name
+        }
+      }
+
+      const rawUsername = (typeof username === 'string' && username.trim()) ? username.trim() : resolvedClassName
+      if (!rawUsername) {
+        return errorResponse('Class / Username is required.')
+      }
+      if (!resolvedClassName) {
+        resolvedClassName = rawUsername
+      }
+
+      // Resolve optional department_sections FK safely (never insert department_classes.id into section_id)
+      if (resolvedDepartmentId && resolvedClassName) {
+        const { data: matchingSec } = await supabaseAdmin
+          .from('department_sections')
+          .select('id')
+          .eq('department_id', resolvedDepartmentId)
+          .ilike('section_name', resolvedClassName)
+          .maybeSingle()
+        if (matchingSec?.id) {
+          resolvedSectionId = matchingSec.id
+        }
+      }
+      if (!resolvedSectionId && section_id) {
+        const { data: explicitSec } = await supabaseAdmin
+          .from('department_sections')
+          .select('id')
+          .eq('id', section_id)
+          .maybeSingle()
+        if (explicitSec?.id) {
+          resolvedSectionId = explicitSec.id
+        }
+      }
+
+      const cleanUsername = rawUsername.toLowerCase()
       const internalEmail = `${cleanUsername}@seer.app`
 
-      // Check username collision in cr_profiles
+      // Check username collision or existing CR for this class in cr_profiles
       const { data: existingCR } = await supabaseAdmin
         .from('cr_profiles')
         .select('id')
@@ -171,7 +254,20 @@ Deno.serve(async (req: Request) => {
         .maybeSingle()
 
       if (existingCR) {
-        return errorResponse('A CR user with this username already exists.', 409)
+        return errorResponse('A CR user with this class/username already exists.', 409)
+      }
+
+      if (resolvedDepartmentId && resolvedClassName) {
+        const { data: classTaken } = await supabaseAdmin
+          .from('cr_profiles')
+          .select('id')
+          .eq('department_id', resolvedDepartmentId)
+          .ilike('class_name', resolvedClassName)
+          .maybeSingle()
+
+        if (classTaken) {
+          return errorResponse('This class already has a CR assigned.', 409)
+        }
       }
 
       // Create Supabase Auth user
@@ -181,11 +277,11 @@ Deno.serve(async (req: Request) => {
         email_confirm: true,
         user_metadata: {
           name: name.trim(),
-          username: username.trim(),
+          username: rawUsername,
           role: 'cr',
-          class_name: class_name || username.trim(),
-          department_id: department_id || null,
-          section_id: section_id || null,
+          class_name: resolvedClassName,
+          department_id: resolvedDepartmentId,
+          section_id: resolvedSectionId,
         },
         app_metadata: {
           role: 'cr',
@@ -205,17 +301,17 @@ Deno.serve(async (req: Request) => {
         .insert({
           id: newUserId,
           name: name.trim(),
-          username: username.trim(),
+          username: rawUsername,
           role: 'cr',
-          class_name: class_name || username.trim(),
-          department_id: department_id || null,
-          section_id: section_id || null,
+          class_name: resolvedClassName,
+          department_id: resolvedDepartmentId,
+          section_id: resolvedSectionId,
           dept_code: dept_code ? String(dept_code).trim().toUpperCase() : null,
-          starting_roll_no: starting_roll_no != null ? String(starting_roll_no).trim() : null,
-          ending_roll_no: ending_roll_no != null ? String(ending_roll_no).trim() : null,
+          starting_roll_no: starting_roll_no != null && String(starting_roll_no).trim() !== '' ? String(starting_roll_no).trim() : null,
+          ending_roll_no: ending_roll_no != null && String(ending_roll_no).trim() !== '' ? String(ending_roll_no).trim() : null,
           le_dept_code: le_dept_code ? String(le_dept_code).trim().toUpperCase() : null,
-          le_starting_roll_no: le_starting_roll_no != null ? String(le_starting_roll_no).trim() : null,
-          le_ending_roll_no: le_ending_roll_no != null ? String(le_ending_roll_no).trim() : null,
+          le_starting_roll_no: le_starting_roll_no != null && String(le_starting_roll_no).trim() !== '' ? String(le_starting_roll_no).trim() : null,
+          le_ending_roll_no: le_ending_roll_no != null && String(le_ending_roll_no).trim() !== '' ? String(le_ending_roll_no).trim() : null,
           must_change_password: true,
         })
         .select()
@@ -226,6 +322,14 @@ Deno.serve(async (req: Request) => {
         return errorResponse(`Failed to create CR profile: ${profileError?.message || 'Database error'}`, 500)
       }
 
+      await invalidateCache({
+        epochs: [
+          resolvedDepartmentId
+            ? cacheKeys.deptEpoch(resolvedDepartmentId)
+            : cacheKeys.globalEpoch(),
+        ],
+      })
+
       return jsonResponse({ success: true, user: newProfile }, 201)
     }
 
@@ -234,20 +338,72 @@ Deno.serve(async (req: Request) => {
       const targetId = subId || body.userId
       if (!targetId) return errorResponse('CR User ID is required.')
 
-      const { name, username, class_name, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no, resetSubmissions } = body
+      const { name, username, class_name, class_id, department_id, section_id, dept_code, starting_roll_no, ending_roll_no, le_dept_code, le_starting_roll_no, le_ending_roll_no, resetSubmissions } = body
 
-      const cleanUsername = username ? username.trim().toLowerCase() : undefined
+      let resolvedDepartmentId = department_id
+      let resolvedClassName = class_name
+      let resolvedSectionId = section_id
+
+      if (class_id) {
+        const { data: classRow, error: classErr } = await supabaseAdmin
+          .from('department_classes')
+          .select('id, department_id, name')
+          .eq('id', class_id)
+          .maybeSingle()
+
+        if (classErr || !classRow) {
+          return errorResponse('Selected class does not exist in Department & Classes.', 404)
+        }
+        if (resolvedDepartmentId && classRow.department_id !== resolvedDepartmentId) {
+          return errorResponse('Selected class does not belong to the selected department.', 400)
+        }
+        resolvedDepartmentId = classRow.department_id
+        resolvedClassName = classRow.name
+
+        const { data: matchingSec } = await supabaseAdmin
+          .from('department_sections')
+          .select('id')
+          .eq('department_id', resolvedDepartmentId)
+          .ilike('section_name', resolvedClassName)
+          .maybeSingle()
+        resolvedSectionId = matchingSec?.id || null
+      } else if (resolvedSectionId) {
+        const { data: explicitSec } = await supabaseAdmin
+          .from('department_sections')
+          .select('id')
+          .eq('id', resolvedSectionId)
+          .maybeSingle()
+        if (!explicitSec) {
+          resolvedSectionId = null
+        }
+      }
+
+      const finalUsername = username ? username.trim() : (resolvedClassName ? String(resolvedClassName).trim() : undefined)
+      const cleanUsername = finalUsername ? finalUsername.toLowerCase() : undefined
+
+      if (cleanUsername) {
+        const { data: existingCR } = await supabaseAdmin
+          .from('cr_profiles')
+          .select('id')
+          .ilike('username', cleanUsername)
+          .neq('id', targetId)
+          .maybeSingle()
+
+        if (existingCR) {
+          return errorResponse('Another CR user with this class/username already exists.', 409)
+        }
+      }
 
       // Update Auth credentials if username changed
-      if (cleanUsername) {
+      if (cleanUsername && finalUsername) {
         await supabaseAdmin.auth.admin.updateUserById(targetId, {
           email: `${cleanUsername}@seer.app`,
           user_metadata: {
             name: name?.trim(),
-            username: username.trim(),
-            class_name: class_name || username.trim(),
-            department_id: department_id || null,
-            section_id: section_id || null,
+            username: finalUsername,
+            class_name: resolvedClassName || finalUsername,
+            department_id: resolvedDepartmentId || null,
+            section_id: resolvedSectionId || null,
           },
         })
       }
@@ -263,16 +419,16 @@ Deno.serve(async (req: Request) => {
 
       const updatePayload: any = { updated_at: new Date().toISOString() }
       if (name) updatePayload.name = name.trim()
-      if (username) updatePayload.username = username.trim()
-      if (class_name !== undefined) updatePayload.class_name = class_name
-      if (department_id !== undefined) updatePayload.department_id = department_id
-      if (section_id !== undefined) updatePayload.section_id = section_id
+      if (finalUsername) updatePayload.username = finalUsername
+      if (resolvedClassName !== undefined) updatePayload.class_name = resolvedClassName
+      if (resolvedDepartmentId !== undefined) updatePayload.department_id = resolvedDepartmentId
+      if (resolvedSectionId !== undefined) updatePayload.section_id = resolvedSectionId
       if (dept_code !== undefined) updatePayload.dept_code = dept_code ? String(dept_code).trim().toUpperCase() : null
-      if (starting_roll_no !== undefined) updatePayload.starting_roll_no = starting_roll_no != null ? String(starting_roll_no).trim() : null
-      if (ending_roll_no !== undefined) updatePayload.ending_roll_no = ending_roll_no != null ? String(ending_roll_no).trim() : null
+      if (starting_roll_no !== undefined) updatePayload.starting_roll_no = starting_roll_no != null && String(starting_roll_no).trim() !== '' ? String(starting_roll_no).trim() : null
+      if (ending_roll_no !== undefined) updatePayload.ending_roll_no = ending_roll_no != null && String(ending_roll_no).trim() !== '' ? String(ending_roll_no).trim() : null
       if (le_dept_code !== undefined) updatePayload.le_dept_code = le_dept_code ? String(le_dept_code).trim().toUpperCase() : null
-      if (le_starting_roll_no !== undefined) updatePayload.le_starting_roll_no = le_starting_roll_no != null ? String(le_starting_roll_no).trim() : null
-      if (le_ending_roll_no !== undefined) updatePayload.le_ending_roll_no = le_ending_roll_no != null ? String(le_ending_roll_no).trim() : null
+      if (le_starting_roll_no !== undefined) updatePayload.le_starting_roll_no = le_starting_roll_no != null && String(le_starting_roll_no).trim() !== '' ? String(le_starting_roll_no).trim() : null
+      if (le_ending_roll_no !== undefined) updatePayload.le_ending_roll_no = le_ending_roll_no != null && String(le_ending_roll_no).trim() !== '' ? String(le_ending_roll_no).trim() : null
 
       const { data: updatedProfile, error: updateError } = await supabaseAdmin
         .from('cr_profiles')

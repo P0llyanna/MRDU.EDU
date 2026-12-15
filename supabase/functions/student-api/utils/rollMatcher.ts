@@ -1,3 +1,5 @@
+import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
+
 export interface CRProfileRow {
   id: string
   name: string | null
@@ -16,6 +18,8 @@ export interface CRProfileRow {
 export interface RollMatchResult {
   cr: CRProfileRow
   canonicalRoll: string
+  classId?: string | null
+  className?: string | null
 }
 
 /**
@@ -97,4 +101,95 @@ export function calculateClassSize(cr: Partial<CRProfileRow> | null): number {
   }
 
   return total
+}
+
+/**
+ * Resolves a student roll number dynamically against `students` and `department_classes`
+ * first (covering regular, lateral-entry, and transfer-entry allocations), falling back to
+ * legacy `cr_profiles` roll ranges when needed.
+ */
+export async function resolveStudentAndCR(
+  supabaseAdmin: SupabaseClient,
+  cleanRoll: string,
+  crList: CRProfileRow[]
+): Promise<RollMatchResult | null> {
+  const cleanRollUpper = cleanRoll.trim().toUpperCase()
+  if (!cleanRollUpper || /^\d+$/.test(cleanRollUpper)) {
+    return null
+  }
+
+  const [{ data: studentRow }, { data: deptClasses = [] }] = await Promise.all([
+    supabaseAdmin
+      .from('students')
+      .select('id, roll_number, class_id, department_id')
+      .ilike('roll_number', cleanRollUpper)
+      .limit(1)
+      .maybeSingle(),
+    supabaseAdmin
+      .from('department_classes')
+      .select('id, department_id, name, assigned_roll_numbers'),
+  ])
+
+  let matchedClass: any = null
+  let canonicalRoll = studentRow?.roll_number ? String(studentRow.roll_number).toUpperCase() : cleanRollUpper
+
+  if (studentRow?.class_id) {
+    matchedClass = (deptClasses || []).find((dc: any) => dc.id === studentRow.class_id) || null
+  }
+
+  if (!matchedClass) {
+    for (const dc of deptClasses || []) {
+      const assigned = Array.isArray(dc.assigned_roll_numbers) ? dc.assigned_roll_numbers : []
+      const hit = assigned.find((r: string) => String(r).trim().toUpperCase() === cleanRollUpper)
+      if (hit) {
+        matchedClass = dc
+        canonicalRoll = String(hit).trim().toUpperCase()
+        break
+      }
+    }
+  }
+
+  if (matchedClass) {
+    const classNameLower = String(matchedClass.name || '').trim().toLowerCase()
+    const matchedCr = crList.find(
+      (cr) =>
+        cr.department_id === matchedClass.department_id &&
+        ((cr.class_name && cr.class_name.trim().toLowerCase() === classNameLower) ||
+          (cr.section_id && cr.section_id === matchedClass.id))
+    )
+    if (matchedCr) {
+      return {
+        cr: matchedCr,
+        canonicalRoll,
+        classId: matchedClass.id,
+        className: matchedClass.name,
+      }
+    }
+  }
+
+  return matchRollAgainstCRList(cleanRollUpper, crList)
+}
+
+/**
+ * Resolves class size from `department_classes` first, falling back to CR roll ranges.
+ */
+export async function resolveClassSizeForCR(
+  supabaseAdmin: SupabaseClient,
+  cr: Partial<CRProfileRow> | null
+): Promise<number> {
+  if (!cr) return 0
+  if (cr.department_id && cr.class_name) {
+    const { data: dc } = await supabaseAdmin
+      .from('department_classes')
+      .select('student_count, assigned_roll_numbers')
+      .eq('department_id', cr.department_id)
+      .ilike('name', cr.class_name.trim())
+      .maybeSingle()
+
+    if (dc) {
+      if (typeof dc.student_count === 'number') return dc.student_count
+      if (Array.isArray(dc.assigned_roll_numbers)) return dc.assigned_roll_numbers.length
+    }
+  }
+  return calculateClassSize(cr)
 }

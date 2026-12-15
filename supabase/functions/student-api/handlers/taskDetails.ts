@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
-import { calculateClassSize } from "../utils/rollMatcher.ts"
+import { resolveClassSizeForCR } from "../utils/rollMatcher.ts"
 import {
   acquireLock,
   cacheGet,
@@ -152,7 +152,7 @@ export async function handleGetTaskDetails(
     task.cr_id
       ? supabaseAdmin
           .from('cr_profiles')
-          .select('class_name, starting_roll_no, ending_roll_no, le_starting_roll_no, le_ending_roll_no')
+          .select('department_id, class_name, starting_roll_no, ending_roll_no, le_starting_roll_no, le_ending_roll_no')
           .eq('id', task.cr_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -167,7 +167,7 @@ export async function handleGetTaskDetails(
     ? (submissions || []).find((s: any) => String(s.roll_number || '').toUpperCase() === cleanRollUpper)
     : null
 
-  const classSize = calculateClassSize(cr)
+  const classSize = await resolveClassSizeForCR(supabaseAdmin, cr)
   const submittedCount = (submissions || []).filter((s: any) => s.submitted).length
 
   const payload = {

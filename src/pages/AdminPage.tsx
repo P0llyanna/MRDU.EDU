@@ -9,10 +9,11 @@ import {
   type MigrationResult,
   type MigrationSummary,
 } from '../services/adminService'
+import { departmentClassService } from '../services/departmentClassService'
 import type { CRProfile } from '../types/auth'
 import type {
   Department,
-  DepartmentSection,
+  DepartmentClass,
   Subject,
   FacultyProfile,
   FacultyAssignment,
@@ -231,9 +232,9 @@ export const AdminPage: React.FC = () => {
   const [isLoadingList, setIsLoadingList] = useState(false)
   const [listError, setListError] = useState<string | null>(null)
 
-  // Departments & Sections State
+  // Departments & Classes State
   const [departments, setDepartments] = useState<Department[]>([])
-  const [sections, setSections] = useState<DepartmentSection[]>([])
+  const [departmentClasses, setDepartmentClasses] = useState<DepartmentClass[]>([])
   const [isLoadingDepts, setIsLoadingDepts] = useState(false)
   const [deptError, setDeptError] = useState<string | null>(null)
 
@@ -304,16 +305,10 @@ export const AdminPage: React.FC = () => {
   const [newUserData, setNewUserData] = useState({
     name: '',
     departmentId: '',
-    sectionId: '',
+    classId: '',
     className: '',
     username: '',
     password: '',
-    deptCode: '25EU05R0',
-    startingRollNo: '091',
-    endingRollNo: '180',
-    leDeptCode: '25EU05L0',
-    leStartingRollNo: '001',
-    leEndingRollNo: '011',
     role: 'cr' as const,
   })
   const [createdConfirmation, setCreatedConfirmation] = useState<{
@@ -325,15 +320,9 @@ export const AdminPage: React.FC = () => {
   const [editUserData, setEditUserData] = useState({
     name: '',
     departmentId: '',
-    sectionId: '',
+    classId: '',
     className: '',
     username: '',
-    deptCode: '',
-    startingRollNo: '091',
-    endingRollNo: '180',
-    leDeptCode: '',
-    leStartingRollNo: '',
-    leEndingRollNo: '',
   })
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false)
   const [editError, setEditError] = useState<string | null>(null)
@@ -457,12 +446,16 @@ export const AdminPage: React.FC = () => {
     try {
       setIsLoadingDepts(true)
       setDeptError(null)
-      const [deptData, sectionData] = await Promise.all([
-        adminService.getDepartments(),
-        adminService.getSections(),
-      ])
+      const deptData = await adminService.getDepartments()
       setDepartments(deptData)
-      setSections(sectionData)
+      if (deptData.length > 0) {
+        const classLists = await Promise.all(
+          deptData.map((d) => departmentClassService.getAllClassesForDepartment(d.id).catch(() => []))
+        )
+        setDepartmentClasses(classLists.flat())
+      } else {
+        setDepartmentClasses([])
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to fetch departments.'
       setDeptError(msg)
@@ -612,9 +605,6 @@ export const AdminPage: React.FC = () => {
       setIsSubmittingDept(true)
       const res = await adminService.createDepartment(cleanName, cleanCode)
       setDepartments((prev) => [...prev, res.department].sort((a, b) => a.name.localeCompare(b.name)))
-      if (res.sections && res.sections.length > 0) {
-        setSections((prev) => [...prev, ...res.sections])
-      }
       setIsCreateDeptModalOpen(false)
       setDashboardAlert({
         type: 'success',
@@ -705,7 +695,7 @@ export const AdminPage: React.FC = () => {
       setDeleteDeptError(null)
       await adminService.deleteDepartment(deleteTargetDept.id)
       setDepartments((prev) => prev.filter((d) => d.id !== deleteTargetDept.id))
-      setSections((prev) => prev.filter((s) => s.departmentId !== deleteTargetDept.id))
+      setDepartmentClasses((prev) => prev.filter((c) => c.departmentId !== deleteTargetDept.id))
       const deptName = deleteTargetDept.name
       setDeleteTargetDept(null)
       setDashboardAlert({
@@ -1040,65 +1030,75 @@ export const AdminPage: React.FC = () => {
   // CR User Actions: Add User (Department -> Class -> Username)
   // ----------------------------------------------------
 
+  const isClassAssignedToCR = useCallback(
+    (cls: DepartmentClass, excludeCrId?: string) => {
+      const clsNameLower = cls.name.trim().toLowerCase()
+      return crList.some(
+        (cr) =>
+          cr.id !== excludeCrId &&
+          ((cr.class_id && cr.class_id === cls.id) ||
+            (cr.department_id === cls.departmentId &&
+              cr.class_name &&
+              cr.class_name.trim().toLowerCase() === clsNameLower) ||
+            cr.username.trim().toLowerCase() === clsNameLower)
+      )
+    },
+    [crList]
+  )
+
   const handleOpenAddUser = () => {
     setAddError(null)
     const initialDeptId = departments[0]?.id || ''
-    const availableSecs = sections.filter((s) => s.departmentId === initialDeptId)
-    // Find first unassigned section if available
-    const unassignedSec = availableSecs.find((sec) => !crList.some((cr) => cr.section_id === sec.id))
-    const initialSec = unassignedSec || availableSecs[0]
+    const availableClasses = departmentClasses.filter((c) => c.departmentId === initialDeptId)
+    const unassignedCls = availableClasses.find((cls) => !isClassAssignedToCR(cls))
+    const initialCls = unassignedCls || availableClasses[0]
 
     setNewUserData({
       name: '',
       departmentId: initialDeptId,
-      sectionId: initialSec?.id || '',
-      className: initialSec?.sectionName || '',
-      username: initialSec?.sectionName || '',
+      classId: initialCls?.id || '',
+      className: initialCls?.name || '',
+      username: initialCls?.name || '',
       password: '',
-      deptCode: '25EU05R0',
-      startingRollNo: '091',
-      endingRollNo: '180',
-      leDeptCode: '25EU05L0',
-      leStartingRollNo: '001',
-      leEndingRollNo: '011',
       role: 'cr',
     })
     setIsAddModalOpen(true)
   }
 
   const handleDepartmentChangeInAddUser = (deptId: string) => {
-    const deptSecs = sections.filter((s) => s.departmentId === deptId)
-    const unassignedSec = deptSecs.find((sec) => !crList.some((cr) => cr.section_id === sec.id))
-    const selectedSec = unassignedSec || deptSecs[0]
+    const deptClasses = departmentClasses.filter((c) => c.departmentId === deptId)
+    const unassignedCls = deptClasses.find((cls) => !isClassAssignedToCR(cls))
+    const selectedCls = unassignedCls || deptClasses[0]
 
     setNewUserData((prev) => ({
       ...prev,
       departmentId: deptId,
-      sectionId: selectedSec?.id || '',
-      className: selectedSec?.sectionName || '',
-      username: selectedSec?.sectionName || '',
+      classId: selectedCls?.id || '',
+      className: selectedCls?.name || '',
+      username: selectedCls?.name || '',
     }))
   }
 
-  const handleClassChangeInAddUser = (secId: string) => {
-    const sec = sections.find((s) => s.id === secId)
+  const handleClassChangeInAddUser = (clsId: string) => {
+    const cls = departmentClasses.find((c) => c.id === clsId)
     setNewUserData((prev) => ({
       ...prev,
-      sectionId: secId,
-      className: sec?.sectionName || '',
-      username: sec?.sectionName || '',
+      classId: clsId,
+      className: cls?.name || '',
+      username: cls?.name || '',
     }))
   }
 
   // Check if selected class in Add User modal is already assigned
   const isSelectedAddClassAssigned = useMemo(() => {
-    if (!newUserData.sectionId && !newUserData.username) return false
+    if (!newUserData.classId && !newUserData.username) return false
+    const selectedCls = departmentClasses.find((c) => c.id === newUserData.classId)
+    if (selectedCls) return isClassAssignedToCR(selectedCls)
     return crList.some(
       (cr) =>
-        (newUserData.sectionId && cr.section_id === newUserData.sectionId) ||
-        (newUserData.username && cr.username.toLowerCase() === newUserData.username.toLowerCase())
+        newUserData.username && cr.username.toLowerCase() === newUserData.username.toLowerCase()
     )
-  }, [newUserData.sectionId, newUserData.username, crList])
+  }, [newUserData.classId, newUserData.username, departmentClasses, crList, isClassAssignedToCR])
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1112,28 +1112,14 @@ export const AdminPage: React.FC = () => {
       setAddError('Please select a Department.')
       return
     }
-    if (!newUserData.sectionId || !newUserData.className) {
+    if (!newUserData.classId || !newUserData.className) {
       setAddError('Please select an available Class.')
       return
     }
 
-    // Critical Requirement 7: Uniqueness check
+    // Uniqueness check
     if (isSelectedAddClassAssigned) {
       setAddError('This class already has a user assigned.')
-      return
-    }
-
-    const valResult = validateRollNumberConfig({
-      deptCode: newUserData.deptCode,
-      startingRollNo: newUserData.startingRollNo,
-      endingRollNo: newUserData.endingRollNo,
-      leDeptCode: newUserData.leDeptCode,
-      leStartingRollNo: newUserData.leStartingRollNo,
-      leEndingRollNo: newUserData.leEndingRollNo,
-    })
-
-    if (!valResult.isValid) {
-      setAddError(valResult.error || 'Invalid roll number configuration.')
       return
     }
 
@@ -1145,7 +1131,7 @@ export const AdminPage: React.FC = () => {
     try {
       setIsSubmittingUser(true)
 
-      // Automatic username derived from class (e.g. CSE-B)
+      // Automatic username derived from class (e.g. CSE-B, CSEH)
       const derivedUsername = newUserData.className.trim()
 
       await adminService.createCRUser({
@@ -1153,14 +1139,8 @@ export const AdminPage: React.FC = () => {
         username: derivedUsername,
         password: newUserData.password,
         class_name: newUserData.className.trim(),
+        class_id: newUserData.classId,
         department_id: newUserData.departmentId,
-        section_id: newUserData.sectionId,
-        dept_code: newUserData.deptCode.trim().toUpperCase(),
-        starting_roll_no: newUserData.startingRollNo.trim(),
-        ending_roll_no: newUserData.endingRollNo.trim(),
-        le_dept_code: newUserData.leDeptCode.trim().toUpperCase() || null,
-        le_starting_roll_no: newUserData.leStartingRollNo.trim() || null,
-        le_ending_roll_no: newUserData.leEndingRollNo.trim() || null,
         role: 'cr',
       })
 
@@ -1168,16 +1148,10 @@ export const AdminPage: React.FC = () => {
       setNewUserData({
         name: '',
         departmentId: '',
-        sectionId: '',
+        classId: '',
         className: '',
         username: '',
         password: '',
-        deptCode: '25EU05R0',
-        startingRollNo: '091',
-        endingRollNo: '180',
-        leDeptCode: '25EU05L0',
-        leStartingRollNo: '001',
-        leEndingRollNo: '011',
         role: 'cr',
       })
 
@@ -1201,58 +1175,61 @@ export const AdminPage: React.FC = () => {
   const handleOpenEditUser = (cr: CRProfile) => {
     setEditTargetUser(cr)
     const initialDeptId = cr.department_id || (departments.find((d) => d.name === cr.department_name)?.id ?? '')
+    const matchedCls = departmentClasses.find(
+      (c) =>
+        (cr.class_id && c.id === cr.class_id) ||
+        (c.departmentId === initialDeptId &&
+          cr.class_name &&
+          c.name.trim().toLowerCase() === cr.class_name.trim().toLowerCase())
+    )
     setEditUserData({
       name: cr.name || '',
       departmentId: initialDeptId,
-      sectionId: cr.section_id || '',
-      className: cr.class_name || '',
-      username: cr.class_name || cr.username || '',
-      deptCode: cr.dept_code || '',
-      startingRollNo: cr.starting_roll_no != null ? String(cr.starting_roll_no) : '',
-      endingRollNo: cr.ending_roll_no != null ? String(cr.ending_roll_no) : '',
-      leDeptCode: cr.le_dept_code || '',
-      leStartingRollNo: cr.le_starting_roll_no != null ? String(cr.le_starting_roll_no) : '',
-      leEndingRollNo: cr.le_ending_roll_no != null ? String(cr.le_ending_roll_no) : '',
+      classId: matchedCls?.id || '',
+      className: matchedCls?.name || cr.class_name || '',
+      username: matchedCls?.name || cr.class_name || cr.username || '',
     })
     setEditError(null)
     setEditSuccessMsg(null)
   }
 
   const handleDepartmentChangeInEditUser = (deptId: string) => {
-    const deptSecs = sections.filter((s) => s.departmentId === deptId)
+    const deptClasses = departmentClasses.filter((c) => c.departmentId === deptId)
     const currentOrUnassigned =
-      deptSecs.find((sec) => sec.id === editUserData.sectionId) ||
-      deptSecs.find((sec) => !crList.some((cr) => cr.id !== editTargetUser?.id && cr.section_id === sec.id)) ||
-      deptSecs[0]
+      deptClasses.find((cls) => cls.id === editUserData.classId) ||
+      deptClasses.find((cls) => !isClassAssignedToCR(cls, editTargetUser?.id)) ||
+      deptClasses[0]
 
     setEditUserData((prev) => ({
       ...prev,
       departmentId: deptId,
-      sectionId: currentOrUnassigned?.id || '',
-      className: currentOrUnassigned?.sectionName || '',
-      username: currentOrUnassigned?.sectionName || '',
+      classId: currentOrUnassigned?.id || '',
+      className: currentOrUnassigned?.name || '',
+      username: currentOrUnassigned?.name || '',
     }))
   }
 
-  const handleClassChangeInEditUser = (secId: string) => {
-    const sec = sections.find((s) => s.id === secId)
+  const handleClassChangeInEditUser = (clsId: string) => {
+    const cls = departmentClasses.find((c) => c.id === clsId)
     setEditUserData((prev) => ({
       ...prev,
-      sectionId: secId,
-      className: sec?.sectionName || '',
-      username: sec?.sectionName || '', // username = class
+      classId: clsId,
+      className: cls?.name || '',
+      username: cls?.name || '', // username = class
     }))
   }
 
   const isSelectedEditClassAssigned = useMemo(() => {
-    if (!editTargetUser || (!editUserData.sectionId && !editUserData.username)) return false
+    if (!editTargetUser || (!editUserData.classId && !editUserData.username)) return false
+    const selectedCls = departmentClasses.find((c) => c.id === editUserData.classId)
+    if (selectedCls) return isClassAssignedToCR(selectedCls, editTargetUser.id)
     return crList.some(
       (cr) =>
         cr.id !== editTargetUser.id &&
-        ((editUserData.sectionId && cr.section_id === editUserData.sectionId) ||
-          (editUserData.username && cr.username.toLowerCase() === editUserData.username.toLowerCase()))
+        editUserData.username &&
+        cr.username.toLowerCase() === editUserData.username.toLowerCase()
     )
-  }, [editTargetUser, editUserData.sectionId, editUserData.username, crList])
+  }, [editTargetUser, editUserData.classId, editUserData.username, departmentClasses, crList, isClassAssignedToCR])
 
   const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1269,41 +1246,36 @@ export const AdminPage: React.FC = () => {
       return
     }
 
-    const valResult = validateRollNumberConfig({
-      deptCode: editUserData.deptCode,
-      startingRollNo: editUserData.startingRollNo,
-      endingRollNo: editUserData.endingRollNo,
-      leDeptCode: editUserData.leDeptCode,
-      leStartingRollNo: editUserData.leStartingRollNo,
-      leEndingRollNo: editUserData.leEndingRollNo,
-    })
-
-    if (!valResult.isValid) {
-      setEditError(valResult.error || 'Invalid roll number configuration.')
-      return
-    }
-
     try {
       setIsSubmittingEdit(true)
       const finalUsername = editUserData.className.trim() || editUserData.username.trim()
+      const classChanged =
+        (editUserData.className || '').trim().toLowerCase() !==
+        (editTargetUser.class_name || '').trim().toLowerCase()
 
       await adminService.updateCRUser({
         userId: editTargetUser.id,
         name: editUserData.name.trim(),
         username: finalUsername,
         class_name: editUserData.className.trim() || null,
+        class_id: editUserData.classId || null,
         department_id: editUserData.departmentId || null,
-        section_id: editUserData.sectionId || null,
-        dept_code: editUserData.deptCode.trim().toUpperCase(),
-        starting_roll_no: editUserData.startingRollNo.trim(),
-        ending_roll_no: editUserData.endingRollNo.trim(),
-        le_dept_code: editUserData.leDeptCode.trim().toUpperCase() || null,
-        le_starting_roll_no: editUserData.leStartingRollNo.trim() || null,
-        le_ending_roll_no: editUserData.leEndingRollNo.trim() || null,
-        resetSubmissions: true,
+        ...(classChanged
+          ? {
+              dept_code: null,
+              starting_roll_no: null,
+              ending_roll_no: null,
+              le_dept_code: null,
+              le_starting_roll_no: null,
+              le_ending_roll_no: null,
+              resetSubmissions: true,
+            }
+          : {}),
       })
 
-      await adminService.resetClassRollSubmissions(editTargetUser.id)
+      if (classChanged) {
+        await adminService.resetClassRollSubmissions(editTargetUser.id)
+      }
 
       setEditSuccessMsg('Changes saved successfully.')
       await loadCRUsers()
@@ -2124,21 +2096,30 @@ export const AdminPage: React.FC = () => {
                             )}
                           </td>
                           <td className="py-3 px-4">
-                            <div className="space-y-1">
+                            {cr.allocated_student_count != null ? (
                               <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md text-[11px]">
-                                <Hash className="w-3 h-3 text-slate-400" />
-                                {cr.dept_code
-                                  ? `${cr.dept_code}${padRollNumber(cr.starting_roll_no ?? '', 3)} → ${padRollNumber(cr.ending_roll_no ?? '', 3)}`
-                                  : `${cr.starting_roll_no ?? 1} → ${cr.ending_roll_no ?? 60}`}
+                                <Users className="w-3 h-3 text-emerald-600" />
+                                {cr.allocated_student_count} students
                               </span>
-                              {cr.le_dept_code && cr.le_starting_roll_no && cr.le_ending_roll_no && (
-                                <div>
-                                  <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px]">
-                                    Lateral Entry: {cr.le_dept_code}{padRollNumber(cr.le_starting_roll_no ?? '', 3)} → {cr.le_dept_code}{padRollNumber(cr.le_ending_roll_no ?? '', 3)}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
+                            ) : cr.dept_code || cr.starting_roll_no ? (
+                              <div className="space-y-1">
+                                <span className="inline-flex items-center gap-1 font-mono font-bold text-slate-800 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md text-[11px]">
+                                  <Hash className="w-3 h-3 text-slate-400" />
+                                  {cr.dept_code
+                                    ? `${cr.dept_code}${padRollNumber(cr.starting_roll_no ?? '', 3)} → ${padRollNumber(cr.ending_roll_no ?? '', 3)}`
+                                    : `${cr.starting_roll_no ?? 1} → ${cr.ending_roll_no ?? 60}`}
+                                </span>
+                                {cr.le_dept_code && cr.le_starting_roll_no && cr.le_ending_roll_no && (
+                                  <div>
+                                    <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md text-[10px]">
+                                      Lateral Entry: {cr.le_dept_code}{padRollNumber(cr.le_starting_roll_no ?? '', 3)} → {cr.le_dept_code}{padRollNumber(cr.le_ending_roll_no ?? '', 3)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic text-[11px]">0 students</span>
+                            )}
                           </td>
                           <td className="py-3 px-4">
                             {cr.must_change_password ? (
@@ -2155,15 +2136,17 @@ export const AdminPage: React.FC = () => {
                           </td>
                           <td className="py-3 px-4 sm:px-6 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-2 flex-nowrap shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenRollConfig(cr)}
-                                className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-semibold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                title="Edit Roll Number Configuration"
-                              >
-                                <Hash className="w-3.5 h-3.5 shrink-0" />
-                                <span>Roll Numbers</span>
-                              </button>
+                              {!cr.class_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenRollConfig(cr)}
+                                  className="h-7 inline-flex items-center justify-center gap-1.5 px-2.5 text-[11px] font-semibold text-sky-700 hover:text-sky-800 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                                  title="Edit Roll Number Configuration"
+                                >
+                                  <Hash className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Roll Numbers</span>
+                                </button>
+                              )}
 
                               <button
                                 type="button"
@@ -2681,144 +2664,7 @@ export const AdminPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleCreateUser} className="space-y-4">
-                {/* 1. Regular Students Section */}
-                <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5 text-emerald-600" />
-                      Regular Students
-                    </span>
-                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                      Required
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Department Code <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. 25EU05R0"
-                      value={newUserData.deptCode}
-                      onChange={(e) =>
-                        setNewUserData((prev) => ({ ...prev, deptCode: e.target.value.toUpperCase() }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-semibold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all uppercase"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Prefix applied to regular student roll numbers (e.g. 25EU05R0).
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Starting Roll Number <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="091"
-                        value={newUserData.startingRollNo}
-                        onChange={(e) =>
-                          setNewUserData((prev) => ({ ...prev, startingRollNo: e.target.value }))
-                        }
-                        className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Final Roll Number <span className="text-rose-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="180"
-                        value={newUserData.endingRollNo}
-                        onChange={(e) =>
-                          setNewUserData((prev) => ({ ...prev, endingRollNo: e.target.value }))
-                        }
-                        className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. Lateral Entry Students Section */}
-                <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                      <Hash className="w-3.5 h-3.5 text-emerald-600" />
-                      Lateral Entry Students
-                    </span>
-                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                      Optional
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Department Lateral Entry Code
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. 25EU05L0"
-                      value={newUserData.leDeptCode}
-                      onChange={(e) =>
-                        setNewUserData((prev) => ({ ...prev, leDeptCode: e.target.value.toUpperCase() }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-semibold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all uppercase"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Prefix applied to Lateral Entry roll numbers (e.g. 25EU05L0).
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Lateral Entry Starting Roll Number
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="001"
-                        value={newUserData.leStartingRollNo}
-                        onChange={(e) =>
-                          setNewUserData((prev) => ({ ...prev, leStartingRollNo: e.target.value }))
-                        }
-                        className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        Lateral Entry Final Roll Number
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="011"
-                        value={newUserData.leEndingRollNo}
-                        onChange={(e) =>
-                          setNewUserData((prev) => ({ ...prev, leEndingRollNo: e.target.value }))
-                        }
-                        className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Live Preview Section */}
-                <RollNumbersPreview
-                  deptCode={newUserData.deptCode}
-                  startingRollNo={newUserData.startingRollNo}
-                  endingRollNo={newUserData.endingRollNo}
-                  leDeptCode={newUserData.leDeptCode}
-                  leStartingRollNo={newUserData.leStartingRollNo}
-                  leEndingRollNo={newUserData.leEndingRollNo}
-                />
-
-                {/* 4. Full Name */}
+                {/* Full Name */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Full Name <span className="text-rose-500">*</span>
@@ -2833,7 +2679,7 @@ export const AdminPage: React.FC = () => {
                   />
                 </div>
 
-                {/* Requirement 4 & 5: Department Dropdown */}
+                {/* Department Dropdown */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Department <span className="text-rose-500">*</span>
@@ -2852,27 +2698,27 @@ export const AdminPage: React.FC = () => {
                   </select>
                 </div>
 
-                {/* Requirement 4 & 5: Class Dropdown dynamically populated for selected department */}
+                {/* Class Dropdown dynamically populated from Department & Classes */}
                 <div>
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
                     Class <span className="text-rose-500">*</span>
                   </label>
                   <select
                     required
-                    value={newUserData.sectionId}
+                    value={newUserData.classId}
                     onChange={(e) => handleClassChangeInAddUser(e.target.value)}
                     className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent transition-all cursor-pointer"
                   >
-                    {sections.filter((s) => s.departmentId === newUserData.departmentId).length === 0 ? (
-                      <option value="" disabled>No classes configured for this department</option>
+                    {departmentClasses.filter((c) => c.departmentId === newUserData.departmentId).length === 0 ? (
+                      <option value="" disabled>No classes configured in Department & Classes</option>
                     ) : (
-                      sections
-                        .filter((s) => s.departmentId === newUserData.departmentId)
-                        .map((sec) => {
-                          const isAssigned = crList.some((cr) => cr.section_id === sec.id)
+                      departmentClasses
+                        .filter((c) => c.departmentId === newUserData.departmentId)
+                        .map((cls) => {
+                          const isAssigned = isClassAssignedToCR(cls)
                           return (
-                            <option key={sec.id} value={sec.id}>
-                              {sec.sectionName} {isAssigned ? '• (Already Assigned)' : '• Available'}
+                            <option key={cls.id} value={cls.id}>
+                              {cls.name} ({cls.studentCount} students) {isAssigned ? '• (Already Assigned)' : '• Available'}
                             </option>
                           )
                         })
@@ -2880,7 +2726,7 @@ export const AdminPage: React.FC = () => {
                   </select>
                 </div>
 
-                {/* Requirement 6: Username automatically generated & read-only preview */}
+                {/* Username automatically generated & read-only preview */}
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-1">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -2899,11 +2745,11 @@ export const AdminPage: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    The selected class automatically becomes the CR's sign-in username.
+                    The selected class automatically becomes the CR's sign-in username, and its allocated students are linked automatically.
                   </p>
                 </div>
 
-                {/* Requirement 7: Uniqueness warning if class is already assigned */}
+                {/* Uniqueness warning if class is already assigned */}
                 {isSelectedAddClassAssigned && (
                   <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
@@ -2950,10 +2796,10 @@ export const AdminPage: React.FC = () => {
                     {isSubmittingUser ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Creating User...</span>
+                        <span>Creating Account...</span>
                       </>
                     ) : (
-                      <span>Create User</span>
+                      <span>Create CR Account</span>
                     )}
                   </button>
                 </div>
@@ -3062,23 +2908,21 @@ export const AdminPage: React.FC = () => {
                   Class
                 </label>
                 <select
-                  value={editUserData.sectionId}
+                  value={editUserData.classId}
                   onChange={(e) => handleClassChangeInEditUser(e.target.value)}
                   className="block w-full px-3.5 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
                 >
                   <option value="">Select Class</option>
-                  {sections.filter((s) => s.departmentId === editUserData.departmentId).length === 0 ? (
-                    <option value="" disabled>No classes configured for this department</option>
+                  {departmentClasses.filter((c) => c.departmentId === editUserData.departmentId).length === 0 ? (
+                    <option value="" disabled>No classes configured in Department & Classes</option>
                   ) : (
-                    sections
-                      .filter((s) => s.departmentId === editUserData.departmentId)
-                      .map((sec) => {
-                        const isAssigned = crList.some(
-                          (cr) => cr.id !== editTargetUser.id && cr.section_id === sec.id
-                        )
+                    departmentClasses
+                      .filter((c) => c.departmentId === editUserData.departmentId)
+                      .map((cls) => {
+                        const isAssigned = isClassAssignedToCR(cls, editTargetUser.id)
                         return (
-                          <option key={sec.id} value={sec.id}>
-                            {sec.sectionName} {isAssigned ? '• (Assigned to another user)' : '• Available'}
+                          <option key={cls.id} value={cls.id}>
+                            {cls.name} ({cls.studentCount} students) {isAssigned ? '• (Assigned to another user)' : '• Available'}
                           </option>
                         )
                       })
@@ -3102,137 +2946,6 @@ export const AdminPage: React.FC = () => {
                   <span>This class already has a user assigned.</span>
                 </div>
               )}
-
-              {/* Regular Students Section */}
-              <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                    <Hash className="w-3.5 h-3.5 text-emerald-600" />
-                    Regular Students
-                  </span>
-                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                    Required
-                  </span>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Department Code <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. 25EU05R0"
-                    value={editUserData.deptCode}
-                    onChange={(e) =>
-                      setEditUserData((prev) => ({ ...prev, deptCode: e.target.value.toUpperCase() }))
-                    }
-                    className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-semibold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all uppercase"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Starting Roll Number <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="091"
-                      value={editUserData.startingRollNo}
-                      onChange={(e) =>
-                        setEditUserData((prev) => ({ ...prev, startingRollNo: e.target.value }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Final Roll Number <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="180"
-                      value={editUserData.endingRollNo}
-                      onChange={(e) =>
-                        setEditUserData((prev) => ({ ...prev, endingRollNo: e.target.value }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Lateral Entry Students Section */}
-              <div className="p-4 bg-slate-50/80 border border-slate-200 rounded-2xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                    <Hash className="w-3.5 h-3.5 text-emerald-600" />
-                    Lateral Entry Students
-                  </span>
-                  <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
-                    Optional
-                  </span>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Department Lateral Entry Code
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 25EU05L0"
-                    value={editUserData.leDeptCode}
-                    onChange={(e) =>
-                      setEditUserData((prev) => ({ ...prev, leDeptCode: e.target.value.toUpperCase() }))
-                    }
-                    className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono font-semibold placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all uppercase"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Lateral Entry Starting Roll Number
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="001"
-                      value={editUserData.leStartingRollNo}
-                      onChange={(e) =>
-                        setEditUserData((prev) => ({ ...prev, leStartingRollNo: e.target.value }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Lateral Entry Final Roll Number
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="011"
-                      value={editUserData.leEndingRollNo}
-                      onChange={(e) =>
-                        setEditUserData((prev) => ({ ...prev, leEndingRollNo: e.target.value }))
-                      }
-                      className="block w-full px-3.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-all"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Live Preview */}
-              <RollNumbersPreview
-                deptCode={editUserData.deptCode}
-                startingRollNo={editUserData.startingRollNo}
-                endingRollNo={editUserData.endingRollNo}
-                leDeptCode={editUserData.leDeptCode}
-                leStartingRollNo={editUserData.leStartingRollNo}
-                leEndingRollNo={editUserData.leEndingRollNo}
-              />
 
               <div className="h-8 flex items-center">
                 {editSuccessMsg ? (

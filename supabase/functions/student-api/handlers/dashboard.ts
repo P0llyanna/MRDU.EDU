@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
-import { matchRollAgainstCRList, type CRProfileRow } from "../utils/rollMatcher.ts"
+import { resolveStudentAndCR, type CRProfileRow } from "../utils/rollMatcher.ts"
 import {
   acquireLock,
   cacheGet,
@@ -170,7 +170,7 @@ export async function handleGetDashboard(
     return errorResponse('Unable to connect to academic database. Please try again.', 500, 'database_error')
   }
 
-  const matched = matchRollAgainstCRList(cleanRoll, (crList || []) as CRProfileRow[])
+  const matched = await resolveStudentAndCR(supabaseAdmin, cleanRoll, (crList || []) as CRProfileRow[])
   if (!matched) {
     return errorResponse('Student not found. Please check your roll number and try again.', 404, 'not_found')
   }
