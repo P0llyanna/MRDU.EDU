@@ -30,8 +30,8 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
   className = '',
 }) => {
   const stickyContainerClasses = isSticky
-    ? `sticky ${stickyTopClass} z-20 !mt-0 pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 bg-slate-50/95 backdrop-blur-md transition-all ${className}`
-    : `py-1 transition-all ${className}`
+    ? `sticky ${stickyTopClass} z-20 pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 bg-slate-50 ${className}`
+    : `py-1 ${className}`
 
   return (
     <>
@@ -74,7 +74,7 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
 
       {/* Group 2: Sticky View Mode / Edit Mode Control Bar */}
       <div className={stickyContainerClasses}>
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 transition-all">
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
           {/* Edit-Mode Option Toggle */}
           {gridMode === 'edit' && (
             <div className="flex items-center">

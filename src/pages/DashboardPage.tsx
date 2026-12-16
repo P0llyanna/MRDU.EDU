@@ -1557,7 +1557,7 @@ export const DashboardPage: React.FC = () => {
       />
 
       {/* 2. Main Content Column: occupies remaining width, scrolls vertically */}
-      <div className="flex-1 min-w-0 h-screen h-[100dvh] flex flex-col overflow-y-auto overflow-x-hidden bg-slate-50">
+      <div className="flex-1 min-w-0 h-screen h-[100dvh] flex flex-col overflow-y-auto overflow-x-clip bg-slate-50">
         <Header
           onToggleMobileSidebar={() => setIsMobileSidebarOpen((prev) => !prev)}
           onOpenProfile={handleOpenProfile}
@@ -1670,7 +1670,7 @@ export const DashboardPage: React.FC = () => {
             />
           ) : selectedTaskId && selectedTask ? (
             /* Task Specific Roll Number Grid View */
-            <div className="space-y-6 animate-in fade-in duration-200">
+            <div className="space-y-6">
               {/* Task Header Navigation & Details */}
               <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1.5 flex-1 min-w-0">
