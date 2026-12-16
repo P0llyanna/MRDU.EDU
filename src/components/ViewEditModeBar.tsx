@@ -26,11 +26,11 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
   uncheckWithoutConfirmation,
   onToggleUncheckWithoutConfirmation,
   isSticky = true,
-  stickyTopClass = 'top-14 sm:top-16',
+  stickyTopClass = 'top-[57px] sm:top-[65px]',
   className = '',
 }) => {
   const stickyContainerClasses = isSticky
-    ? `sticky ${stickyTopClass} z-20 pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 bg-slate-50 ${className}`
+    ? `sticky ${stickyTopClass} z-20 pt-3 pb-2 sm:pt-3.5 sm:pb-2.5 bg-slate-50 [overflow-anchor:none] ${className}`
     : `py-1 ${className}`
 
   return (
@@ -77,7 +77,7 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
         <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4">
           {/* Edit-Mode Option Toggle */}
           {gridMode === 'edit' && (
-            <div className="flex items-center">
+            <div className="flex items-center order-2 sm:order-1">
               <label
                 htmlFor="uncheck-without-confirmation-toggle"
                 className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer select-none transition-all ${
@@ -105,7 +105,7 @@ export const ViewEditModeBar: React.FC<ViewEditModeBarProps> = ({
 
           {/* View Mode / Edit Mode Segmented Control */}
           <div
-            className={`inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto ${
+            className={`order-1 sm:order-2 inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-semibold w-full sm:w-auto ${
               gridMode !== 'edit' ? 'sm:ml-auto' : ''
             }`}
           >
