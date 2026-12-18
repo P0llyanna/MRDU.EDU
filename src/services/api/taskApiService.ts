@@ -55,6 +55,8 @@ export const taskApiService = {
       description?: string | null
       dueDate?: string | null
       assignedTo?: string | null
+      responseType?: 'grid' | 'form'
+      formInstructions?: string | null
     }
   ): Promise<Task> {
     const res = await invokeEdgeApi<{ success: boolean; data: Task }>('task-api', 'update-task', {

@@ -230,8 +230,12 @@ export const studentService = {
         assignedTo: getSubmitTo(t.assignedTo),
         subjectId: t.subjectId || null,
         subjectName,
+        responseType: t.responseType === 'form' ? 'form' : 'grid',
+        formInstructions: t.formInstructions || null,
         isSubmitted,
         submissionDate: sub?.submissionDate || null,
+        responseText: sub?.responseText ?? null,
+        respondedAt: sub?.respondedAt ?? null,
         status,
         daysUntilDue,
       }
@@ -361,12 +365,17 @@ export const studentService = {
         subjectName: !rawTask.subjectId ? 'Other' : (rawTask.subjectName || null),
         subjectCode: rawTask.subjectCode || null,
         className: rawTask.className || null,
+        responseType: rawTask.responseType === 'form' ? 'form' : 'grid',
+        formInstructions: rawTask.formInstructions || null,
         createdAt: rawTask.createdAt,
         updatedAt: rawTask.updatedAt,
       },
       studentStatus: {
+        rollNumber: rawStudentStatus?.rollNumber || null,
         isSubmitted,
         submissionDate: rawStudentStatus?.submissionDate || null,
+        responseText: rawStudentStatus?.responseText ?? null,
+        respondedAt: rawStudentStatus?.respondedAt ?? null,
         status,
       },
       stats: {
@@ -374,6 +383,59 @@ export const studentService = {
         submittedCount: Number(rawStats?.submittedCount) || 0,
         pendingCount: Number(rawStats?.pendingCount) || 0,
       },
+    }
+  },
+
+  /**
+   * Submits or resubmits a student's Form task response via `student-api`.
+   */
+  async submitFormResponse(
+    taskId: string,
+    rollNumber: string,
+    responseText: string
+  ): Promise<{
+    isResubmission: boolean
+    submission: {
+      id: string
+      taskId: string
+      rollNumber: string
+      submitted: boolean
+      submissionDate: string | null
+      responseText: string | null
+      respondedAt: string | null
+    }
+  }> {
+    const res = await callStudentApi<any>('submit-form-response', {
+      taskId: taskId.trim(),
+      rollNumber: rollNumber.trim(),
+      responseText,
+    })
+    return {
+      isResubmission: Boolean(res.isResubmission),
+      submission: res.submission,
+    }
+  },
+
+  /**
+   * Deletes a student's previously submitted Form task response via `student-api`
+   * and reverts their status back to Pending.
+   */
+  async deleteFormResponse(
+    taskId: string,
+    rollNumber: string
+  ): Promise<{
+    deleted: boolean
+    taskId: string
+    rollNumber: string
+  }> {
+    const res = await callStudentApi<any>('delete-form-response', {
+      taskId: taskId.trim(),
+      rollNumber: rollNumber.trim(),
+    })
+    return {
+      deleted: Boolean(res.deleted),
+      taskId: String(res.taskId || taskId.trim()),
+      rollNumber: String(res.rollNumber || rollNumber.trim()),
     }
   },
 

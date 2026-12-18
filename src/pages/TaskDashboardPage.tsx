@@ -13,6 +13,10 @@ import {
   RefreshCw,
   GraduationCap,
   UserCheck,
+  ClipboardList,
+  Send,
+  Pencil,
+  Trash2,
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
 import {
@@ -25,7 +29,7 @@ import type { TaskDashboardData } from '../types/student'
 
 export const TaskDashboardPage: React.FC = () => {
   const { taskId } = useParams<{ taskId: string }>()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
 
   const [data, setData] = useState<TaskDashboardData | null>(null)
@@ -33,10 +37,20 @@ export const TaskDashboardPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [isDatabaseError, setIsDatabaseError] = useState<boolean>(false)
 
+  // Form task submission state
+  const [responseDraft, setResponseDraft] = useState<string>('')
+  const [isEditingResponse, setIsEditingResponse] = useState<boolean>(false)
+  const [isSubmittingForm, setIsSubmittingForm] = useState<boolean>(false)
+  const [isDeletingForm, setIsDeletingForm] = useState<boolean>(false)
+  const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState<boolean>(false)
+  const [formSubmitError, setFormSubmitError] = useState<string | null>(null)
+  const [formSubmitSuccess, setFormSubmitSuccess] = useState<string | null>(null)
+
   // Current student roll from URL param or saved session
   const rollFromUrl = searchParams.get('roll')
   const session = studentService.getStudentSession()
   const activeRollNumber = rollFromUrl || session?.rollNumber || null
+  const displayedRollNumber = data?.studentStatus?.rollNumber || activeRollNumber
 
   const loadTask = async (id: string, roll: string | null) => {
     try {
@@ -45,6 +59,22 @@ export const TaskDashboardPage: React.FC = () => {
       setIsDatabaseError(false)
       const res = await studentService.getTaskDashboardData(id, roll)
       setData(res)
+      const resolvedRoll = res.studentStatus?.rollNumber
+      if (resolvedRoll) {
+        if (rollFromUrl && rollFromUrl !== resolvedRoll) {
+          setSearchParams({ roll: resolvedRoll }, { replace: true })
+        }
+        if (session && session.rollNumber !== resolvedRoll) {
+          studentService.setStudentSession({ ...session, rollNumber: resolvedRoll })
+        }
+      }
+      if (res.studentStatus.isSubmitted && res.studentStatus.responseText) {
+        setResponseDraft(res.studentStatus.responseText)
+        setIsEditingResponse(false)
+      } else {
+        setResponseDraft('')
+        setIsEditingResponse(true)
+      }
     } catch (err: any) {
       const msg = err?.message || 'Unable to load task dashboard.'
       const isDb = err?.type === 'database_error'
@@ -92,10 +122,113 @@ export const TaskDashboardPage: React.FC = () => {
   }, [taskId, activeRollNumber])
 
   const handleBackToDashboard = () => {
-    if (activeRollNumber) {
-      navigate(`/student-dashboard?roll=${encodeURIComponent(activeRollNumber)}`)
+    if (displayedRollNumber) {
+      navigate(`/student-dashboard?roll=${encodeURIComponent(displayedRollNumber)}`)
     } else {
       navigate('/student-dashboard')
+    }
+  }
+
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!data || !taskId || !displayedRollNumber) return
+
+    const trimmed = responseDraft.trim()
+    if (!trimmed) {
+      setFormSubmitError('Please enter your response before submitting.')
+      return
+    }
+
+    try {
+      setIsSubmittingForm(true)
+      setFormSubmitError(null)
+      setFormSubmitSuccess(null)
+
+      const wasAlreadySubmitted = data.studentStatus.isSubmitted
+      const result = await studentService.submitFormResponse(taskId, displayedRollNumber, trimmed)
+
+      setData((prev) => {
+        if (!prev) return prev
+        const nextSubmittedCount = wasAlreadySubmitted
+          ? prev.stats.submittedCount
+          : prev.stats.submittedCount + 1
+        const nextPendingCount = Math.max(0, prev.stats.totalStudents - nextSubmittedCount)
+
+        return {
+          ...prev,
+          studentStatus: {
+            isSubmitted: true,
+            submissionDate: result.submission.submissionDate,
+            responseText: result.submission.responseText ?? trimmed,
+            respondedAt: result.submission.respondedAt ?? new Date().toISOString(),
+            status: 'submitted',
+          },
+          stats: {
+            ...prev.stats,
+            submittedCount: nextSubmittedCount,
+            pendingCount: nextPendingCount,
+          },
+        }
+      })
+
+      setResponseDraft(result.submission.responseText ?? trimmed)
+      setIsEditingResponse(false)
+      setFormSubmitSuccess(
+        result.isResubmission
+          ? 'Your response has been updated and resubmitted.'
+          : 'Your response has been submitted successfully.'
+      )
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to submit response. Please try again.'
+      setFormSubmitError(msg)
+    } finally {
+      setIsSubmittingForm(false)
+    }
+  }
+
+  const handleDeleteFormResponse = async () => {
+    if (!data || !taskId || !displayedRollNumber || !data.studentStatus.isSubmitted) return
+
+    try {
+      setIsDeletingForm(true)
+      setFormSubmitError(null)
+      setFormSubmitSuccess(null)
+
+      await studentService.deleteFormResponse(taskId, displayedRollNumber)
+
+      setData((prev) => {
+        if (!prev) return prev
+        const nextSubmittedCount = Math.max(0, prev.stats.submittedCount - 1)
+        const nextPendingCount = Math.max(0, prev.stats.totalStudents - nextSubmittedCount)
+
+        return {
+          ...prev,
+          studentStatus: {
+            rollNumber: prev.studentStatus.rollNumber,
+            isSubmitted: false,
+            submissionDate: null,
+            responseText: null,
+            respondedAt: null,
+            status: 'pending',
+          },
+          stats: {
+            ...prev.stats,
+            submittedCount: nextSubmittedCount,
+            pendingCount: nextPendingCount,
+          },
+        }
+      })
+
+      setResponseDraft('')
+      setIsEditingResponse(true)
+      setShowDeleteConfirmModal(false)
+      setFormSubmitSuccess('Your response has been deleted. Your task status is now Pending.')
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete response. Please try again.'
+      setFormSubmitError(msg)
+      setShowDeleteConfirmModal(false)
+    } finally {
+      setIsDeletingForm(false)
     }
   }
 
@@ -206,10 +339,10 @@ export const TaskDashboardPage: React.FC = () => {
         </div>
 
         {/* Student Profile Pill */}
-        {activeRollNumber && (
+        {displayedRollNumber && (
           <div className="flex items-center space-x-2 bg-slate-50 px-3 py-1 rounded-full border border-slate-200 text-xs">
             <span className="text-slate-500 font-medium hidden sm:inline">Student:</span>
-            <span className="font-mono font-bold text-slate-900">{activeRollNumber}</span>
+            <span className="font-mono font-bold text-slate-900">{displayedRollNumber}</span>
           </div>
         )}
       </header>
@@ -245,6 +378,12 @@ export const TaskDashboardPage: React.FC = () => {
                 <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <GraduationCap className="w-3.5 h-3.5 mr-1 text-emerald-600" />
                   {task.className}
+                </span>
+              )}
+              {task.responseType === 'form' && (
+                <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                  <ClipboardList className="w-3.5 h-3.5 mr-1 text-emerald-700" />
+                  Form Task
                 </span>
               )}
             </div>
@@ -332,6 +471,174 @@ export const TaskDashboardPage: React.FC = () => {
             )}
           </div>
         </section>
+
+        {/* Form Submission Section (Only for Form tasks) */}
+        {task.responseType === 'form' && (
+          <section
+            className="bg-white rounded-2xl p-5 sm:p-7 border border-emerald-200/90 shadow-2xs space-y-4"
+            data-purpose="student-form-submission-card"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center space-x-2">
+                <ClipboardList className="w-4 h-4 text-emerald-600" />
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                  Response Form
+                </h2>
+              </div>
+              {studentStatus.isSubmitted && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Submitted
+                </span>
+              )}
+            </div>
+
+            {/* Prominent Form Instructions */}
+            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-1.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                Instructions
+              </div>
+              <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                {task.formInstructions || 'Please enter your response below.'}
+              </p>
+            </div>
+
+            {formSubmitSuccess && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{formSubmitSuccess}</span>
+              </div>
+            )}
+
+            {formSubmitError && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{formSubmitError}</span>
+              </div>
+            )}
+
+            {!activeRollNumber ? (
+              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                Please sign in with your roll number to submit a response to this form.
+              </div>
+            ) : studentStatus.isSubmitted && !isEditingResponse ? (
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Your Submitted Response
+                    </span>
+                    {studentStatus.respondedAt && (
+                      <span className="text-[11px] text-slate-400">
+                        Last updated: {formatFullAcademicDate(studentStatus.respondedAt)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                    {studentStatus.responseText || responseDraft}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormSubmitError(null)
+                      setShowDeleteConfirmModal(true)
+                    }}
+                    disabled={isDeletingForm}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Response</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResponseDraft(studentStatus.responseText || responseDraft || '')
+                      setFormSubmitError(null)
+                      setFormSubmitSuccess(null)
+                      setIsEditingResponse(true)
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer w-full sm:w-auto"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Response / Resubmit</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleFormSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="student-form-response-input"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
+                  >
+                    Your Response <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    id="student-form-response-input"
+                    rows={6}
+                    required
+                    value={responseDraft}
+                    onChange={(e) => setResponseDraft(e.target.value)}
+                    disabled={isSubmittingForm}
+                    placeholder="Type your response clearly here..."
+                    className="w-full min-h-[160px] p-3.5 sm:p-4 text-sm text-slate-900 bg-slate-50/70 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 leading-relaxed resize-y disabled:opacity-50 break-words [overflow-wrap:anywhere]"
+                  />
+                </div>
+
+                <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
+                  {studentStatus.isSubmitted && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFormSubmitError(null)
+                          setShowDeleteConfirmModal(true)
+                        }}
+                        disabled={isSubmittingForm || isDeletingForm}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto sm:mr-auto"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Response</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResponseDraft(studentStatus.responseText || '')
+                          setFormSubmitError(null)
+                          setIsEditingResponse(false)
+                        }}
+                        disabled={isSubmittingForm || isDeletingForm}
+                        className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={isSubmittingForm}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
+                  >
+                    {isSubmittingForm ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>{studentStatus.isSubmitted ? 'Resubmitting...' : 'Submitting...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        <span>{studentStatus.isSubmitted ? 'Resubmit Response' : 'Submit Response'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+        )}
 
         {/* Task Description Section */}
         <section
@@ -440,6 +747,64 @@ export const TaskDashboardPage: React.FC = () => {
           )}
         </section>
       </main>
+
+      {/* Delete Response Confirmation Modal */}
+      {showDeleteConfirmModal && task.responseType === 'form' && studentStatus.isSubmitted && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-response-modal-title"
+        >
+          <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-5">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div className="space-y-1.5">
+                <h3
+                  id="delete-response-modal-title"
+                  className="text-base font-bold text-slate-900"
+                >
+                  Delete Submitted Response?
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                  Are you sure you want to delete your submitted response? Once deleted, your task status will change back to Pending.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirmModal(false)}
+                disabled={isDeletingForm}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteFormResponse}
+                disabled={isDeletingForm}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50 w-full sm:w-auto"
+              >
+                {isDeletingForm ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -25,6 +25,7 @@ interface CachedDashboardEntry {
     cycleId?: string
     deptEpoch: number
     globalEpoch: number
+    rollPaddingV2?: boolean
     updatedAtMs?: number
     cachedAt?: number
   }
@@ -49,7 +50,11 @@ export async function handleGetDashboard(
 
   // 0. Shared Redis cache lookup (via canonical roll alias)
   const alias = await cacheGet<RollAliasEntry>(cacheKeys.rollAlias(cleanRoll))
-  const candidateRoll = alias?.canonicalRoll || cleanRoll.toUpperCase()
+  const cleanRollUpper = cleanRoll.toUpperCase()
+  const candidateRoll =
+    alias?.canonicalRoll && alias.canonicalRoll.length >= cleanRollUpper.length
+      ? alias.canonicalRoll
+      : cleanRollUpper
   const activeCycle = await getOrInitActiveCycle()
 
   const readCachedDashboard = async (): Promise<CachedDashboardEntry | null> => {
@@ -63,7 +68,11 @@ export async function handleGetDashboard(
     const currentGlobalEpoch = Number((alias?.departmentId ? cacheRes[2] : cacheRes[1]) ?? 0)
 
     if (cachedEntry && cachedEntry.payload) {
+      const cachedRoll = String((cachedEntry.payload.student as { rollNumber?: string } | undefined)?.rollNumber || '').toUpperCase()
       const meta = cachedEntry._meta || { deptEpoch: 0, globalEpoch: 0 }
+      if (!meta.rollPaddingV2 || cachedRoll.length < cleanRollUpper.length) {
+        return null
+      }
       const cycleMatches = !meta.cycleId || meta.cycleId === activeCycle.cycleId
       const deptMatches = currentDeptEpoch === null || meta.deptEpoch === currentDeptEpoch
       const globalMatches = meta.globalEpoch === currentGlobalEpoch
@@ -118,6 +127,7 @@ export async function handleGetDashboard(
             cycleId: cycle.cycleId,
             deptEpoch: departmentId ? Number(deptEp ?? 0) : 0,
             globalEpoch: Number(globalEp ?? 0),
+            rollPaddingV2: true,
             updatedAtMs: Date.now(),
           },
         } satisfies CachedDashboardEntry,
@@ -209,7 +219,7 @@ export async function handleGetDashboard(
       .maybeSingle(),
     supabaseAdmin
       .from('task_submissions')
-      .select('id, task_id, roll_number, submitted, submission_date, status')
+      .select('id, task_id, roll_number, submitted, submission_date, status, response_text, responded_at')
       .eq('submitted', true)
       .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
   ])
@@ -228,7 +238,7 @@ export async function handleGetDashboard(
   // Fetch tasks scoped to student's CR and department subjects
   let taskQuery = supabaseAdmin
     .from('tasks')
-    .select('id, cr_id, name, description, due_date, assigned_to, subject_id, class_id, class_ids, subjects(name)')
+    .select('id, cr_id, name, description, due_date, assigned_to, subject_id, class_id, class_ids, response_type, form_instructions, subjects(name)')
     .order('due_date', { ascending: true, nullsFirst: false })
 
   if (subjectIds.length > 0 && crId) {
@@ -264,6 +274,8 @@ export async function handleGetDashboard(
       subjectName: t.subjects?.name || null,
       classId: t.class_id,
       classIds: t.class_ids,
+      responseType: t.response_type === 'form' ? 'form' : 'grid',
+      formInstructions: t.form_instructions ?? null,
     }))
 
   const taskIdSet = new Set(rawTasks.map((t: any) => t.id))
@@ -276,6 +288,8 @@ export async function handleGetDashboard(
       submitted: sub.submitted,
       submissionDate: sub.submission_date,
       status: sub.status,
+      responseText: sub.response_text ?? null,
+      respondedAt: sub.responded_at ?? null,
     }))
 
   const payload = {

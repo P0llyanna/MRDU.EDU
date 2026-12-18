@@ -52,9 +52,13 @@ import {
   Trash2,
   Check,
   ClipboardCheck,
+  ClipboardList,
+  Copy,
+  Download,
   Menu,
 } from 'lucide-react'
-import { formatDisplayDate, getCurrentDateFormatted } from '../utils/date'
+import { formatDisplayDate, formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
+import { copyFormTaskTSV, downloadFormTaskExcel } from '../utils/excelExport'
 
 type FacultyNavSection = 'subject-tasks' | 'take-attendance' | 'fetch-attendance'
 
@@ -123,6 +127,9 @@ export const FacultyDashboardPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'grid' | 'excel'>('grid')
   const [searchTerm, setSearchTerm] = useState<string>('')
   const [gridStatusFilter, setGridStatusFilter] = useState<'all' | 'submitted' | 'pending'>('all')
+  const [excelStatusFilter, setExcelStatusFilter] = useState<'all' | 'submitted' | 'pending'>('all')
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false)
+  const [excelCopyStatus, setExcelCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle')
 
   // View/Edit Mode control state
   const [gridMode, setGridMode] = useState<'view' | 'edit'>('view')
@@ -199,6 +206,8 @@ export const FacultyDashboardPage: React.FC = () => {
   const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState<boolean>(false)
   const [taskName, setTaskName] = useState<string>('')
   const [taskDescription, setTaskDescription] = useState<string>('')
+  const [taskResponseType, setTaskResponseType] = useState<'grid' | 'form'>('grid')
+  const [taskFormInstructions, setTaskFormInstructions] = useState<string>('')
   const [taskDueDate, setTaskDueDate] = useState<string>(getCurrentDateFormatted())
   const [isAllClassesForTask, setIsAllClassesForTask] = useState<boolean>(true)
   const [selectedClassIdsForTask, setSelectedClassIdsForTask] = useState<string[]>([])
@@ -785,6 +794,26 @@ export const FacultyDashboardPage: React.FC = () => {
     return tasks.find((t) => t.id === selectedTaskId) || null
   }, [tasks, selectedTaskId])
 
+  // Request-based refetch when opening a task or switching to Excel View
+  useEffect(() => {
+    if (!currentActiveTask?.id) return
+    let isMounted = true
+    const targetTaskId = currentActiveTask.id
+    taskService
+      .getTaskSubmissions(targetTaskId)
+      .then((freshSubs) => {
+        if (!isMounted) return
+        setSubmissions((prev) => [
+          ...prev.filter((s) => s.taskId !== targetTaskId),
+          ...freshSubs,
+        ])
+      })
+      .catch(() => {})
+    return () => {
+      isMounted = false
+    }
+  }, [currentActiveTask?.id, viewMode])
+
   // Canonical roll-number lists for CopyRollNumbersButton (independent of search/filter)
   const { orderedSubmittedRolls, orderedPendingRolls } = useMemo(() => {
     const ordered = sortStudentsByRollNumberGridOrder(students)
@@ -1308,6 +1337,10 @@ export const FacultyDashboardPage: React.FC = () => {
       setCreateTaskError('Task name is required.')
       return
     }
+    if (taskResponseType === 'form' && !taskFormInstructions.trim()) {
+      setCreateTaskError('Form Instructions are required when Response Type is Form.')
+      return
+    }
     if (!selectedSubjectId) {
       setCreateTaskError('Please select a subject first.')
       return
@@ -1360,6 +1393,8 @@ export const FacultyDashboardPage: React.FC = () => {
             classId: targetClass.id,
             classIds: [targetClass.id, targetClass.name],
             taskGroupId,
+            responseType: taskResponseType,
+            formInstructions: taskResponseType === 'form' ? taskFormInstructions.trim() : null,
           },
           user?.id || facultyProfile?.userId || ''
         )
@@ -1375,6 +1410,8 @@ export const FacultyDashboardPage: React.FC = () => {
       setIsCreateTaskModalOpen(false)
       setTaskName('')
       setTaskDescription('')
+      setTaskResponseType('grid')
+      setTaskFormInstructions('')
       setTaskDueDate(getCurrentDateFormatted())
       setIsAllClassesForTask(true)
       setSelectedClassIdsForTask([])
@@ -2176,6 +2213,19 @@ export const FacultyDashboardPage: React.FC = () => {
                         </div>
                       </div>
 
+                      {/* Form Instructions Display (for Form tasks) */}
+                      {currentActiveTask.responseType === 'form' && currentActiveTask.formInstructions && (
+                        <div className="pt-2 border-t border-slate-100 space-y-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700">
+                            <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Form Instructions</span>
+                          </div>
+                          <div className="text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200/80 select-text font-sans">
+                            {currentActiveTask.formInstructions}
+                          </div>
+                        </div>
+                      )}
+
                       {/* Task Description / Question Rubric Display (Preserving whitespace & line breaks) */}
                       {currentActiveTask.description && (
                         <div className="pt-2 border-t border-slate-100 space-y-2">
@@ -2403,7 +2453,172 @@ export const FacultyDashboardPage: React.FC = () => {
                         </div>
                       ) : (
                         /* EXCEL SPREADSHEET TABLE MODE */
+                        (() => {
+                          const isFormTask = currentActiveTask.responseType === 'form'
+                          const taskSubMap = new Map<string, TaskSubmission>()
+                          submissions.forEach((s) => {
+                            if (s.taskId === currentActiveTask.id) {
+                              taskSubMap.set(String(s.rollNumber ?? '').toUpperCase(), s)
+                            }
+                          })
+
+                          const allExcelStudents: Student[] = filteredStudents.map((std) => {
+                            const sub = taskSubMap.get(String(std.rollNumber ?? '').toUpperCase())
+                            const isSubmitted = !!sub?.submitted
+                            return {
+                              id: std.id || `student-${std.rollNumber}`,
+                              rollNumber: std.rollNumber,
+                              entryType: std.entryType,
+                              name: std.name,
+                              contact: std.contact,
+                              submitted: isSubmitted,
+                              submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
+                              responseText: isSubmitted ? sub?.responseText ?? null : null,
+                              respondedAt: isSubmitted ? sub?.respondedAt ?? null : null,
+                              classId: std.classId || null,
+                              createdAt: '',
+                              updatedAt: '',
+                            }
+                          })
+
+                          const excelTotalCount = allExcelStudents.length
+                          const excelSubmittedCount = allExcelStudents.filter((s) => s.submitted).length
+                          const excelPendingCount = excelTotalCount - excelSubmittedCount
+
+                          const displayedExcelStudents = allExcelStudents.filter((s) => {
+                            if (excelStatusFilter === 'submitted') return s.submitted
+                            if (excelStatusFilter === 'pending') return !s.submitted
+                            return true
+                          })
+
+                          const handleFacultyExcelDownload = async () => {
+                            if (!isFormTask) {
+                              handleExportCSV()
+                              return
+                            }
+                            try {
+                              setIsExportingExcel(true)
+                              await downloadFormTaskExcel({
+                                taskName: currentActiveTask.name,
+                                className: currentClass?.name || null,
+                                filter: excelStatusFilter,
+                                students: displayedExcelStudents,
+                              })
+                              setToastMessage({
+                                type: 'success',
+                                text: `Downloaded Excel (${excelStatusFilter}) for ${currentActiveTask.name}.`,
+                              })
+                            } catch (err) {
+                              console.error('Excel download failed:', err)
+                              setToastMessage({
+                                type: 'warning',
+                                text: 'Failed to generate Excel file. Please try again.',
+                              })
+                            } finally {
+                              setIsExportingExcel(false)
+                            }
+                          }
+
+                          const handleFacultyExcelCopy = async () => {
+                            try {
+                              await copyFormTaskTSV(displayedExcelStudents)
+                              setExcelCopyStatus('copied')
+                              setToastMessage({
+                                type: 'success',
+                                text: `Copied ${displayedExcelStudents.length} row(s) to clipboard.`,
+                              })
+                              setTimeout(() => setExcelCopyStatus('idle'), 2500)
+                            } catch (err) {
+                              console.error('Copy failed:', err)
+                              setExcelCopyStatus('error')
+                              setToastMessage({
+                                type: 'warning',
+                                text: 'Failed to copy Excel data to clipboard.',
+                              })
+                              setTimeout(() => setExcelCopyStatus('idle'), 2500)
+                            }
+                          }
+
+                          return (
                         <div className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                          {/* Excel Filter, Copy & Download Toolbar */}
+                          <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-xl border border-slate-200 text-xs font-semibold self-start">
+                              <button
+                                type="button"
+                                onClick={() => setExcelStatusFilter('all')}
+                                className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                                  excelStatusFilter === 'all'
+                                    ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                All ({excelTotalCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExcelStatusFilter('submitted')}
+                                className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                                  excelStatusFilter === 'submitted'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Submitted ({excelSubmittedCount})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setExcelStatusFilter('pending')}
+                                className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+                                  excelStatusFilter === 'pending'
+                                    ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                    : 'text-slate-600 hover:text-slate-900'
+                                }`}
+                              >
+                                Pending ({excelPendingCount})
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isFormTask && (
+                                <button
+                                  type="button"
+                                  onClick={handleFacultyExcelCopy}
+                                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors cursor-pointer"
+                                >
+                                  {excelCopyStatus === 'copied' ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      <span>Copied!</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5" />
+                                      <span>Copy</span>
+                                    </>
+                                  )}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={handleFacultyExcelDownload}
+                                disabled={isExportingExcel}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-60"
+                              >
+                                {isExportingExcel ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Download className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {isFormTask
+                                    ? `Download Excel (${excelStatusFilter === 'all' ? 'All' : excelStatusFilter === 'submitted' ? 'Submitted' : 'Pending'})`
+                                    : 'Download CSV'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
                           <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs whitespace-nowrap">
                               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider">
@@ -2414,54 +2629,38 @@ export const FacultyDashboardPage: React.FC = () => {
                                   <th className="py-3 px-4">Student Name</th>
                                   <th className="py-3 px-4">Contact</th>
                                   <th className="py-3 px-4">Entry Type</th>
-                                  <th className="py-3 px-4">Status</th>
-                                  <th className="py-3 px-4">Submission Date</th>
-                                  <th className="py-3 px-4 text-right">Action</th>
+                                  <th className="py-3 px-4">Submission Status</th>
+                                  <th className="py-3 px-4">Submitted On</th>
+                                  {isFormTask && (
+                                    <th className="py-3 px-4 min-w-[280px]">Student Response</th>
+                                  )}
+                                  {!isFormTask && (
+                                    <th className="py-3 px-4 text-right">Action</th>
+                                  )}
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100">
-                                {filteredStudents.map((std, idx) => {
-                                  const sub = currentActiveTask
-                                    ? submissions.find(
-                                      (s) =>
-                                        s.taskId === currentActiveTask.id &&
-                                        String(s.rollNumber ?? '').toUpperCase() ===
-                                        String(std.rollNumber ?? '').toUpperCase()
-                                    )
-                                    : null
-                                  const isSubmitted = !!sub?.submitted
-                                  const gridLabel = getGridRollNumber(std.rollNumber, std.entryType)
-
-                                  const studentObj: Student = {
-                                    id: std.id || `student-${std.rollNumber}`,
-                                    rollNumber: std.rollNumber,
-                                    entryType: std.entryType,
-                                    name: std.name,
-                                    contact: std.contact,
-                                    submitted: isSubmitted,
-                                    submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
-                                    classId: std.classId || null,
-                                    createdAt: '',
-                                    updatedAt: '',
-                                  }
+                                {displayedExcelStudents.map((studentObj, idx) => {
+                                  const isSubmitted = studentObj.submitted
+                                  const gridLabel = getGridRollNumber(studentObj.rollNumber, studentObj.entryType)
 
                                   return (
-                                    <tr key={std.id} className="hover:bg-slate-50/60 transition-colors">
-                                      <td className="py-3 px-4 text-slate-400">{idx + 1}</td>
-                                      <td className="py-3 px-4">
+                                    <tr key={studentObj.id} className="hover:bg-slate-50/60 transition-colors">
+                                      <td className="py-3 px-4 text-slate-400 align-top">{idx + 1}</td>
+                                      <td className="py-3 px-4 align-top">
                                         <span className="px-2 py-1 rounded-lg bg-slate-100 font-mono font-bold text-slate-900">
                                           {gridLabel}
                                         </span>
                                       </td>
-                                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
-                                        {std.rollNumber}
+                                      <td className="py-3 px-4 font-mono font-bold text-slate-900 align-top">
+                                        {studentObj.rollNumber}
                                       </td>
-                                      <td className="py-3 px-4 text-slate-700">{std.name || '—'}</td>
-                                      <td className="py-3 px-4 text-slate-500 font-mono">{std.contact || '—'}</td>
-                                      <td className="py-3 px-4 capitalize text-slate-500">
-                                        {std.entryType || 'Regular'}
+                                      <td className="py-3 px-4 text-slate-700 align-top">{studentObj.name || '—'}</td>
+                                      <td className="py-3 px-4 text-slate-500 font-mono align-top">{studentObj.contact || '—'}</td>
+                                      <td className="py-3 px-4 capitalize text-slate-500 align-top">
+                                        {studentObj.entryType || 'Regular'}
                                       </td>
-                                      <td className="py-3 px-4">
+                                      <td className="py-3 px-4 align-top">
                                         {isSubmitted ? (
                                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
                                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
@@ -2474,9 +2673,22 @@ export const FacultyDashboardPage: React.FC = () => {
                                           </span>
                                         )}
                                       </td>
-                                      <td className="py-3 px-4 text-slate-500">
-                                        {sub?.submissionDate ? formatDisplayDate(sub.submissionDate) : '—'}
+                                      <td className="py-3 px-4 text-slate-500 font-mono align-top">
+                                        {isSubmitted && studentObj.submissionDate
+                                          ? formatDateDDMMYYYY(studentObj.submissionDate, '—')
+                                          : '—'}
                                       </td>
+                                      {isFormTask ? (
+                                        <td className="py-3 px-4 text-slate-800 whitespace-normal align-top min-w-[280px] max-w-lg">
+                                          {isSubmitted && studentObj.responseText ? (
+                                            <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
+                                              {studentObj.responseText}
+                                            </div>
+                                          ) : (
+                                            <span className="text-slate-400">—</span>
+                                          )}
+                                        </td>
+                                      ) : (
                                       <td className="py-3 px-4 text-right">
                                         {gridMode === 'view' ? (
                                           <span
@@ -2503,7 +2715,7 @@ export const FacultyDashboardPage: React.FC = () => {
                                             type="button"
                                             onClick={() => handleToggleStudent(studentObj)}
                                             disabled={
-                                              !currentActiveTask || updatingRollNumber === String(std.rollNumber)
+                                              !currentActiveTask || updatingRollNumber === String(studentObj.rollNumber)
                                             }
                                             className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${isSubmitted
                                                 ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200'
@@ -2511,7 +2723,7 @@ export const FacultyDashboardPage: React.FC = () => {
                                               }`}
                                             title={isSubmitted ? 'Click to unmark submission' : 'Click to mark as submitted'}
                                           >
-                                            {updatingRollNumber === String(std.rollNumber) ? (
+                                            {updatingRollNumber === String(studentObj.rollNumber) ? (
                                               <>
                                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                                 <span>Saving...</span>
@@ -2530,6 +2742,7 @@ export const FacultyDashboardPage: React.FC = () => {
                                           </button>
                                         )}
                                       </td>
+                                      )}
                                     </tr>
                                   )
                                 })}
@@ -2537,6 +2750,8 @@ export const FacultyDashboardPage: React.FC = () => {
                             </table>
                           </div>
                         </div>
+                          )
+                        })()
                       )}
                     </>
                   )}
@@ -2711,6 +2926,59 @@ export const FacultyDashboardPage: React.FC = () => {
                   className="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              {/* Response Type Selection (Grid vs Form) */}
+              <div>
+                <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1.5">
+                  Response Type
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setTaskResponseType('grid')}
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      taskResponseType === 'grid'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500/30'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>Grid</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTaskResponseType('form')}
+                    className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      taskResponseType === 'form'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500/30'
+                        : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>Form</span>
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {taskResponseType === 'form'
+                    ? 'Students will submit a written response in their dashboard.'
+                    : 'CR/Faculty manually marks student submissions on the roll-number grid.'}
+                </p>
+              </div>
+
+              {/* Form Instructions (Required when Form is selected) */}
+              {taskResponseType === 'form' && (
+                <div>
+                  <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+                    Form Instructions <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    value={taskFormInstructions}
+                    onChange={(e) => setTaskFormInstructions(e.target.value)}
+                    placeholder="Explain what students must describe in their response..."
+                    className="w-full px-3 py-2 bg-emerald-50/40 border border-emerald-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
 
               {/* "Create For" Multi-Select Selector */}
               <div className="space-y-2">

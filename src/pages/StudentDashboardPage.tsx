@@ -22,6 +22,7 @@ import { StudentStats } from '../components/student/StudentStats'
 import { StudentFilterBar } from '../components/student/StudentFilterBar'
 import { SubjectCard } from '../components/student/SubjectCard'
 import { OtherCard } from '../components/student/OtherCard'
+import { PendingTasksSection } from '../components/student/PendingTasksSection'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 
 export const StudentDashboardPage: React.FC = () => {
@@ -287,6 +288,11 @@ export const StudentDashboardPage: React.FC = () => {
     }
   }, [dashboardData, searchQuery, activeFilter])
 
+  const pendingTasks = useMemo(() => {
+    if (!dashboardData?.allTasks) return []
+    return dashboardData.allTasks.filter((t) => !t.isSubmitted)
+  }, [dashboardData])
+
   // Loading State
   if (isLoading && !dashboardData) {
     return (
@@ -495,6 +501,12 @@ export const StudentDashboardPage: React.FC = () => {
 
           {/* 4 Summary Metric Cards */}
           <StudentStats stats={stats} />
+
+          {/* Combined Pending Tasks Section */}
+          <PendingTasksSection
+            tasks={pendingTasks}
+            onSelectTask={handleSelectTask}
+          />
 
           {/* Filter Bar and Status Legend */}
           <StudentFilterBar

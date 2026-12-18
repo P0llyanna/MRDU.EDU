@@ -22,8 +22,12 @@ export interface StudentTask {
   assignedTo: string | null
   subjectId: string | null
   subjectName: string | null
+  responseType?: 'grid' | 'form'
+  formInstructions?: string | null
   isSubmitted: boolean
   submissionDate: string | null
+  responseText?: string | null
+  respondedAt?: string | null
   status: AssignmentStatusType
   daysUntilDue: number | null
 }
@@ -85,6 +89,8 @@ export interface TaskDashboardTask {
   subjectName: string | null
   subjectCode: string | null
   className: string | null
+  responseType?: 'grid' | 'form'
+  formInstructions?: string | null
   createdAt?: string
   updatedAt?: string
 }
@@ -98,8 +104,11 @@ export interface TaskDashboardStats {
 export interface TaskDashboardData {
   task: TaskDashboardTask
   studentStatus: {
+    rollNumber?: string | null
     isSubmitted: boolean
     submissionDate: string | null
+    responseText?: string | null
+    respondedAt?: string | null
     status: 'submitted' | 'overdue' | 'pending'
   }
   stats: TaskDashboardStats

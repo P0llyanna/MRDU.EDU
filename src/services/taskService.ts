@@ -220,6 +220,8 @@ export const taskService = {
       description?: string | null
       dueDate?: string | null
       assignedTo?: string | null
+      responseType?: 'grid' | 'form'
+      formInstructions?: string | null
     }
   ): Promise<Task> {
     const updated = await taskApiService.updateTask(taskId, updates)

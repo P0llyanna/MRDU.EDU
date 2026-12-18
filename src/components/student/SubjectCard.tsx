@@ -157,9 +157,16 @@ const TaskItem: React.FC<{ task: StudentTask; onSelectTask?: (taskId: string) =>
       <div className="space-y-1">
         {/* 1. Task/Assignment Title with subtle indicator on hover */}
         <div className="flex items-start justify-between gap-2">
-          <h4 className="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-emerald-700 transition-colors leading-snug break-words">
-            {task.name}
-          </h4>
+          <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+            <h4 className="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-emerald-700 transition-colors leading-snug break-words">
+              {task.name}
+            </h4>
+            {task.responseType === 'form' && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
+                Form
+              </span>
+            )}
+          </div>
           <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 transition-colors shrink-0 mt-0.5" />
         </div>
 
