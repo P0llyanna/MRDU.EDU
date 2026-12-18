@@ -3,6 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2"
 import { corsHeaders, errorResponse } from "./utils/response.ts"
 import { handleGetDashboard } from "./handlers/dashboard.ts"
 import { handleGetTaskDetails } from "./handlers/taskDetails.ts"
+import { handleSubmitFormResponse, handleDeleteFormResponse } from "./handlers/formSubmission.ts"
 import {
   handleGetStudentNotifications,
   handleMarkStudentNotificationRead,
@@ -89,6 +90,21 @@ Deno.serve(async (req: Request) => {
       const notificationId = body.notificationId ? String(body.notificationId) : undefined
       const markAll = Boolean(body.markAll)
       return await handleMarkStudentNotificationRead(supabaseAdmin, rollNumber, notificationId, markAll)
+    }
+
+    // Route 5: Submit or Resubmit Form Task Response
+    if (req.method === 'POST' && action === 'submit-form-response') {
+      const taskId = String(body.taskId ?? '')
+      const rollNumber = String(body.rollNumber ?? '')
+      const responseText = String(body.responseText ?? '')
+      return await handleSubmitFormResponse(supabaseAdmin, taskId, rollNumber, responseText)
+    }
+
+    // Route 6: Delete Form Task Response
+    if (req.method === 'POST' && action === 'delete-form-response') {
+      const taskId = String(body.taskId ?? '')
+      const rollNumber = String(body.rollNumber ?? '')
+      return await handleDeleteFormResponse(supabaseAdmin, taskId, rollNumber, req)
     }
 
     return errorResponse(`Endpoint not found: ${req.method} ${url.pathname}`, 404)

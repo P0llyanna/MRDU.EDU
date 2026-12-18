@@ -149,6 +149,26 @@ export async function resolveStudentAndCR(
     }
   }
 
+  // Normalized prefix + numeric suffix match (handles stale unpadded rolls like 25EU05R175 -> 25EU05R0175)
+  if (!matchedClass) {
+    const m = cleanRollUpper.match(/^([A-Z0-9]*[A-Z])0*(\d+)$/)
+    if (m) {
+      const normKey = `${m[1]}:${parseInt(m[2], 10)}`
+      for (const dc of deptClasses || []) {
+        const assigned = Array.isArray(dc.assigned_roll_numbers) ? dc.assigned_roll_numbers : []
+        const hit = assigned.find((r: string) => {
+          const rm = String(r).trim().toUpperCase().match(/^([A-Z0-9]*[A-Z])0*(\d+)$/)
+          return rm ? `${rm[1]}:${parseInt(rm[2], 10)}` === normKey : false
+        })
+        if (hit) {
+          matchedClass = dc
+          canonicalRoll = String(hit).trim().toUpperCase()
+          break
+        }
+      }
+    }
+  }
+
   if (matchedClass) {
     const classNameLower = String(matchedClass.name || '').trim().toLowerCase()
     const matchedCr = crList.find(
@@ -164,6 +184,24 @@ export async function resolveStudentAndCR(
         classId: matchedClass.id,
         className: matchedClass.name,
       }
+    }
+    return {
+      cr: {
+        id: '',
+        name: null,
+        class_name: matchedClass.name,
+        department_id: matchedClass.department_id,
+        section_id: matchedClass.id,
+        dept_code: null,
+        starting_roll_no: null,
+        ending_roll_no: null,
+        le_dept_code: null,
+        le_starting_roll_no: null,
+        le_ending_roll_no: null,
+      },
+      canonicalRoll,
+      classId: matchedClass.id,
+      className: matchedClass.name,
     }
   }
 

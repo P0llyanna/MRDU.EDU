@@ -16,6 +16,8 @@ export interface Student {
   contact?: string;
   submitted: boolean;
   submissionDate: string | null; // Format: YYYY-MM-DD
+  responseText?: string | null;
+  respondedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -102,6 +104,8 @@ export interface Subject {
   updatedAt: string
 }
 
+export type TaskResponseType = 'grid' | 'form';
+
 export interface Task {
   id: string;
   crId: string;
@@ -114,6 +118,8 @@ export interface Task {
   classId?: string | null;
   classIds?: string[];
   taskGroupId?: string | null;
+  responseType?: TaskResponseType;
+  formInstructions?: string | null;
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;
@@ -130,6 +136,8 @@ export interface TaskSubmission {
   status: string; // 'completed' | 'pending'
   submitted: boolean;
   submissionDate: string | null;
+  responseText?: string | null;
+  respondedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -143,6 +151,8 @@ export interface CreateTaskInput {
   classId?: string | null;
   classIds?: string[];
   taskGroupId?: string | null;
+  responseType?: TaskResponseType;
+  formInstructions?: string | null;
 }
 
 export interface TaskOverviewStats {

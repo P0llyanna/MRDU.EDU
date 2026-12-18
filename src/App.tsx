@@ -14,6 +14,7 @@ import { StudentDashboardPage } from './pages/StudentDashboardPage'
 import { TaskDashboardPage } from './pages/TaskDashboardPage'
 import { studentService } from './services/studentService'
 import { Loader2 } from 'lucide-react'
+import { Analytics } from "@vercel/analytics/react"
 
 // Smart router for /dashboard to route authenticated users
 const DashboardRedirect: React.FC = () => {
@@ -128,6 +129,7 @@ export const App: React.FC = () => {
   return (
     <AuthProvider>
       <AppRoutes />
+      <Analytics />
     </AuthProvider>
   )
 }

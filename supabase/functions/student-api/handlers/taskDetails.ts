@@ -59,6 +59,10 @@ export async function handleGetTaskDetails(
     >(detailKey, cacheKeys.taskEpoch(cleanTaskId), cacheKeys.globalEpoch())
 
     if (cachedEntry && cachedEntry.payload) {
+      const cachedStatus = (cachedEntry.payload.studentStatus || {}) as { rollNumber?: string | null }
+      if (cleanRoll && !cachedStatus.rollNumber) {
+        return null
+      }
       const meta = cachedEntry._meta || { taskEpoch: 0, globalEpoch: 0 }
       const cycleMatches = !meta.cycleId || meta.cycleId === activeCycle.cycleId
       if (
@@ -158,7 +162,7 @@ export async function handleGetTaskDetails(
       : Promise.resolve({ data: null }),
     supabaseAdmin
       .from('task_submissions')
-      .select('roll_number, submitted, submission_date')
+      .select('roll_number, submitted, submission_date, response_text, responded_at')
       .eq('task_id', cleanTaskId),
   ])
 
@@ -184,12 +188,17 @@ export async function handleGetTaskDetails(
       subjectName: task.subjects?.name || null,
       subjectCode: task.subjects?.code || null,
       className: cr?.class_name || null,
+      responseType: task.response_type === 'form' ? 'form' : 'grid',
+      formInstructions: task.form_instructions ?? null,
       createdAt: task.created_at,
       updatedAt: task.updated_at,
     },
     studentStatus: {
+      rollNumber: cleanRollUpper,
       isSubmitted: !!studentSub?.submitted,
       submissionDate: studentSub?.submission_date || null,
+      responseText: studentSub?.response_text ?? null,
+      respondedAt: studentSub?.responded_at ?? null,
     },
     stats: {
       totalStudents: classSize,

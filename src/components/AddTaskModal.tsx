@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck } from 'lucide-react'
+import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck, LayoutGrid, ClipboardList } from 'lucide-react'
 import { CustomDatePicker } from './ui/CustomDatePicker'
 import { Modal } from './ui/Modal'
-import type { CreateTaskInput, Subject } from '../types'
+import type { CreateTaskInput, Subject, TaskResponseType } from '../types'
 
 interface AddTaskModalProps {
   isOpen: boolean
@@ -29,6 +29,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
   const [dueDate, setDueDate] = useState('')
   const [assignedTo, setAssignedTo] = useState('')
   const [subjectId, setSubjectId] = useState(isGeneralMode ? '' : (defaultSubjectId || ''))
+  const [responseType, setResponseType] = useState<TaskResponseType>('grid')
+  const [formInstructions, setFormInstructions] = useState('')
   const [error, setError] = useState<string | null>(null)
   const descTextareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -47,6 +49,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setDescription('')
       setDueDate('')
       setAssignedTo('')
+      setResponseType('grid')
+      setFormInstructions('')
       setError(null)
     }
   }, [isOpen, defaultSubjectId, isGeneralMode])
@@ -64,6 +68,10 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setError('Please enter a task name.')
       return
     }
+    if (responseType === 'form' && !formInstructions.trim()) {
+      setError('Please enter Form Instructions for a Form task.')
+      return
+    }
 
     try {
       setError(null)
@@ -73,6 +81,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
         dueDate: dueDate || null,
         subjectId: isGeneralMode ? null : (subjectId || null),
         assignedTo: assignedTo.trim() ? assignedTo.trim() : null,
+        responseType,
+        formInstructions: responseType === 'form' ? formInstructions.trim() : null,
       })
       // Reset form
       setName('')
@@ -80,6 +90,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setDueDate('')
       setAssignedTo('')
       setSubjectId('')
+      setResponseType('grid')
+      setFormInstructions('')
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create task.'
@@ -212,6 +224,69 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 font-medium text-slate-900 placeholder:text-slate-400 disabled:opacity-50 transition-all"
             />
           </div>
+
+          {/* Response Type Selection */}
+          <div>
+            <span className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
+              Response Type
+            </span>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setResponseType('grid')}
+                disabled={isLoading}
+                className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                  responseType === 'grid'
+                    ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500/30'
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Grid</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setResponseType('form')}
+                disabled={isLoading}
+                className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
+                  responseType === 'form'
+                    ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500/30'
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <ClipboardList className="w-3.5 h-3.5" />
+                <span>Form</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              {responseType === 'form'
+                ? 'Students will submit a written response in their dashboard.'
+                : 'CR/Faculty manually marks submissions on the roll-number grid.'}
+            </p>
+          </div>
+
+          {/* Form Instructions (Required when Form is selected) */}
+          {responseType === 'form' && (
+            <div>
+              <label
+                htmlFor="task-form-instructions-input"
+                className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
+                Form Instructions <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                id="task-form-instructions-input"
+                rows={3}
+                required
+                placeholder="Explain what students must describe in their response..."
+                value={formInstructions}
+                onChange={(e) => setFormInstructions(e.target.value)}
+                disabled={isLoading}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-emerald-300 bg-emerald-50/30 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-slate-900 placeholder:text-slate-400 resize-y disabled:opacity-50 transition-all leading-relaxed break-words [overflow-wrap:anywhere]"
+              />
+            </div>
+          )}
 
           {/* Description (Optional) */}
           <div>

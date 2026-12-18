@@ -26,6 +26,8 @@ function mapRowToSubmission(row: any) {
     status: row.status,
     submitted: row.submitted,
     submissionDate: row.submission_date,
+    responseText: row.response_text ?? null,
+    respondedAt: row.responded_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }

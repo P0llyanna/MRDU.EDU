@@ -611,6 +611,21 @@ export const DashboardPage: React.FC = () => {
     }
   }, [selectedTaskId])
 
+  // Request-based refetch when switching to Excel View so Form responses are always fresh
+  useEffect(() => {
+    if (!selectedTaskId || taskViewMode !== 'excel') return
+    let isMounted = true
+    taskService
+      .getTaskSubmissions(selectedTaskId)
+      .then((subs) => {
+        if (isMounted) setTaskSubmissions(subs)
+      })
+      .catch(() => {})
+    return () => {
+      isMounted = false
+    }
+  }, [selectedTaskId, taskViewMode])
+
   // ==========================================
   // REALTIME MULTI-USER SYNCHRONIZATION
   // ==========================================
@@ -1009,6 +1024,8 @@ export const DashboardPage: React.FC = () => {
         contact: studentMeta?.contact,
         submitted: isSubmitted,
         submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
+        responseText: isSubmitted ? sub?.responseText ?? null : null,
+        respondedAt: isSubmitted ? sub?.respondedAt ?? null : null,
         createdAt: sub?.createdAt || '',
         updatedAt: sub?.updatedAt || '',
       }
@@ -1950,6 +1967,18 @@ export const DashboardPage: React.FC = () => {
                       </button>
                     </div>
 
+                    {/* Form Instructions (if Form task) */}
+                    {selectedTask.responseType === 'form' && selectedTask.formInstructions && (
+                      <div className="mb-3 p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                          Form Instructions
+                        </div>
+                        <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                          {selectedTask.formInstructions}
+                        </p>
+                      </div>
+                    )}
+
                     {/* Description Content */}
                     {selectedTask.description ? (
                       <div className="text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-1 select-text">
@@ -2013,6 +2042,7 @@ export const DashboardPage: React.FC = () => {
                   updatingStudentId={updatingStudentId}
                   selectedDate={selectedDate}
                   gridMode={gridMode}
+                  className={profile?.class_name || undefined}
                 />
               ) : (
                 /* Standard Roll Number Grid View */

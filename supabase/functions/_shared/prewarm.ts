@@ -64,12 +64,15 @@ function matchCRForStudent(
       const suffixStr = cleanRollUpper.slice(cr.dept_code.length)
       if (/^\d+$/.test(suffixStr)) {
         const suffix = parseInt(suffixStr, 10)
-        const start = parseInt(String(cr.starting_roll_no ?? ""), 10)
-        const end = parseInt(String(cr.ending_roll_no ?? ""), 10)
+        const startStr = String(cr.starting_roll_no ?? "").trim()
+        const endStr = String(cr.ending_roll_no ?? "").trim()
+        const start = parseInt(startStr, 10)
+        const end = parseInt(endStr, 10)
+        const padLen = Math.max(3, startStr.length, endStr.length, suffixStr.length)
         if (!isNaN(suffix) && !isNaN(start) && !isNaN(end) && suffix >= start && suffix <= end) {
           return {
             cr,
-            canonicalRoll: `${cr.dept_code.toUpperCase()}${String(suffix).padStart(3, "0")}`,
+            canonicalRoll: `${cr.dept_code.toUpperCase()}${String(suffix).padStart(padLen, "0")}`,
           }
         }
       }
@@ -78,12 +81,15 @@ function matchCRForStudent(
       const suffixStr = cleanRollUpper.slice(cr.le_dept_code.length)
       if (/^\d+$/.test(suffixStr)) {
         const suffix = parseInt(suffixStr, 10)
-        const start = parseInt(String(cr.le_starting_roll_no ?? ""), 10)
-        const end = parseInt(String(cr.le_ending_roll_no ?? ""), 10)
+        const startStr = String(cr.le_starting_roll_no ?? "").trim()
+        const endStr = String(cr.le_ending_roll_no ?? "").trim()
+        const start = parseInt(startStr, 10)
+        const end = parseInt(endStr, 10)
+        const padLen = Math.max(3, startStr.length, endStr.length, suffixStr.length)
         if (!isNaN(suffix) && !isNaN(start) && !isNaN(end) && suffix >= start && suffix <= end) {
           return {
             cr,
-            canonicalRoll: `${cr.le_dept_code.toUpperCase()}${String(suffix).padStart(3, "0")}`,
+            canonicalRoll: `${cr.le_dept_code.toUpperCase()}${String(suffix).padStart(padLen, "0")}`,
           }
         }
       }

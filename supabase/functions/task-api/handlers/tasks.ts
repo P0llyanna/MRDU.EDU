@@ -31,6 +31,8 @@ export function mapRowToTask(row: any) {
     classId,
     classIds,
     taskGroupId: row.task_group_id || null,
+    responseType: row.response_type === 'form' ? 'form' : 'grid',
+    formInstructions: row.form_instructions ?? null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -257,11 +259,23 @@ export async function handleCreateTask(
     classId?: string | null
     classIds?: string[]
     taskGroupId?: string | null
+    responseType?: 'grid' | 'form'
+    formInstructions?: string | null
   },
   crId?: string
 ): Promise<Response> {
   const cleanName = (input.name || '').trim()
   if (!cleanName) return errorResponse('Task name is required.', 400)
+
+  const responseType = input.responseType === 'form' ? 'form' : 'grid'
+  const cleanFormInstructions =
+    typeof input.formInstructions === 'string' && input.formInstructions.trim()
+      ? input.formInstructions.trim()
+      : null
+
+  if (responseType === 'form' && !cleanFormInstructions) {
+    return errorResponse('Form instructions are required for Form tasks.', 400)
+  }
 
   if (ctx.role === 'faculty' && (!input.subjectId || !ctx.facultySubjectIds.includes(input.subjectId))) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
@@ -355,6 +369,8 @@ export async function handleCreateTask(
     subject_id: input.subjectId || null,
     assigned_to: dbSubmitTo,
     task_group_id: resolvedTaskGroupId,
+    response_type: responseType,
+    form_instructions: responseType === 'form' ? cleanFormInstructions : null,
   }
   if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
@@ -572,6 +588,8 @@ export async function handleUpdateTask(
     description?: string | null
     dueDate?: string | null
     assignedTo?: string | null
+    responseType?: 'grid' | 'form'
+    formInstructions?: string | null
   }
 ): Promise<Response> {
   if (!taskId) return errorResponse('Task ID is required.', 400)
@@ -604,6 +622,19 @@ export async function handleUpdateTask(
   if (updates.assignedTo !== undefined) {
     const submitToClean = updates.assignedTo?.trim()
     payload.assigned_to = submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null
+  }
+  if (updates.responseType !== undefined) {
+    payload.response_type = updates.responseType === 'form' ? 'form' : 'grid'
+  }
+  if (updates.formInstructions !== undefined) {
+    payload.form_instructions =
+      updates.formInstructions && updates.formInstructions.trim() ? updates.formInstructions.trim() : null
+  }
+  const effectiveResponseType = payload.response_type ?? existing.response_type ?? 'grid'
+  const effectiveInstructions =
+    payload.form_instructions !== undefined ? payload.form_instructions : existing.form_instructions
+  if (effectiveResponseType === 'form' && (!effectiveInstructions || !String(effectiveInstructions).trim())) {
+    return errorResponse('Form instructions are required for Form tasks.', 400)
   }
 
   const { data, error } = await supabaseAdmin
