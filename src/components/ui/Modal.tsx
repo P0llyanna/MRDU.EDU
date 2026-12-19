@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
 
 interface ModalProps {
@@ -31,6 +31,32 @@ export const Modal: React.FC<ModalProps> = ({
 }) => {
   useBodyScrollLock(isOpen)
 
+  const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null)
+
+  useEffect(() => {
+    if (!isOpen) {
+      setViewportBox(null)
+      return
+    }
+    const vv = window.visualViewport
+    if (!vv) return
+
+    const syncViewport = () => {
+      setViewportBox({
+        top: Math.max(0, vv.offsetTop),
+        height: vv.height,
+      })
+    }
+
+    syncViewport()
+    vv.addEventListener('resize', syncViewport)
+    vv.addEventListener('scroll', syncViewport)
+    return () => {
+      vv.removeEventListener('resize', syncViewport)
+      vv.removeEventListener('scroll', syncViewport)
+    }
+  }, [isOpen])
+
   useEffect(() => {
     if (!isOpen || !onClose || disableClose) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -53,7 +79,12 @@ export const Modal: React.FC<ModalProps> = ({
   return (
     <div
       onClick={handleBackdropClick}
-      className={`fixed inset-0 z-50 flex items-center justify-center modal-backdrop ${backdropClassName} animate-in fade-in duration-150`}
+      style={
+        viewportBox
+          ? { top: `${viewportBox.top}px`, height: `${viewportBox.height}px`, bottom: 'auto' }
+          : undefined
+      }
+      className={`fixed inset-0 z-50 flex items-center justify-center overflow-y-auto modal-backdrop ${backdropClassName} animate-in fade-in duration-150`}
     >
       <div
         role="dialog"
@@ -61,6 +92,11 @@ export const Modal: React.FC<ModalProps> = ({
         aria-labelledby={ariaLabelledBy}
         aria-label={ariaLabel}
         onClick={(e) => e.stopPropagation()}
+        style={
+          viewportBox
+            ? { maxHeight: `${Math.max(200, viewportBox.height - 24)}px` }
+            : undefined
+        }
         className={`bg-white border border-slate-200 shadow-2xl w-full ${maxWidthClass} modal-panel ${panelClassName} animate-in fade-in zoom-in-95 duration-150`}
       >
         {children}

@@ -10,8 +10,6 @@ interface RollNumberGridProps {
   taskName?: string
   onToggleStudent: (student: Student) => Promise<void>
   updatingStudentId: string | null
-  selectedStudent: Student | null
-  onSelectStudent: (student: Student) => void
   gridMode?: 'view' | 'edit'
   onModeChange?: (mode: 'view' | 'edit') => void
   uncheckWithoutConfirmation?: boolean
@@ -26,8 +24,6 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
   taskName = 'Task',
   onToggleStudent,
   updatingStudentId,
-  selectedStudent,
-  onSelectStudent,
   gridMode = 'view',
   onModeChange = () => {},
   uncheckWithoutConfirmation = false,
@@ -222,10 +218,9 @@ export const RollNumberGrid: React.FC<RollNumberGridProps> = ({
                 student={student}
                 onToggle={onToggleStudent}
                 isUpdating={updatingStudentId === student.id}
-                isSelected={selectedStudent?.id === student.id}
-                onSelect={onSelectStudent}
                 isReadOnly={gridMode === 'view'}
                 uncheckWithoutConfirmation={uncheckWithoutConfirmation}
+                showTooltip={false}
               />
             ))}
           </div>

@@ -23,7 +23,6 @@ import { Header } from '../components/Header'
 import { DashboardSummary } from '../components/DashboardSummary'
 import { StatusLegend } from '../components/StatusLegend'
 import { RollNumberGrid } from '../components/RollNumberGrid'
-import { StudentDetailPanel } from '../components/StudentDetailPanel'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { CRSidebar } from '../components/CRSidebar'
 import { AddTaskModal } from '../components/AddTaskModal'
@@ -175,7 +174,6 @@ export const DashboardPage: React.FC = () => {
 
   // UI State
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
-  const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
   const [confirmUnmarkStudent, setConfirmUnmarkStudent] = useState<Student | null>(null)
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true)
   const [isLoadingTaskSubmissions, setIsLoadingTaskSubmissions] = useState<boolean>(false)
@@ -423,7 +421,7 @@ export const DashboardPage: React.FC = () => {
         setClassSavedStudents(savedClassStudents)
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to connect to Supabase.'
+      const msg = err instanceof Error ? err.message : 'Failed to load CR Dashboard.'
       console.error('Initialization error:', err)
       setErrorMessage(msg)
     } finally {
@@ -482,7 +480,7 @@ export const DashboardPage: React.FC = () => {
         }
       } catch (err: unknown) {
         if (isCancelled) return
-        const msg = err instanceof Error ? err.message : 'Failed to connect to Supabase.'
+        const msg = err instanceof Error ? err.message : 'Failed to load CR Dashboard.'
         console.error('Initialization error:', err)
         setErrorMessage(msg)
       } finally {
@@ -583,7 +581,6 @@ export const DashboardPage: React.FC = () => {
     setIsEditingDescription(false)
     if (!selectedTaskId) {
       setTaskSubmissions([])
-      setSelectedStudent(null)
       return
     }
 
@@ -594,7 +591,6 @@ export const DashboardPage: React.FC = () => {
         const subs = await taskService.getTaskSubmissions(selectedTaskId)
         if (isMounted) {
           setTaskSubmissions(subs)
-          setSelectedStudent(null)
         }
       } catch (err) {
         console.error('Error fetching submissions for task:', err)
@@ -689,15 +685,6 @@ export const DashboardPage: React.FC = () => {
             prev.filter((s) => s.rollNumber !== rollNum && s.id !== oldRow.id)
           )
         }
-
-        // Update selectedStudent panel if open
-        setSelectedStudent((prev) => {
-          if (!prev) return null
-          if (prev.rollNumber === rollNum || prev.id === oldRow.id) {
-            return { ...prev, submitted: false, submissionDate: null }
-          }
-          return prev
-        })
       } else {
         // INSERT or UPDATE
         const newRow = payload.new as TaskSubmissionRow
@@ -739,19 +726,6 @@ export const DashboardPage: React.FC = () => {
             return [...filtered, mapped]
           })
         }
-
-        // Update selectedStudent inspector
-        setSelectedStudent((prev) => {
-          if (!prev) return null
-          if (prev.rollNumber === mapped.rollNumber) {
-            return {
-              ...prev,
-              submitted: mapped.submitted,
-              submissionDate: mapped.submissionDate,
-            }
-          }
-          return prev
-        })
       }
     }
 
@@ -1313,15 +1287,6 @@ export const DashboardPage: React.FC = () => {
         })
         return filtered
       })
-
-      // Update selectedStudent inspector if currently inspecting this student
-      if (selectedStudent?.id === student.id || selectedStudent?.rollNumber === student.rollNumber) {
-        setSelectedStudent({
-          ...student,
-          submitted: true,
-          submissionDate: result.submissionDate,
-        })
-      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : 'Failed to record submission.'
@@ -1353,15 +1318,6 @@ export const DashboardPage: React.FC = () => {
           (s) => !(s.taskId === selectedTask.id && s.rollNumber === student.rollNumber)
         )
       )
-
-      // Update selectedStudent inspector
-      if (selectedStudent?.id === student.id || selectedStudent?.rollNumber === student.rollNumber) {
-        setSelectedStudent({
-          ...student,
-          submitted: false,
-          submissionDate: null,
-        })
-      }
 
       setConfirmUnmarkStudent(null)
       setToastMessage({
@@ -1676,7 +1632,7 @@ export const DashboardPage: React.FC = () => {
             <div className="flex flex-col items-center justify-center py-24 space-y-4">
               <Loader2 className="w-10 h-10 text-emerald-600 animate-spin" />
               <p className="text-sm font-semibold text-slate-600">
-                Connecting to Supabase and loading CR dashboard...
+                Loading CR Dashboard...
               </p>
             </div>
           ) : currentView === 'profile' ? (
@@ -2050,26 +2006,12 @@ export const DashboardPage: React.FC = () => {
                   {/* Task Summary Cards & Submission Rate */}
                   <DashboardSummary summary={currentTaskSummary} />
 
-                  {/* Selected Student Details Panel */}
-                  {selectedStudent && (
-                    <StudentDetailPanel
-                      student={selectedStudent}
-                      onClose={() => setSelectedStudent(null)}
-                      onToggleStatus={handleToggleStudent}
-                      isUpdating={updatingStudentId === selectedStudent.id}
-                      isReadOnly={gridMode === 'view'}
-                      uncheckWithoutConfirmation={uncheckWithoutConfirmation}
-                    />
-                  )}
-
                   {/* Existing Roll Number Grid (Task-Specific Data) */}
                   <RollNumberGrid
                     students={currentTaskStudents}
                     taskName={selectedTask.name}
                     onToggleStudent={handleToggleStudent}
                     updatingStudentId={updatingStudentId}
-                    selectedStudent={selectedStudent}
-                    onSelectStudent={(student) => setSelectedStudent(student)}
                     gridMode={gridMode}
                     onModeChange={(mode) => setGridMode(mode)}
                     uncheckWithoutConfirmation={uncheckWithoutConfirmation}
@@ -2163,7 +2105,7 @@ export const DashboardPage: React.FC = () => {
 
       {/* Floating Toast Notification Banner */}
       {toastMessage && (
-        <div className="fixed top-20 right-6 z-50 max-w-sm w-full animate-in slide-in-from-top-3 fade-in duration-200">
+        <div className="fixed top-[max(5rem,calc(env(safe-area-inset-top)+4rem))] inset-x-3 sm:inset-x-auto sm:top-20 sm:right-6 sm:w-full sm:max-w-sm z-50 animate-in slide-in-from-top-3 fade-in duration-200">
           <div
             className={`p-4 rounded-2xl shadow-xl border flex items-center justify-between gap-3 ${
               toastMessage.type === 'info'
@@ -2173,19 +2115,19 @@ export const DashboardPage: React.FC = () => {
                 : 'bg-rose-50 border-rose-300 text-rose-900'
             }`}
           >
-            <div className="flex items-center gap-2.5 text-xs font-bold">
+            <div className="flex items-center gap-2.5 text-xs font-bold min-w-0">
               {toastMessage.type === 'info' && (
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
               )}
               {toastMessage.type === 'success' && (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
-              <span>{toastMessage.text}</span>
+              <span className="break-words min-w-0">{toastMessage.text}</span>
             </div>
             <button
               type="button"
               onClick={() => setToastMessage(null)}
-              className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
+              className="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
