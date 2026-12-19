@@ -8,26 +8,28 @@ interface StudentCircleButtonProps {
   student: Student
   onToggle: (student: Student) => Promise<void>
   isUpdating: boolean
-  isSelected: boolean
-  onSelect: (student: Student) => void
+  isSelected?: boolean
+  onSelect?: (student: Student) => void
   isReadOnly?: boolean
   uncheckWithoutConfirmation?: boolean
+  showTooltip?: boolean
 }
 
 export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   student,
   onToggle,
   isUpdating,
-  isSelected,
+  isSelected = false,
   onSelect,
   isReadOnly = false,
   uncheckWithoutConfirmation = false,
+  showTooltip: enableTooltip = true,
 }) => {
   const [showTooltip, setShowTooltip] = useState(false)
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation()
-    onSelect(student)
+    onSelect?.(student)
     if (!isReadOnly) {
       onToggle(student)
     }
@@ -39,8 +41,8 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
   return (
     <div
       className="relative flex items-center justify-center group"
-      onMouseEnter={() => setShowTooltip(true)}
-      onMouseLeave={() => setShowTooltip(false)}
+      onMouseEnter={enableTooltip ? () => setShowTooltip(true) : undefined}
+      onMouseLeave={enableTooltip ? () => setShowTooltip(false) : undefined}
     >
       <button
         type="button"
@@ -82,7 +84,7 @@ export const StudentCircleButton = React.memo<StudentCircleButtonProps>(({
       </button>
 
       {/* Popover / Tooltip */}
-      {showTooltip && (
+      {enableTooltip && showTooltip && (
         <div
           role="tooltip"
           className="absolute bottom-full mb-2.5 z-30 pointer-events-none w-52 p-2.5 bg-slate-900 text-white text-xs rounded-xl shadow-xl border border-slate-800 animate-in fade-in zoom-in-95 duration-150"
