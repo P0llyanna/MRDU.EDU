@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { supabase } from '../services/supabase'
+import { onAuthSessionInvalidated, refreshAccessToken } from '../services/api/edgeClient'
 import {
   authService,
   clearPersistedRecoveryUserId,
@@ -78,34 +79,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [])
 
+  const clearLocalAuthState = useCallback(() => {
+    clearPersistedRecoveryUserId()
+    setRecoveryUserId(null)
+    setUser(null)
+    setProfile(null)
+    setFacultyProfile(null)
+    setIsPasswordRecovery(false)
+    facultyService.clearFacultySession()
+    authService.devAdminLogout()
+  }, [])
+
   // Initialize session and listen to auth changes
   useEffect(() => {
     let isMounted = true
 
+    const unsubscribeInvalidated = onAuthSessionInvalidated(() => {
+      if (!isMounted) return
+      clearLocalAuthState()
+      supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+    })
+
     const initAuth = async () => {
       try {
-        // 1. Check if active faculty session exists
-        const facSession = facultyService.getCurrentFacultySession()
-        if (facSession) {
-          if (!isMounted) return
-          setFacultyProfile(facSession)
-          setProfile({
-            id: facSession.id,
-            name: facSession.name,
-            username: facSession.username,
-            role: 'faculty',
-            is_active: facSession.isActive,
-            department_ids: facSession.departmentIds,
-            year_ids: facSession.yearIds,
-            subject_ids: facSession.subjectIds,
-            class_ids: facSession.classIds,
-            created_at: facSession.createdAt,
-          })
-          setIsLoading(false)
-          return
-        }
-
-        // 2. Check Supabase Auth session
+        // 1. Check Supabase Auth session
         const { data: { session }, error } = await supabase.auth.getSession()
         if (!isMounted) return
 
@@ -114,24 +111,60 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (session?.user) {
+          // Proactively refresh if the cached access token is expired or near expiry
+          const expiresAtMs = session.expires_at ? session.expires_at * 1000 : 0
+          let activeSession = session
+          if (!session.access_token || (expiresAtMs > 0 && expiresAtMs <= Date.now() + 30_000)) {
+            const refreshedToken = await refreshAccessToken()
+            if (!isMounted) return
+            if (!refreshedToken) {
+              clearLocalAuthState()
+              supabase.auth.signOut({ scope: 'local' }).catch(() => {})
+              return
+            }
+            const { data: refreshedData } = await supabase.auth.getSession()
+            if (!isMounted) return
+            if (!refreshedData.session?.user) {
+              clearLocalAuthState()
+              return
+            }
+            activeSession = refreshedData.session
+          }
+
+          // 2. Restore faculty session if present alongside a valid Supabase Auth session
+          const facSession = facultyService.getCurrentFacultySession()
+          if (facSession) {
+            setUser(activeSession.user)
+            setFacultyProfile(facSession)
+            setProfile({
+              id: facSession.id,
+              name: facSession.name,
+              username: facSession.username,
+              role: 'faculty',
+              is_active: facSession.isActive,
+              department_ids: facSession.departmentIds,
+              year_ids: facSession.yearIds,
+              subject_ids: facSession.subjectIds,
+              class_ids: facSession.classIds,
+              created_at: facSession.createdAt,
+            })
+            return
+          }
+
           const persistedId = getPersistedRecoveryUserId()
-          if (persistedId === session.user.id || hasRecoveryAmr(session.access_token)) {
-            setPersistedRecoveryUserId(session.user.id)
-            setRecoveryUserId(session.user.id)
+          if (persistedId === activeSession.user.id || hasRecoveryAmr(activeSession.access_token)) {
+            setPersistedRecoveryUserId(activeSession.user.id)
+            setRecoveryUserId(activeSession.user.id)
             setIsPasswordRecovery(true)
           } else {
             clearPersistedRecoveryUserId()
             setRecoveryUserId(null)
             setIsPasswordRecovery(false)
           }
-          setUser(session.user)
-          await fetchAndSetProfile(session.user.id)
+          setUser(activeSession.user)
+          await fetchAndSetProfile(activeSession.user.id)
         } else {
-          clearPersistedRecoveryUserId()
-          setRecoveryUserId(null)
-          setIsPasswordRecovery(false)
-          setUser(null)
-          setProfile(null)
+          clearLocalAuthState()
         }
       } catch (err) {
         console.error('Error restoring Supabase session:', err)
@@ -154,12 +187,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
 
         if (event === 'SIGNED_OUT') {
-          clearPersistedRecoveryUserId()
-          setRecoveryUserId(null)
-          setUser(null)
-          setProfile(null)
-          setFacultyProfile(null)
-          setIsPasswordRecovery(false)
+          clearLocalAuthState()
           setIsLoading(false)
           return
         }
@@ -172,6 +200,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               setIsPasswordRecovery(false)
             }
             setUser(session.user)
+          } else {
+            clearLocalAuthState()
           }
           return
         }
@@ -220,9 +250,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       isMounted = false
+      unsubscribeInvalidated()
       subscription.unsubscribe()
     }
-  }, [fetchAndSetProfile])
+  }, [fetchAndSetProfile, clearLocalAuthState])
 
   const signIn = async (identifier: string, password: string): Promise<UserProfile | null> => {
     setIsLoading(true)
