@@ -12,6 +12,7 @@ import { FacultyDashboardPage } from './pages/FacultyDashboardPage'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { StudentDashboardPage } from './pages/StudentDashboardPage'
 import { TaskDashboardPage } from './pages/TaskDashboardPage'
+import { FormBuilderPage } from './pages/FormBuilderPage'
 import { studentService } from './services/studentService'
 import { Loader2 } from 'lucide-react'
 import { Analytics } from "@vercel/analytics/react"
@@ -113,6 +114,16 @@ export const AppRoutes: React.FC = () => {
         element={
           <ProtectedRoute allowedRoles={['cr']} requirePasswordChangeCheck={true}>
             <DashboardPage />
+          </ProtectedRoute>
+        }
+      />
+
+      {/* Dedicated Form Builder Page */}
+      <Route
+        path="/form-builder"
+        element={
+          <ProtectedRoute allowedRoles={['cr', 'faculty', 'admin']}>
+            <FormBuilderPage />
           </ProtectedRoute>
         }
       />

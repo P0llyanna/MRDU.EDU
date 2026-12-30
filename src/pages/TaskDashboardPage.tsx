@@ -25,6 +25,8 @@ import {
   formatFullAcademicDate,
 } from '../services/studentService'
 import { getSubmitTo } from '../utils/submitTo'
+import { FormRenderer, validateStudentFormAnswers } from '../components/FormRenderer'
+import type { StudentFormAnswers } from '../types'
 import type { TaskDashboardData } from '../types/student'
 
 export const TaskDashboardPage: React.FC = () => {
@@ -39,6 +41,7 @@ export const TaskDashboardPage: React.FC = () => {
 
   // Form task submission state
   const [responseDraft, setResponseDraft] = useState<string>('')
+  const [formAnswersDraft, setFormAnswersDraft] = useState<StudentFormAnswers>({})
   const [isEditingResponse, setIsEditingResponse] = useState<boolean>(false)
   const [isSubmittingForm, setIsSubmittingForm] = useState<boolean>(false)
   const [isDeletingForm, setIsDeletingForm] = useState<boolean>(false)
@@ -68,11 +71,13 @@ export const TaskDashboardPage: React.FC = () => {
           studentService.setStudentSession({ ...session, rollNumber: resolvedRoll })
         }
       }
-      if (res.studentStatus.isSubmitted && res.studentStatus.responseText) {
-        setResponseDraft(res.studentStatus.responseText)
+      if (res.studentStatus.isSubmitted && (res.studentStatus.responseText || res.studentStatus.formAnswers)) {
+        setResponseDraft(res.studentStatus.responseText || '')
+        setFormAnswersDraft(res.studentStatus.formAnswers || {})
         setIsEditingResponse(false)
       } else {
         setResponseDraft('')
+        setFormAnswersDraft({})
         setIsEditingResponse(true)
       }
     } catch (err: any) {
@@ -133,8 +138,17 @@ export const TaskDashboardPage: React.FC = () => {
     e.preventDefault()
     if (!data || !taskId || !displayedRollNumber) return
 
+    const formSchema = Array.isArray(data.task.formSchema) ? data.task.formSchema : []
+    const hasStructuredForm = formSchema.length > 0
+
     const trimmed = responseDraft.trim()
-    if (!trimmed) {
+    if (hasStructuredForm) {
+      const validationError = validateStudentFormAnswers(formSchema, formAnswersDraft)
+      if (validationError) {
+        setFormSubmitError(validationError)
+        return
+      }
+    } else if (!trimmed) {
       setFormSubmitError('Please enter your response before submitting.')
       return
     }
@@ -145,7 +159,12 @@ export const TaskDashboardPage: React.FC = () => {
       setFormSubmitSuccess(null)
 
       const wasAlreadySubmitted = data.studentStatus.isSubmitted
-      const result = await studentService.submitFormResponse(taskId, displayedRollNumber, trimmed)
+      const result = await studentService.submitFormResponse(
+        taskId,
+        displayedRollNumber,
+        trimmed,
+        hasStructuredForm ? formAnswersDraft : null
+      )
 
       setData((prev) => {
         if (!prev) return prev
@@ -157,9 +176,12 @@ export const TaskDashboardPage: React.FC = () => {
         return {
           ...prev,
           studentStatus: {
+            rollNumber: prev.studentStatus.rollNumber,
             isSubmitted: true,
             submissionDate: result.submission.submissionDate,
             responseText: result.submission.responseText ?? trimmed,
+            formAnswers: result.submission.formAnswers ?? (hasStructuredForm ? formAnswersDraft : null),
+            formEvaluation: result.submission.formEvaluation ?? null,
             respondedAt: result.submission.respondedAt ?? new Date().toISOString(),
             status: 'submitted',
           },
@@ -172,6 +194,9 @@ export const TaskDashboardPage: React.FC = () => {
       })
 
       setResponseDraft(result.submission.responseText ?? trimmed)
+      if (result.submission.formAnswers) {
+        setFormAnswersDraft(result.submission.formAnswers)
+      }
       setIsEditingResponse(false)
       setFormSubmitSuccess(
         result.isResubmission
@@ -208,6 +233,8 @@ export const TaskDashboardPage: React.FC = () => {
             isSubmitted: false,
             submissionDate: null,
             responseText: null,
+            formAnswers: null,
+            formEvaluation: null,
             respondedAt: null,
             status: 'pending',
           },
@@ -220,6 +247,7 @@ export const TaskDashboardPage: React.FC = () => {
       })
 
       setResponseDraft('')
+      setFormAnswersDraft({})
       setIsEditingResponse(true)
       setShowDeleteConfirmModal(false)
       setFormSubmitSuccess('Your response has been deleted. Your task status is now Pending.')
@@ -494,14 +522,16 @@ export const TaskDashboardPage: React.FC = () => {
             </div>
 
             {/* Prominent Form Instructions */}
-            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-1.5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
-                Instructions
+            {(task.formInstructions || !task.formSchema?.length) && (
+              <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/90 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+                  Instructions
+                </div>
+                <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                  {task.formInstructions || 'Please complete the form below.'}
+                </p>
               </div>
-              <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                {task.formInstructions || 'Please enter your response below.'}
-              </p>
-            </div>
+            )}
 
             {formSubmitSuccess && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center gap-2">
@@ -534,9 +564,20 @@ export const TaskDashboardPage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-                    {studentStatus.responseText || responseDraft}
-                  </div>
+                  {Array.isArray(task.formSchema) && task.formSchema.length > 0 ? (
+                    <FormRenderer
+                      questions={task.formSchema}
+                      answers={studentStatus.formAnswers || formAnswersDraft}
+                      onChange={() => {}}
+                      readOnly
+                      evaluation={studentStatus.formEvaluation || null}
+                      showEvaluation={true}
+                    />
+                  ) : (
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
+                      {studentStatus.responseText || responseDraft}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
@@ -556,6 +597,7 @@ export const TaskDashboardPage: React.FC = () => {
                     type="button"
                     onClick={() => {
                       setResponseDraft(studentStatus.responseText || responseDraft || '')
+                      setFormAnswersDraft(studentStatus.formAnswers || {})
                       setFormSubmitError(null)
                       setFormSubmitSuccess(null)
                       setIsEditingResponse(true)
@@ -569,24 +611,33 @@ export const TaskDashboardPage: React.FC = () => {
               </div>
             ) : (
               <form onSubmit={handleFormSubmit} className="space-y-4">
-                <div>
-                  <label
-                    htmlFor="student-form-response-input"
-                    className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
-                  >
-                    Your Response <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    id="student-form-response-input"
-                    rows={6}
-                    required
-                    value={responseDraft}
-                    onChange={(e) => setResponseDraft(e.target.value)}
+                {Array.isArray(task.formSchema) && task.formSchema.length > 0 ? (
+                  <FormRenderer
+                    questions={task.formSchema}
+                    answers={formAnswersDraft}
+                    onChange={setFormAnswersDraft}
                     disabled={isSubmittingForm}
-                    placeholder="Type your response clearly here..."
-                    className="w-full min-h-[160px] p-3.5 sm:p-4 text-sm text-slate-900 bg-slate-50/70 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 leading-relaxed resize-y disabled:opacity-50 break-words [overflow-wrap:anywhere]"
                   />
-                </div>
+                ) : (
+                  <div>
+                    <label
+                      htmlFor="student-form-response-input"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
+                    >
+                      Your Response <span className="text-rose-500">*</span>
+                    </label>
+                    <textarea
+                      id="student-form-response-input"
+                      rows={6}
+                      required
+                      value={responseDraft}
+                      onChange={(e) => setResponseDraft(e.target.value)}
+                      disabled={isSubmittingForm}
+                      placeholder="Type your response clearly here..."
+                      className="w-full min-h-[160px] p-3.5 sm:p-4 text-sm text-slate-900 bg-slate-50/70 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 leading-relaxed resize-y disabled:opacity-50 break-words [overflow-wrap:anywhere]"
+                    />
+                  </div>
+                )}
 
                 <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2.5">
                   {studentStatus.isSubmitted && (
@@ -607,6 +658,7 @@ export const TaskDashboardPage: React.FC = () => {
                         type="button"
                         onClick={() => {
                           setResponseDraft(studentStatus.responseText || '')
+                          setFormAnswersDraft(studentStatus.formAnswers || {})
                           setFormSubmitError(null)
                           setIsEditingResponse(false)
                         }}

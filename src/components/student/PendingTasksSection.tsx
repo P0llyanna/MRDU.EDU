@@ -6,37 +6,35 @@ import { formatAcademicDate } from '../../services/studentService'
 interface PendingTasksSectionProps {
   tasks: StudentTask[]
   onSelectTask: (taskId: string) => void
+  sectionRef?: React.RefObject<HTMLElement | null>
 }
 
 export const PendingTasksSection: React.FC<PendingTasksSectionProps> = ({
   tasks,
   onSelectTask,
+  sectionRef,
 }) => {
   return (
     <section
-      className="bg-white rounded-2xl border border-emerald-200/90 shadow-2xs overflow-hidden"
+      ref={sectionRef}
+      id="pending-tasks-section"
+      className="bg-white rounded-2xl border border-yellow-200/90 shadow-2xs overflow-hidden scroll-mt-20 sm:scroll-mt-24"
       data-purpose="combined-pending-tasks-section"
     >
       {/* Section Header */}
-      <div className="px-4 sm:px-5 py-3 bg-emerald-50/70 border-b border-emerald-100 flex items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-3 bg-yellow-50/80 border-b border-yellow-200/80 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center border border-emerald-200 shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-yellow-100 text-amber-800 flex items-center justify-center border border-yellow-300/80 shrink-0">
             <Clock className="w-3.5 h-3.5 stroke-[2.5]" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-xs sm:text-sm font-bold text-slate-900 uppercase tracking-wider truncate">
+            <h3 className="text-xs sm:text-sm font-bold text-amber-950 uppercase tracking-wider truncate">
               Pending Tasks
             </h3>
           </div>
         </div>
 
-        <span
-          className={`text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full border shrink-0 whitespace-nowrap ${
-            tasks.length === 0
-              ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-              : 'bg-amber-50 text-amber-800 border-amber-200'
-          }`}
-        >
+        <span className="text-[11px] sm:text-xs font-bold px-2.5 py-0.5 rounded-full border shrink-0 whitespace-nowrap bg-yellow-100 text-amber-900 border-yellow-300">
           {tasks.length === 0 ? '0 Pending' : `${tasks.length} Pending`}
         </span>
       </div>
@@ -44,9 +42,9 @@ export const PendingTasksSection: React.FC<PendingTasksSectionProps> = ({
       {/* Section Body */}
       <div className="p-3.5 sm:p-4">
         {tasks.length === 0 ? (
-          <div className="py-5 px-4 text-center bg-emerald-50/40 rounded-xl border border-dashed border-emerald-200 flex flex-col sm:flex-row items-center justify-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <p className="text-xs sm:text-sm font-semibold text-emerald-900">
+          <div className="py-5 px-4 text-center bg-yellow-50/40 rounded-xl border border-dashed border-yellow-200 flex flex-col sm:flex-row items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-amber-700 shrink-0" />
+            <p className="text-xs sm:text-sm font-semibold text-amber-950">
               You&apos;re all caught up! No pending tasks.
             </p>
           </div>
@@ -54,7 +52,7 @@ export const PendingTasksSection: React.FC<PendingTasksSectionProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3 max-h-[320px] overflow-y-auto pr-0.5">
             {tasks.map((task) => {
               const isGeneral = !task.subjectId
-              const categoryLabel = isGeneral ? 'General' : (task.subjectName || 'Subject')
+              const categoryLabel = isGeneral ? task.name : (task.subjectName || 'Subject')
               const isOverdue = task.status === 'overdue'
               const isDueSoon = task.status === 'due-soon'
 
@@ -74,42 +72,41 @@ export const PendingTasksSection: React.FC<PendingTasksSectionProps> = ({
                     isOverdue
                       ? 'bg-rose-50/40 border-rose-200/80 hover:border-rose-300'
                       : isDueSoon
-                      ? 'bg-amber-50/40 border-amber-200/80 hover:border-amber-300'
-                      : 'bg-slate-50/70 border-slate-200/80 hover:border-emerald-300 hover:bg-emerald-50/20'
+                      ? 'bg-amber-50/50 border-amber-200/80 hover:border-amber-300'
+                      : 'bg-yellow-50/40 border-yellow-200/80 hover:border-yellow-400 hover:bg-yellow-50/70'
                   }`}
                   title={`Open ${task.name}`}
                 >
                   <div className="space-y-1.5 min-w-0">
-                    {/* Title + Form Badge + Chevron */}
+                    {/* 1. Primary Heading: Subject Name or General + Chevron */}
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center flex-wrap gap-1.5 min-w-0">
-                        <h4 className="text-xs sm:text-sm font-bold text-slate-900 group-hover:text-emerald-700 transition-colors leading-snug break-words">
-                          {task.name}
-                        </h4>
-                        {task.responseType === 'form' && (
-                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 shrink-0">
-                            Form
-                          </span>
+                      <div className="flex items-start gap-1.5 min-w-0">
+                        {isGeneral ? (
+                          <FolderKanban className="w-4 h-4 text-indigo-500 shrink-0 mt-0.5" />
+                        ) : (
+                          <BookOpen className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                         )}
+                        <h4 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-amber-900 transition-colors leading-snug break-words min-w-0">
+                          {categoryLabel}
+                        </h4>
                       </div>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 transition-colors shrink-0 mt-0.5" />
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-amber-700 transition-colors shrink-0 mt-1" />
                     </div>
 
-                    {/* Subject / General Category */}
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 min-w-0">
-                      {isGeneral ? (
-                        <FolderKanban className="w-3 h-3 text-indigo-500 shrink-0" />
-                      ) : (
-                        <BookOpen className="w-3 h-3 text-emerald-600 shrink-0" />
-                      )}
-                      <span className="truncate">{categoryLabel}</span>
-                    </div>
+                    {/* 2. Secondary: Task Title (omitted for General tasks since task.name is the primary heading) */}
+                    {!isGeneral && (
+                      <div className="flex items-center flex-wrap gap-1.5 min-w-0">
+                        <span className="text-xs font-medium text-slate-700 leading-snug break-words">
+                          {task.name}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Due Date + Status */}
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/60">
-                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium truncate">
-                      <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-yellow-200/60">
+                    <span className="inline-flex items-center gap-1 text-[11px] text-amber-900/80 font-medium truncate">
+                      <Calendar className="w-3 h-3 text-amber-700/70 shrink-0" />
                       <span className="truncate">
                         {task.dueDate ? `Due: ${formatAcademicDate(task.dueDate)}` : 'No deadline'}
                       </span>
@@ -124,7 +121,7 @@ export const PendingTasksSection: React.FC<PendingTasksSectionProps> = ({
                         Due Soon
                       </span>
                     ) : (
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-100/80 text-amber-800 border border-amber-200 shrink-0">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-yellow-100 text-amber-900 border border-yellow-300 shrink-0">
                         Pending
                       </span>
                     )}

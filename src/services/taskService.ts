@@ -70,8 +70,16 @@ export function mapRowToTask(row: any): Task {
     assignedTo: getSubmitTo(row.assigned_to),
     subjectId: row.subject_id || null,
     subjectName: row.subjects?.name || null,
+    departmentId: row.department_id || null,
+    yearId: row.year_id || null,
+    createdByRole: row.created_by_role || 'cr',
+    createdByAdminId: row.created_by_admin_id || null,
     classId,
     classIds,
+    taskGroupId: row.task_group_id || null,
+    responseType: row.response_type === 'form' ? 'form' : 'grid',
+    formInstructions: row.form_instructions ?? null,
+    formSchema: Array.isArray(row.form_schema) ? row.form_schema : null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -106,14 +114,19 @@ export function doesTaskMatchClass(
   return false
 }
 
-export function mapRowToSubmission(row: TaskSubmissionRow): TaskSubmission {
+export function mapRowToSubmission(row: TaskSubmissionRow & Record<string, any>): TaskSubmission {
   return {
     id: row.id,
     taskId: row.task_id,
     rollNumber: formatRollNumber(row.roll_number),
+    classId: row.class_id ?? '',
     status: row.status,
     submitted: row.submitted,
     submissionDate: row.submission_date,
+    responseText: row.response_text ?? null,
+    formAnswers: row.form_answers ?? null,
+    formEvaluation: row.form_evaluation ?? null,
+    respondedAt: row.responded_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -222,6 +235,7 @@ export const taskService = {
       assignedTo?: string | null
       responseType?: 'grid' | 'form'
       formInstructions?: string | null
+      formQuestions?: import('../types').FormQuestion[] | null
     }
   ): Promise<Task> {
     const updated = await taskApiService.updateTask(taskId, updates)

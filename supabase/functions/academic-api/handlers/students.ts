@@ -352,3 +352,93 @@ export async function handleUnassignStudentsFromClass(
   await invalidateCache({ epochs: [cacheKeys.globalEpoch()] })
   return jsonResponse({ success: true })
 }
+
+export async function handleBulkUpdateStudentNames(
+  supabaseAdmin: SupabaseClient,
+  ctx: AcademicCallerContext,
+  departmentId: string,
+  yearId: string,
+  entries: Array<{ studentId: string; name: string }>
+): Promise<Response> {
+  if (!ctx.isAdmin) return errorResponse('Unauthorized: Administrator privileges required.', 403)
+  if (!departmentId || !yearId) {
+    return errorResponse('Department ID and Year ID are required.', 400)
+  }
+  if (!Array.isArray(entries) || entries.length === 0) {
+    return jsonResponse({ success: true, updated: [], failed: [] })
+  }
+
+  const { data: existingRows, error: fetchErr } = await supabaseAdmin
+    .from('students')
+    .select('id, roll_number, class_id')
+    .eq('department_id', departmentId)
+    .eq('year_id', yearId)
+
+  if (fetchErr) {
+    return errorResponse(`Failed to load target students: ${fetchErr.message}`, 500)
+  }
+
+  const existingById = new Map<string, { id: string; roll_number: string; class_id: string | null }>()
+  for (const row of existingRows || []) {
+    existingById.set(String(row.id), row)
+  }
+
+  const updated: any[] = []
+  const failed: Array<{ studentId: string; error: string }> = []
+  const cacheKeysToInvalidate = new Set<string>([
+    cacheKeys.studentsByDept(departmentId),
+    cacheKeys.studentsByDeptYear(departmentId, yearId),
+  ])
+
+  const now = new Date().toISOString()
+  const chunkSize = 25
+
+  for (let i = 0; i < entries.length; i += chunkSize) {
+    const slice = entries.slice(i, i + chunkSize)
+    const results = await Promise.all(
+      slice.map(async (entry) => {
+        const sid = String(entry.studentId || '').trim()
+        const cleanName = String(entry.name || '').trim()
+        const existing = existingById.get(sid)
+        if (!existing) {
+          return { ok: false as const, studentId: sid, error: 'Student not found in this department and year.' }
+        }
+        const { data, error } = await supabaseAdmin
+          .from('students')
+          .update({ name: cleanName, updated_at: now })
+          .eq('id', sid)
+          .eq('department_id', departmentId)
+          .eq('year_id', yearId)
+          .select()
+          .single()
+
+        if (error || !data) {
+          return { ok: false as const, studentId: sid, error: error?.message || 'Database update failed.' }
+        }
+        return { ok: true as const, data, existing }
+      })
+    )
+
+    for (const res of results) {
+      if (res.ok) {
+        updated.push(mapStudent(res.data))
+        if (res.existing.roll_number) {
+          cacheKeysToInvalidate.add(cacheKeys.studentDashboard(res.existing.roll_number))
+        }
+        if (res.existing.class_id) {
+          cacheKeysToInvalidate.add(cacheKeys.studentsForClass(departmentId, res.existing.class_id))
+        }
+      } else {
+        failed.push({ studentId: res.studentId, error: res.error })
+      }
+    }
+  }
+
+  await invalidateCache({ keys: Array.from(cacheKeysToInvalidate) })
+
+  return jsonResponse({
+    success: true,
+    updated,
+    failed,
+  })
+}

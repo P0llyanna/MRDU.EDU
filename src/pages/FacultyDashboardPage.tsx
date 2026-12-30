@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { supabase } from '../services/supabase'
 import type { RealtimePostgresChangesPayload } from '@supabase/supabase-js'
@@ -7,6 +7,8 @@ import type { Database } from '../types/database'
 import { facultyService } from '../services/facultyService'
 import { notificationService } from '../services/notificationService'
 import { taskService, mapRowToTask, mapRowToSubmission, doesTaskMatchClass } from '../services/taskService'
+import { taskApiService } from '../services/api/taskApiService'
+import { AdminTaskReportView } from '../components/admin/AdminTaskReportView'
 import { departmentStudentService } from '../services/departmentStudentService'
 import { departmentClassService } from '../services/departmentClassService'
 import { StudentCircleButton } from '../components/StudentCircleButton'
@@ -24,7 +26,7 @@ import { getGridRollNumber, sortStudentsByRollNumberGridOrder, formatRollNumber 
 import { getSubmitTo } from '../utils/submitTo'
 import type { FacultyDashboardData } from '../types/faculty'
 import type { AppNotification } from '../types/notifications'
-import type { Task, TaskSubmission, DepartmentStudent, Student } from '../types'
+import type { AdminTaskListItem, Task, TaskSubmission, DepartmentStudent, Student } from '../types'
 import mrLogo from '../assets/MRlogo.png'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
@@ -56,21 +58,34 @@ import {
   Copy,
   Download,
   Menu,
+  RefreshCw,
 } from 'lucide-react'
 import { formatDisplayDate, formatDateDDMMYYYY, getCurrentDateFormatted } from '../utils/date'
 import { copyFormTaskTSV, downloadFormTaskExcel } from '../utils/excelExport'
+import { FormBuilder, validateFormQuestions } from '../components/FormBuilder'
+import type { FormQuestion } from '../types'
+import {
+  createDraftId,
+  loadFormBuilderDraft,
+  saveFormBuilderDraft,
+} from '../utils/formBuilderDraft'
 
-type FacultyNavSection = 'subject-tasks' | 'take-attendance' | 'fetch-attendance'
+type FacultyNavSection = 'subject-tasks' | 'shared-reports' | 'take-attendance' | 'fetch-attendance'
 
 export const FacultyDashboardPage: React.FC = () => {
   const { user, facultyProfile, signOut } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
 
   // Authorized Dashboard Data
   const [dashboardData, setDashboardData] = useState<FacultyDashboardData | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [activeSection, setActiveSection] = useState<FacultyNavSection>('subject-tasks')
+  const [sharedTasks, setSharedTasks] = useState<AdminTaskListItem[]>([])
+  const [isLoadingSharedTasks, setIsLoadingSharedTasks] = useState<boolean>(false)
+  const [selectedSharedTaskId, setSelectedSharedTaskId] = useState<string | null>(null)
+  const [sharedTaskSearch, setSharedTaskSearch] = useState<string>('')
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
   useBodyScrollLock(isMobileSidebarOpen)
 
@@ -208,6 +223,7 @@ export const FacultyDashboardPage: React.FC = () => {
   const [taskDescription, setTaskDescription] = useState<string>('')
   const [taskResponseType, setTaskResponseType] = useState<'grid' | 'form'>('grid')
   const [taskFormInstructions, setTaskFormInstructions] = useState<string>('')
+  const [taskFormQuestions, setTaskFormQuestions] = useState<FormQuestion[]>([])
   const [taskDueDate, setTaskDueDate] = useState<string>(getCurrentDateFormatted())
   const [isAllClassesForTask, setIsAllClassesForTask] = useState<boolean>(true)
   const [selectedClassIdsForTask, setSelectedClassIdsForTask] = useState<string[]>([])
@@ -232,6 +248,26 @@ export const FacultyDashboardPage: React.FC = () => {
       if (!silent) setIsLoadingNotifications(false)
     }
   }, [facultyProfile?.id])
+
+  const loadSharedTasks = useCallback(async () => {
+    if (!facultyProfile?.id) return
+    try {
+      setIsLoadingSharedTasks(true)
+      const list = await taskApiService.getFacultySharedTasks()
+      setSharedTasks(list)
+      setSelectedSharedTaskId((prev) => (prev && list.some((t) => t.id === prev) ? prev : null))
+    } catch (err) {
+      console.warn('Failed to load shared task reports:', err)
+    } finally {
+      setIsLoadingSharedTasks(false)
+    }
+  }, [facultyProfile?.id])
+
+  useEffect(() => {
+    if (facultyProfile?.id) {
+      loadSharedTasks()
+    }
+  }, [facultyProfile?.id, loadSharedTasks])
 
   useEffect(() => {
     if (!facultyProfile?.id) return
@@ -1328,6 +1364,74 @@ export const FacultyDashboardPage: React.FC = () => {
     })
   }
 
+  const handleSwitchToFormBuilder = () => {
+    const selectedIdSet = new Set(selectedClassIdsForTask)
+    const targetClasses = isAllClassesForTask
+      ? eligibleClassesForTask
+      : eligibleClassesForTask.filter((c) => selectedIdSet.has(c.id))
+
+    const deptName = dashboardData?.departments.find((d) => d.id === selectedDeptId)?.name
+    const yrName = availableYears.find((y) => y.id === selectedYearId)?.name
+    const subjObj = availableSubjects.find((s) => s.id === selectedSubjectId)
+
+    const existingDraft = loadFormBuilderDraft()
+    saveFormBuilderDraft({
+      id: existingDraft?.role === 'faculty' ? existingDraft.id : createDraftId(),
+      role: 'faculty',
+      returnPath: `${window.location.pathname}${window.location.search}`,
+      name: taskName,
+      description: taskDescription,
+      dueDate: taskDueDate,
+      assignedTo: facultyProfile?.name?.trim() || '',
+      subjectId: selectedSubjectId || '',
+      subjectLabel: subjObj
+        ? `${subjObj.name}${subjObj.code ? ` (${subjObj.code})` : ''}`
+        : undefined,
+      departmentId: selectedDeptId || undefined,
+      departmentName: deptName,
+      yearId: selectedYearId || undefined,
+      yearName: yrName,
+      classIds: targetClasses.map((c) => c.id),
+      classTargets: targetClasses.map((c) => ({ id: c.id, name: c.name })),
+      isAllClasses: isAllClassesForTask,
+      userId: user?.id || facultyProfile?.userId || '',
+      formInstructions: existingDraft?.role === 'faculty' ? existingDraft.formInstructions : '',
+      formQuestions: existingDraft?.role === 'faculty' ? existingDraft.formQuestions : [],
+      reopenModalOnReturn: false,
+      updatedAt: Date.now(),
+    })
+
+    setIsCreateTaskModalOpen(false)
+    navigate('/form-builder')
+  }
+
+  useEffect(() => {
+    const draft = loadFormBuilderDraft()
+    if (draft?.role === 'faculty' && draft.reopenModalOnReturn) {
+      setTaskName(draft.name || '')
+      setTaskDescription(draft.description || '')
+      if (draft.dueDate) setTaskDueDate(draft.dueDate)
+      setIsAllClassesForTask(Boolean(draft.isAllClasses))
+      setSelectedClassIdsForTask(draft.classIds || [])
+      setTaskResponseType('grid')
+      setIsCreateTaskModalOpen(true)
+      saveFormBuilderDraft({ ...draft, reopenModalOnReturn: false })
+    }
+
+    try {
+      const rawSuccess = sessionStorage.getItem('seer_form_builder_success')
+      if (rawSuccess) {
+        const parsed = JSON.parse(rawSuccess) as { role?: string; message?: string }
+        if (parsed.role === 'faculty' && parsed.message) {
+          setToastMessage({ type: 'success', text: parsed.message })
+          sessionStorage.removeItem('seer_form_builder_success')
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
   // Handle Create Task for this subject and selected classes
   const handleCreateTaskSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -1337,9 +1441,17 @@ export const FacultyDashboardPage: React.FC = () => {
       setCreateTaskError('Task name is required.')
       return
     }
-    if (taskResponseType === 'form' && !taskFormInstructions.trim()) {
-      setCreateTaskError('Form Instructions are required when Response Type is Form.')
-      return
+    if (taskResponseType === 'form') {
+      if (taskFormQuestions.length > 0) {
+        const qErr = validateFormQuestions(taskFormQuestions)
+        if (qErr) {
+          setCreateTaskError(qErr)
+          return
+        }
+      } else if (!taskFormInstructions.trim()) {
+        setCreateTaskError('Please add at least one form question or enter Form Instructions.')
+        return
+      }
     }
     if (!selectedSubjectId) {
       setCreateTaskError('Please select a subject first.')
@@ -1394,7 +1506,8 @@ export const FacultyDashboardPage: React.FC = () => {
             classIds: [targetClass.id, targetClass.name],
             taskGroupId,
             responseType: taskResponseType,
-            formInstructions: taskResponseType === 'form' ? taskFormInstructions.trim() : null,
+            formInstructions: taskResponseType === 'form' ? (taskFormInstructions.trim() || null) : null,
+            formQuestions: taskResponseType === 'form' && taskFormQuestions.length > 0 ? taskFormQuestions : null,
           },
           user?.id || facultyProfile?.userId || ''
         )
@@ -1412,6 +1525,7 @@ export const FacultyDashboardPage: React.FC = () => {
       setTaskDescription('')
       setTaskResponseType('grid')
       setTaskFormInstructions('')
+      setTaskFormQuestions([])
       setTaskDueDate(getCurrentDateFormatted())
       setIsAllClassesForTask(true)
       setSelectedClassIdsForTask([])
@@ -1526,6 +1640,12 @@ export const FacultyDashboardPage: React.FC = () => {
         badge: tasks.length,
       },
       {
+        id: 'shared-reports',
+        label: 'Shared Reports',
+        icon: <FileSpreadsheet className="w-4 h-4 shrink-0" />,
+        badge: sharedTasks.length,
+      },
+      {
         id: 'take-attendance',
         label: 'Take Attendance',
         icon: <ClipboardCheck className="w-4 h-4 shrink-0" />,
@@ -1574,6 +1694,10 @@ export const FacultyDashboardPage: React.FC = () => {
                 if (item.id !== activeSection) {
                   setSelectedTaskId(null)
                   setSelectedStudentForDetail(null)
+                  setSelectedSharedTaskId(null)
+                }
+                if (item.id === 'shared-reports') {
+                  loadSharedTasks()
                 }
                 setActiveSection(item.id)
                 setIsMobileSidebarOpen(false)
@@ -1721,7 +1845,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
           {/* Take Attendance / Fetch Attendance (kept mounted so locks & realtime sync persist across tab switches) */}
           {facultyProfile?.id && (
-            <div className={activeSection === 'subject-tasks' ? 'hidden' : undefined}>
+            <div className={activeSection === 'take-attendance' || activeSection === 'fetch-attendance' ? undefined : 'hidden'}>
               <FacultyAttendanceManager
                 facultyId={facultyProfile.id}
                 facultyName={facultyProfile.name}
@@ -1730,6 +1854,160 @@ export const FacultyDashboardPage: React.FC = () => {
                 isActive={activeSection === 'take-attendance' || activeSection === 'fetch-attendance'}
               />
             </div>
+          )}
+
+          {/* Shared Combined Task Reports Section (Admin-granted access) */}
+          {activeSection === 'shared-reports' && (
+            selectedSharedTaskId ? (
+              <AdminTaskReportView
+                taskId={selectedSharedTaskId}
+                isAdmin={false}
+                backLabel="Back to Shared Reports"
+                onBack={() => {
+                  setSelectedSharedTaskId(null)
+                  loadSharedTasks()
+                }}
+              />
+            ) : (
+              <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+                <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-bold text-slate-900">Shared Combined Task Reports</h2>
+                      <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                        {sharedTasks.length} Shared
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Tasks explicitly shared with your account by Admin. View submission statuses across all assigned sections and download multi-sheet Excel workbooks.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <div className="relative min-w-[200px]">
+                      <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={sharedTaskSearch}
+                        onChange={(e) => setSharedTaskSearch(e.target.value)}
+                        placeholder="Search shared tasks..."
+                        className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={loadSharedTasks}
+                      className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      title="Refresh shared reports"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${isLoadingSharedTasks ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {isLoadingSharedTasks && sharedTasks.length === 0 ? (
+                  <div className="p-12 flex items-center justify-center gap-2 text-sm text-slate-500">
+                    <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
+                    <span>Loading shared reports...</span>
+                  </div>
+                ) : sharedTasks.length === 0 ? (
+                  <div className="p-12 text-center space-y-2.5">
+                    <FileSpreadsheet className="w-10 h-10 text-slate-300 mx-auto" />
+                    <p className="text-sm font-semibold text-slate-700">No shared task reports</p>
+                    <p className="text-xs text-slate-500 max-w-md mx-auto">
+                      When an Admin grants your faculty account access to a task&apos;s combined Excel report, it will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100">
+                    {sharedTasks
+                      .filter((t) => {
+                        const q = sharedTaskSearch.trim().toLowerCase()
+                        if (!q) return true
+                        return (
+                          t.name.toLowerCase().includes(q) ||
+                          (t.departmentName || '').toLowerCase().includes(q) ||
+                          (t.yearName || '').toLowerCase().includes(q) ||
+                          t.assignedClasses.some((c) => c.name.toLowerCase().includes(q))
+                        )
+                      })
+                      .map((task) => {
+                        const isForm = task.responseType === 'form'
+                        const pct =
+                          task.totalStudents > 0
+                            ? Math.round((task.submittedCount / task.totalStudents) * 100)
+                            : 0
+                        return (
+                          <div
+                            key={task.id}
+                            className="p-4 sm:p-5 hover:bg-slate-50/70 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                          >
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSharedTaskId(task.id)}
+                                  className="text-sm font-bold text-slate-900 hover:text-emerald-700 text-left cursor-pointer"
+                                >
+                                  {task.name}
+                                </button>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                    isForm
+                                      ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  }`}
+                                >
+                                  {isForm ? 'Form' : 'Grid'}
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                                {task.departmentName && (
+                                  <span className="font-semibold text-slate-700">{task.departmentName}</span>
+                                )}
+                                {task.yearName && <span>• {task.yearName}</span>}
+                                {task.dueDate && (
+                                  <span>• Due {formatDateDDMMYYYY(task.dueDate, '—')}</span>
+                                )}
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {task.assignedClasses.map((cls) => (
+                                  <span
+                                    key={cls.id}
+                                    className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                                  >
+                                    {cls.name}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-3 shrink-0">
+                              <div className="text-right">
+                                <p className="text-xs font-bold text-slate-900">
+                                  {task.submittedCount} / {task.totalStudents} Submitted
+                                </p>
+                                <p className="text-[11px] text-slate-500">{pct}% completed</p>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => setSelectedSharedTaskId(task.id)}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                              >
+                                <FileSpreadsheet className="w-3.5 h-3.5" />
+                                <span>View Report &amp; Excel</span>
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                  </div>
+                )}
+              </section>
+            )
           )}
 
           {/* Subject Tasks Section */}
@@ -2013,17 +2291,31 @@ export const FacultyDashboardPage: React.FC = () => {
                                   : 'bg-slate-50/70 hover:bg-slate-100 border-slate-200 text-slate-700'
                                 }`}
                             >
-                              <div className="flex items-center gap-2">
-                                <span className={`text-xs font-bold truncate max-w-[200px] ${isSelected ? 'text-emerald-950' : 'text-slate-800'}`}>
-                                  {t.name}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className={`text-sm font-bold leading-snug break-words ${isSelected ? 'text-emerald-950' : 'text-slate-900'}`}>
+                                  {currentSubject.name}
                                 </span>
                                 <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isSelected
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${isSelected
                                       ? 'bg-emerald-600 text-white'
                                       : 'bg-slate-200 text-slate-700'
                                     }`}
                                 >
                                   {taskSubs}/{students.length}
+                                </span>
+                              </div>
+                              <div className="flex items-center flex-wrap gap-1.5 mt-1">
+                                <span className={`text-xs font-medium leading-snug break-words max-w-[200px] ${isSelected ? 'text-emerald-900' : 'text-slate-700'}`}>
+                                  {t.name}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                                    t.responseType === 'form'
+                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                      : 'bg-slate-100 text-slate-700 border-slate-200'
+                                  }`}
+                                >
+                                  {t.responseType === 'form' ? 'Form' : 'Grid'}
                                 </span>
                               </div>
                               <div className="flex items-center gap-2 text-[10px] text-slate-400 mt-1">
@@ -2474,6 +2766,8 @@ export const FacultyDashboardPage: React.FC = () => {
                               submitted: isSubmitted,
                               submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
                               responseText: isSubmitted ? sub?.responseText ?? null : null,
+                              formAnswers: isSubmitted ? sub?.formAnswers ?? null : null,
+                              formEvaluation: isSubmitted ? sub?.formEvaluation ?? null : null,
                               respondedAt: isSubmitted ? sub?.respondedAt ?? null : null,
                               classId: std.classId || null,
                               createdAt: '',
@@ -2500,6 +2794,7 @@ export const FacultyDashboardPage: React.FC = () => {
                               setIsExportingExcel(true)
                               await downloadFormTaskExcel({
                                 taskName: currentActiveTask.name,
+                                task: currentActiveTask,
                                 className: currentClass?.name || null,
                                 filter: excelStatusFilter,
                                 students: displayedExcelStudents,
@@ -2521,7 +2816,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
                           const handleFacultyExcelCopy = async () => {
                             try {
-                              await copyFormTaskTSV(displayedExcelStudents)
+                              await copyFormTaskTSV(displayedExcelStudents, currentActiveTask)
                               setExcelCopyStatus('copied')
                               setToastMessage({
                                 type: 'success',
@@ -2680,7 +2975,56 @@ export const FacultyDashboardPage: React.FC = () => {
                                       </td>
                                       {isFormTask ? (
                                         <td className="py-3 px-4 text-slate-800 whitespace-normal align-top min-w-[280px] max-w-lg">
-                                          {isSubmitted && studentObj.responseText ? (
+                                          {isSubmitted &&
+                                          Array.isArray(currentActiveTask.formSchema) &&
+                                          currentActiveTask.formSchema.length > 0 &&
+                                          studentObj.formAnswers ? (
+                                            <div className="space-y-1">
+                                              {studentObj.formEvaluation &&
+                                                studentObj.formEvaluation.gradedCount > 0 && (
+                                                  <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px] mb-1">
+                                                    Score: {studentObj.formEvaluation.totalScore}/
+                                                    {studentObj.formEvaluation.maxScore}
+                                                  </div>
+                                                )}
+                                              {currentActiveTask.formSchema.map((q) => {
+                                                const ans = studentObj.formAnswers?.[q.id]
+                                                const qEval =
+                                                  studentObj.formEvaluation?.results?.[q.id]
+                                                const val =
+                                                  q.type === 'text'
+                                                    ? ans?.textAnswer || '—'
+                                                    : ans?.selectedOptionLabels?.join(', ') || '—'
+                                                const conds = Object.values(
+                                                  ans?.conditionalTexts || {}
+                                                )
+                                                return (
+                                                  <div key={q.id} className="text-[11px] leading-snug">
+                                                    <span className="font-semibold text-slate-600">
+                                                      {q.prompt}:{' '}
+                                                    </span>
+                                                    <span className="text-slate-900">{val}</span>
+                                                    {qEval && (
+                                                      <span
+                                                        className={`ml-1 font-bold ${
+                                                          qEval.isCorrect
+                                                            ? 'text-emerald-700'
+                                                            : 'text-rose-600'
+                                                        }`}
+                                                      >
+                                                        ({qEval.isCorrect ? 'Correct' : 'Incorrect'})
+                                                      </span>
+                                                    )}
+                                                    {conds.map((c, cIdx) => (
+                                                      <div key={cIdx} className="text-slate-500 pl-2">
+                                                        ↳ {c.promptLabel}: {c.text}
+                                                      </div>
+                                                    ))}
+                                                  </div>
+                                                )
+                                              })}
+                                            </div>
+                                          ) : isSubmitted && studentObj.responseText ? (
                                             <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                                               {studentObj.responseText}
                                             </div>
@@ -2946,7 +3290,7 @@ export const FacultyDashboardPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTaskResponseType('form')}
+                    onClick={handleSwitchToFormBuilder}
                     className={`flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
                       taskResponseType === 'form'
                         ? 'bg-emerald-50 border-emerald-500 text-emerald-900 ring-1 ring-emerald-500/30'
@@ -2963,19 +3307,25 @@ export const FacultyDashboardPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Form Instructions (Required when Form is selected) */}
+              {/* Form Instructions & Builder (When Form is selected) */}
               {taskResponseType === 'form' && (
-                <div>
-                  <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
-                    Form Instructions <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={taskFormInstructions}
-                    onChange={(e) => setTaskFormInstructions(e.target.value)}
-                    placeholder="Explain what students must describe in their response..."
-                    className="w-full px-3 py-2 bg-emerald-50/40 border border-emerald-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                <div className="space-y-3">
+                  <div>
+                    <label className="block font-bold uppercase tracking-wider text-slate-700 mb-1">
+                      Form Instructions {taskFormQuestions.length === 0 && <span className="text-rose-500">*</span>}
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={taskFormInstructions}
+                      onChange={(e) => setTaskFormInstructions(e.target.value)}
+                      placeholder="Explain what students must describe in their response..."
+                      className="w-full px-3 py-2 bg-emerald-50/40 border border-emerald-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <FormBuilder
+                    questions={taskFormQuestions}
+                    onChange={setTaskFormQuestions}
+                    disabled={isSubmittingTask}
                   />
                 </div>
               )}

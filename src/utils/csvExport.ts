@@ -27,14 +27,22 @@ export function sanitizeFileName(name: string): string {
  * 91,02/10/2026
  * 92,
  */
+function escapeCSVField(value: string): string {
+  if (/[,"\n\r]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`
+  }
+  return value
+}
+
 export function generateTaskCSV(students: Student[]): string {
-  const header = 'Roll Number,Submitted On'
+  const header = 'Roll Number,Student Name,Submitted On'
   const rows = students.map((student) => {
     const formattedDate =
       student.submitted && student.submissionDate
         ? formatDateDDMMYYYY(student.submissionDate, '')
         : ''
-    return `${student.rollNumber},${formattedDate}`
+    const studentName = student.name?.trim() || '—'
+    return `${escapeCSVField(String(student.rollNumber))},${escapeCSVField(studentName)},${escapeCSVField(formattedDate)}`
   })
 
   return [header, ...rows].join('\r\n')

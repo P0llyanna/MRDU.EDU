@@ -327,4 +327,21 @@ export const departmentStudentService = {
 
     return academicApiService.updateStudent(departmentId, studentId, updates)
   },
+
+  /**
+   * Bulk-updates student names for a specific department and academic year via `academic-api`.
+   */
+  async bulkUpdateStudentNames(
+    departmentId: string,
+    yearId: string,
+    entries: Array<{ studentId: string; name: string }>
+  ): Promise<{ updated: DepartmentStudent[]; failed: Array<{ studentId: string; error: string }> }> {
+    if (!departmentId || !yearId) {
+      throw new Error('Department ID and Year ID are required.')
+    }
+    if (!entries.length) {
+      return { updated: [], failed: [] }
+    }
+    return academicApiService.bulkUpdateStudentNames(departmentId, yearId, entries)
+  },
 }

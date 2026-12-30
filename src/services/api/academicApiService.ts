@@ -277,6 +277,26 @@ export const academicApiService = {
     return res.data
   },
 
+  async bulkUpdateStudentNames(
+    departmentId: string,
+    yearId: string,
+    entries: Array<{ studentId: string; name: string }>
+  ): Promise<{ updated: DepartmentStudent[]; failed: Array<{ studentId: string; error: string }> }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      updated: DepartmentStudent[]
+      failed: Array<{ studentId: string; error: string }>
+    }>('academic-api', 'bulk-update-student-names', {
+      departmentId,
+      yearId,
+      entries,
+    })
+    return {
+      updated: res.updated || [],
+      failed: res.failed || [],
+    }
+  },
+
   async deleteStudent(departmentId: string, studentId: string): Promise<void> {
     await invokeEdgeApi('academic-api', 'delete-student', { departmentId, studentId })
   },

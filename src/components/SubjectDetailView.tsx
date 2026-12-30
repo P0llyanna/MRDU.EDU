@@ -201,10 +201,26 @@ export const SubjectDetailView: React.FC<SubjectDetailViewProps> = ({
                   <div>
                     {/* Header */}
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <h4 className="text-base font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
-                          {task.name}
+                      <div className="min-w-0">
+                        <h4 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-emerald-700 transition-colors leading-snug break-words">
+                          {isGeneral ? task.name : (subject?.name || task.subjectName || 'Subject')}
                         </h4>
+                        <div className="flex items-center flex-wrap gap-1.5 mt-1 min-w-0">
+                          {!isGeneral && (
+                            <span className="text-xs sm:text-sm font-medium text-slate-700 leading-snug break-words">
+                              {task.name}
+                            </span>
+                          )}
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border shrink-0 ${
+                              task.responseType === 'form'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {task.responseType === 'form' ? 'Form' : 'Grid'}
+                          </span>
+                        </div>
                         {task.description && (
                           <p className="text-xs text-slate-500 mt-1 line-clamp-2 whitespace-pre-line break-words">
                             {task.description}

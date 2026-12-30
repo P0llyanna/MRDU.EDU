@@ -17,6 +17,8 @@ export interface Student {
   submitted: boolean;
   submissionDate: string | null; // Format: YYYY-MM-DD
   responseText?: string | null;
+  formAnswers?: StudentFormAnswers | null;
+  formEvaluation?: FormEvaluationSummary | null;
   respondedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -106,20 +108,102 @@ export interface Subject {
 
 export type TaskResponseType = 'grid' | 'form';
 
+export type FormQuestionType =
+  | 'single_choice'
+  | 'multiple_choice'
+  | 'text'
+  | 'single_choice_graded'
+  | 'multiple_choice_graded';
+
+export interface ConditionalTextConfig {
+  enabled: boolean;
+  label: string;
+  required: boolean;
+}
+
+export interface FormQuestionOption {
+  id: string;
+  label: string;
+  isCorrect?: boolean;
+  conditionalText?: ConditionalTextConfig;
+}
+
+export interface FormQuestion {
+  id: string;
+  type: FormQuestionType;
+  prompt: string;
+  description?: string;
+  required: boolean;
+  multiline?: boolean;
+  marks?: number;
+  options?: FormQuestionOption[];
+}
+
+export interface FormAnswerKeyEntry {
+  questionId: string;
+  type: 'single_choice_graded' | 'multiple_choice_graded';
+  correctOptionIds: string[];
+  marks: number;
+}
+
+export type FormAnswerKeys = Record<string, FormAnswerKeyEntry>;
+
+export interface StudentQuestionAnswer {
+  questionId: string;
+  questionPrompt: string;
+  questionType: FormQuestionType;
+  selectedOptionIds?: string[];
+  selectedOptionLabels?: string[];
+  textAnswer?: string;
+  conditionalTexts?: Record<
+    string,
+    {
+      optionLabel: string;
+      promptLabel: string;
+      text: string;
+    }
+  >;
+}
+
+export type StudentFormAnswers = Record<string, StudentQuestionAnswer>;
+
+export interface QuestionEvaluationResult {
+  questionId: string;
+  isCorrect: boolean;
+  earnedMarks: number;
+  maxMarks: number;
+  selectedOptionIds: string[];
+  correctOptionIds?: string[];
+}
+
+export interface FormEvaluationSummary {
+  totalScore: number;
+  maxScore: number;
+  correctCount: number;
+  gradedCount: number;
+  results: Record<string, QuestionEvaluationResult>;
+}
+
 export interface Task {
   id: string;
-  crId: string;
+  crId: string | null;
   name: string;
   description: string | null;
   dueDate: string | null; // Format: YYYY-MM-DD
   assignedTo?: string | null;
   subjectId?: string | null;
   subjectName?: string | null;
+  departmentId?: string | null;
+  yearId?: string | null;
+  createdByRole?: 'admin' | 'faculty' | 'cr';
+  createdByAdminId?: string | null;
   classId?: string | null;
   classIds?: string[];
   taskGroupId?: string | null;
   responseType?: TaskResponseType;
   formInstructions?: string | null;
+  formSchema?: FormQuestion[] | null;
+  formAnswerKeys?: FormAnswerKeys | null;
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;
@@ -133,10 +217,13 @@ export interface TaskSubmission {
   id: string;
   taskId: string;
   rollNumber: number | string;
+  classId?: string;
   status: string; // 'completed' | 'pending'
   submitted: boolean;
   submissionDate: string | null;
   responseText?: string | null;
+  formAnswers?: StudentFormAnswers | null;
+  formEvaluation?: FormEvaluationSummary | null;
   respondedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -148,11 +235,63 @@ export interface CreateTaskInput {
   dueDate?: string | null;
   subjectId?: string | null;
   assignedTo?: string | null;
+  departmentId?: string | null;
+  yearId?: string | null;
   classId?: string | null;
   classIds?: string[];
   taskGroupId?: string | null;
   responseType?: TaskResponseType;
   formInstructions?: string | null;
+  formQuestions?: FormQuestion[] | null;
+  facultyAccessIds?: string[];
+}
+
+export interface AdminTaskListItem extends Task {
+  departmentName?: string | null;
+  yearName?: string | null;
+  assignedClasses: Array<{ id: string; name: string; studentCount: number }>;
+  totalStudents: number;
+  submittedCount: number;
+  grantedFacultyIds?: string[];
+}
+
+export interface AdminTaskReportStudent {
+  id: string;
+  classId: string;
+  className: string;
+  rollNumber: string;
+  name: string | null;
+  submitted: boolean;
+  submissionDate: string | null;
+  responseText: string | null;
+  formAnswers: StudentFormAnswers | null;
+  formEvaluation: FormEvaluationSummary | null;
+  respondedAt: string | null;
+}
+
+export interface AdminTaskReportSection {
+  classId: string;
+  className: string;
+  totalStudents: number;
+  submittedCount: number;
+  pendingCount: number;
+  completionPercentage: number;
+  students: AdminTaskReportStudent[];
+}
+
+export interface AdminTaskReportData {
+  task: Task;
+  departmentName: string | null;
+  yearName: string | null;
+  grantedFacultyIds?: string[];
+  summary: {
+    totalStudents: number;
+    submittedCount: number;
+    pendingCount: number;
+    completionPercentage: number;
+    sectionCount: number;
+  };
+  sections: AdminTaskReportSection[];
 }
 
 export interface TaskOverviewStats {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Loader2,
@@ -288,9 +288,21 @@ export const StudentDashboardPage: React.FC = () => {
     }
   }, [dashboardData, searchQuery, activeFilter])
 
+  const pendingSectionRef = useRef<HTMLElement | null>(null)
+  const subjectsSectionRef = useRef<HTMLElement | null>(null)
+
+  const scrollToSection = useCallback((ref: React.RefObject<HTMLElement | null>) => {
+    ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+
   const pendingTasks = useMemo(() => {
     if (!dashboardData?.allTasks) return []
     return dashboardData.allTasks.filter((t) => !t.isSubmitted)
+  }, [dashboardData])
+
+  const urgentTasks = useMemo(() => {
+    if (!dashboardData?.allTasks) return []
+    return dashboardData.allTasks.filter((t) => !t.isSubmitted && t.status === 'due-soon')
   }, [dashboardData])
 
   // Loading State
@@ -499,13 +511,23 @@ export const StudentDashboardPage: React.FC = () => {
             </div>
           </section>
 
-          {/* 4 Summary Metric Cards */}
-          <StudentStats stats={stats} />
+          {/* 3 Summary Metric Cards */}
+          <StudentStats
+            stats={stats}
+            urgentTasks={urgentTasks}
+            onScrollToSubjects={() => {
+              setActiveFilter('submitted')
+              scrollToSection(subjectsSectionRef)
+            }}
+            onScrollToPending={() => scrollToSection(pendingSectionRef)}
+            onSelectTask={handleSelectTask}
+          />
 
           {/* Combined Pending Tasks Section */}
           <PendingTasksSection
             tasks={pendingTasks}
             onSelectTask={handleSelectTask}
+            sectionRef={pendingSectionRef}
           />
 
           {/* Filter Bar and Status Legend */}
@@ -540,7 +562,7 @@ export const StudentDashboardPage: React.FC = () => {
           ) : (
             <div className="space-y-6">
               {/* SECTION 1: SUBJECTS */}
-              <section className="space-y-3.5" data-purpose="subjects-section">
+              <section ref={subjectsSectionRef} className="space-y-3.5 scroll-mt-20" data-purpose="subjects-section">
                 <div className="flex items-center justify-between pb-1">
                   <div className="flex items-center space-x-2">
                     <BookOpen className="w-4 h-4 text-emerald-600" />

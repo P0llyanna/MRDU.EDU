@@ -48,12 +48,15 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
 
   // Filtered rows based on search and status
   const filteredStudents = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
     const list = students.filter((student) => {
-      if (searchQuery.trim()) {
+      if (q) {
         const matchesRoll = student.rollNumber
           .toString()
-          .includes(searchQuery.trim())
-        if (!matchesRoll) return false
+          .toLowerCase()
+          .includes(q)
+        const matchesName = (student.name || '').toLowerCase().includes(q)
+        if (!matchesRoll && !matchesName) return false
       }
 
       if (statusFilter === 'submitted') return student.submitted
@@ -81,12 +84,13 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
       if (isFormTask) {
         await downloadFormTaskExcel({
           taskName: task.name,
+          task,
           className,
           filter: statusFilter,
           students: filteredStudents,
         })
       } else {
-        downloadTaskCSV(task.name, students)
+        downloadTaskCSV(task.name, filteredStudents)
       }
       setExportSuccess(true)
       setTimeout(() => setExportSuccess(false), 2500)
@@ -101,7 +105,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
   // Handle Copy to Clipboard (TSV for Excel / Google Sheets)
   const handleCopy = async () => {
     try {
-      await copyFormTaskTSV(filteredStudents)
+      await copyFormTaskTSV(filteredStudents, task)
       setCopyStatus('copied')
       setTimeout(() => setCopyStatus('idle'), 2500)
     } catch (err) {
@@ -248,7 +252,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search roll number..."
+            placeholder="Search roll number or name..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-9 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium text-slate-800"
@@ -318,14 +322,26 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
                   <span>Roll Number</span>
                 </div>
               </th>
-              {/* Column B: Submitted On */}
+              {/* Column B: Student Name */}
+              <th
+                scope="col"
+                className="px-4 sm:px-6 py-2.5 text-xs font-bold text-slate-700 border-r border-slate-300 min-w-[180px]"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-mono text-slate-400 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
+                    B
+                  </span>
+                  <span>Student Name</span>
+                </div>
+              </th>
+              {/* Column C: Submitted On */}
               <th
                 scope="col"
                 className="px-4 sm:px-6 py-2.5 text-xs font-bold text-slate-700 border-r border-slate-300 min-w-[160px]"
               >
                 <div className="flex items-center gap-1.5">
                   <span className="text-[10px] font-mono text-slate-400 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                    B
+                    C
                   </span>
                   <span>Submitted On</span>
                 </div>
@@ -345,7 +361,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
                 >
                   <div className="flex items-center gap-1.5">
                     <span className="text-[10px] font-mono text-slate-400 font-bold bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                      C
+                      D
                     </span>
                     <span>Student Response</span>
                   </div>
@@ -367,7 +383,7 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
             {filteredStudents.length === 0 ? (
               <tr>
                 <td
-                  colSpan={5}
+                  colSpan={6}
                   className="py-16 text-center text-slate-400 bg-white"
                 >
                   <Filter className="w-8 h-8 mx-auto mb-2 text-slate-300" />
@@ -420,7 +436,16 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
                       </div>
                     </td>
 
-                    {/* Column B: Submitted On (DD/MM/YYYY) */}
+                    {/* Column B: Student Name */}
+                    <td className="px-4 sm:px-6 py-2.5 border-r border-slate-200 text-xs">
+                      {student.name?.trim() ? (
+                        <span className="font-semibold text-slate-800">{student.name.trim()}</span>
+                      ) : (
+                        <span className="text-slate-400 select-none">—</span>
+                      )}
+                    </td>
+
+                    {/* Column C: Submitted On (DD/MM/YYYY) */}
                     <td className="px-4 sm:px-6 py-2.5 border-r border-slate-200 font-mono text-xs">
                       {isSubmitted ? (
                         <span className="font-semibold text-slate-800 bg-emerald-100/70 text-emerald-900 px-2 py-0.5 rounded border border-emerald-200/80">
@@ -451,7 +476,40 @@ export const TaskExcelSheet: React.FC<TaskExcelSheetProps> = ({
                     {/* Student Response (Form Tasks) OR Quick Action (Grid Tasks) */}
                     {isFormTask ? (
                       <td className="px-4 sm:px-6 py-2.5 text-xs text-slate-800 align-top max-w-xl">
-                        {isSubmitted && student.responseText ? (
+                        {isSubmitted && Array.isArray(task.formSchema) && task.formSchema.length > 0 && student.formAnswers ? (
+                          <div className="space-y-1">
+                            {student.formEvaluation && student.formEvaluation.gradedCount > 0 && (
+                              <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px] mb-1">
+                                Score: {student.formEvaluation.totalScore}/{student.formEvaluation.maxScore}
+                              </div>
+                            )}
+                            {task.formSchema.map((q) => {
+                              const ans = student.formAnswers?.[q.id]
+                              const qEval = student.formEvaluation?.results?.[q.id]
+                              const val =
+                                q.type === 'text'
+                                  ? ans?.textAnswer || '—'
+                                  : ans?.selectedOptionLabels?.join(', ') || '—'
+                              const conds = Object.values(ans?.conditionalTexts || {})
+                              return (
+                                <div key={q.id} className="text-[11px] leading-snug">
+                                  <span className="font-semibold text-slate-600">{q.prompt}: </span>
+                                  <span className="text-slate-900">{val}</span>
+                                  {qEval && (
+                                    <span className={`ml-1 font-bold ${qEval.isCorrect ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                      ({qEval.isCorrect ? 'Correct' : 'Incorrect'})
+                                    </span>
+                                  )}
+                                  {conds.map((c, idx) => (
+                                    <div key={idx} className="text-slate-500 pl-2">
+                                      ↳ {c.promptLabel}: {c.text}
+                                    </div>
+                                  ))}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : isSubmitted && student.responseText ? (
                           <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-relaxed">
                             {student.responseText}
                           </div>

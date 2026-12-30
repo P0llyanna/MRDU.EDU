@@ -96,8 +96,9 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'POST' && action === 'submit-form-response') {
       const taskId = String(body.taskId ?? '')
       const rollNumber = String(body.rollNumber ?? '')
-      const responseText = String(body.responseText ?? '')
-      return await handleSubmitFormResponse(supabaseAdmin, taskId, rollNumber, responseText)
+      const responseText = typeof body.responseText === 'string' ? body.responseText : ''
+      const formAnswers = body.formAnswers ?? undefined
+      return await handleSubmitFormResponse(supabaseAdmin, taskId, rollNumber, responseText, formAnswers, req)
     }
 
     // Route 6: Delete Form Task Response

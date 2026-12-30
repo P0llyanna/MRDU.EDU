@@ -25,7 +25,12 @@ import { StatusLegend } from '../components/StatusLegend'
 import { RollNumberGrid } from '../components/RollNumberGrid'
 import { ErrorMessage } from '../components/ErrorMessage'
 import { CRSidebar } from '../components/CRSidebar'
-import { AddTaskModal } from '../components/AddTaskModal'
+import { AddTaskModal, type AddTaskDraftValues } from '../components/AddTaskModal'
+import {
+  createDraftId,
+  loadFormBuilderDraft,
+  saveFormBuilderDraft,
+} from '../utils/formBuilderDraft'
 import { CustomDatePicker } from '../components/ui/CustomDatePicker'
 import { Modal } from '../components/ui/Modal'
 import { OverviewDashboard } from '../components/OverviewDashboard'
@@ -174,12 +179,17 @@ export const DashboardPage: React.FC = () => {
 
   // UI State
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false)
+  // Confirmation modal and optimistic per-roll submission queue refs
   const [confirmUnmarkStudent, setConfirmUnmarkStudent] = useState<Student | null>(null)
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true)
   const [isLoadingTaskSubmissions, setIsLoadingTaskSubmissions] = useState<boolean>(false)
   const [isCreatingTask, setIsCreatingTask] = useState<boolean>(false)
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState<boolean>(false)
-  const [updatingStudentId, setUpdatingStudentId] = useState<string | null>(null)
+  const [resumedTaskDraft, setResumedTaskDraft] = useState<AddTaskDraftValues | null>(null)
+  const [updatingStudentId] = useState<string | null>(null)
+  const pendingSubmissionOpsRef = useRef<Map<string, Promise<void>>>(new Map())
+  const latestSubmissionSeqRef = useRef<Map<string, number>>(new Map())
+  const persistedSubmissionRef = useRef<Map<string, TaskSubmission | null>>(new Map())
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
   const [isDeletingTask, setIsDeletingTask] = useState<boolean>(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -584,6 +594,8 @@ export const DashboardPage: React.FC = () => {
       return
     }
 
+    setTaskSubmissions(allSubmissions.filter((s) => s.taskId === selectedTaskId))
+
     let isMounted = true
     const fetchSubmissions = async () => {
       try {
@@ -591,6 +603,10 @@ export const DashboardPage: React.FC = () => {
         const subs = await taskService.getTaskSubmissions(selectedTaskId)
         if (isMounted) {
           setTaskSubmissions(subs)
+          setAllSubmissions((prev) => [
+            ...prev.filter((s) => s.taskId !== selectedTaskId),
+            ...subs,
+          ])
         }
       } catch (err) {
         console.error('Error fetching submissions for task:', err)
@@ -928,14 +944,14 @@ export const DashboardPage: React.FC = () => {
   // Overview statistics computed dynamically across all tasks within configured class range
   const taskStats = useMemo<TaskOverviewStats[]>(() => {
     const totalStudents = classStrength
-    const rollSet = new Set(rollNumbers.map((r) => r.toString()))
+    const rollSet = new Set(rollNumbers.map((r) => r.toString().toUpperCase()))
     return tasks.map((task) => {
       const taskSubs = allSubmissions.filter(
         (s) =>
           s.taskId === task.id &&
           s.submitted &&
           s.status === 'completed' &&
-          rollSet.has(s.rollNumber.toString())
+          rollSet.has(s.rollNumber.toString().toUpperCase())
       )
       const submittedCount = taskSubs.length
       const notSubmittedCount = Math.max(0, totalStudents - submittedCount)
@@ -999,6 +1015,8 @@ export const DashboardPage: React.FC = () => {
         submitted: isSubmitted,
         submissionDate: isSubmitted ? sub?.submissionDate ?? null : null,
         responseText: isSubmitted ? sub?.responseText ?? null : null,
+        formAnswers: isSubmitted ? sub?.formAnswers ?? null : null,
+        formEvaluation: isSubmitted ? sub?.formEvaluation ?? null : null,
         respondedAt: isSubmitted ? sub?.respondedAt ?? null : null,
         createdAt: sub?.createdAt || '',
         updatedAt: sub?.updatedAt || '',
@@ -1093,12 +1111,97 @@ export const DashboardPage: React.FC = () => {
 
   // Handle opening Add Task modal with optional preset subject
   const handleOpenAddTask = (defaultSubjectId?: string | null) => {
+    setResumedTaskDraft(null)
     if (defaultSubjectId === 'general' || (defaultSubjectId === undefined && currentView === 'general')) {
       setActiveModalSubjectId('general')
     } else {
       setActiveModalSubjectId(defaultSubjectId || selectedSubjectId || null)
     }
     setIsAddTaskModalOpen(true)
+  }
+
+  // Resume AddTaskModal when returning from full-page Form Builder
+  useEffect(() => {
+    const draft = loadFormBuilderDraft()
+    if (draft?.role === 'cr' && draft.reopenModalOnReturn) {
+      setResumedTaskDraft({
+        name: draft.name,
+        description: draft.description,
+        dueDate: draft.dueDate,
+        assignedTo: draft.assignedTo,
+        subjectId: draft.subjectId,
+        isGeneral: draft.isGeneral,
+      })
+      setActiveModalSubjectId(draft.isGeneral ? 'general' : draft.subjectId || null)
+      setIsAddTaskModalOpen(true)
+      saveFormBuilderDraft({ ...draft, reopenModalOnReturn: false })
+    }
+
+    try {
+      const rawSuccess = sessionStorage.getItem('seer_form_builder_success')
+      if (rawSuccess) {
+        const parsed = JSON.parse(rawSuccess) as { role?: string; message?: string }
+        if (parsed.role === 'cr' && parsed.message) {
+          setToastMessage({ type: 'success', text: parsed.message })
+          sessionStorage.removeItem('seer_form_builder_success')
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  const handleSwitchToFormBuilder = async (draftValues: AddTaskDraftValues) => {
+    if (!user?.id) return
+    const isGeneral = Boolean(draftValues.isGeneral)
+    const targetSubjectId = isGeneral ? '' : draftValues.subjectId || ''
+    const matchedSubject = subjects.find((s) => s.id === targetSubjectId)
+
+    let taskClassId: string | null = profile?.section_id || null
+    const targetClassAliases: string[] = []
+    if (profile?.section_id) targetClassAliases.push(profile.section_id)
+    if (profile?.class_name) targetClassAliases.push(profile.class_name)
+
+    if (profile?.department_id && profile?.class_name) {
+      try {
+        const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
+        if (cls) {
+          taskClassId = cls.id
+          targetClassAliases.push(cls.id)
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const existingDraft = loadFormBuilderDraft()
+    saveFormBuilderDraft({
+      id: existingDraft?.role === 'cr' ? existingDraft.id : createDraftId(),
+      role: 'cr',
+      returnPath: `${window.location.pathname}${window.location.search}`,
+      name: draftValues.name,
+      description: draftValues.description,
+      dueDate: draftValues.dueDate,
+      assignedTo: draftValues.assignedTo,
+      subjectId: targetSubjectId,
+      subjectLabel: matchedSubject
+        ? `${matchedSubject.name}${matchedSubject.code ? ` (${matchedSubject.code})` : ''}`
+        : undefined,
+      isGeneral,
+      classId: taskClassId,
+      classIds: Array.from(new Set(targetClassAliases.filter(Boolean))),
+      classTargets: profile?.class_name
+        ? [{ id: taskClassId || profile.class_name, name: profile.class_name }]
+        : undefined,
+      userId: user.id,
+      formInstructions: existingDraft?.role === 'cr' ? existingDraft.formInstructions : '',
+      formQuestions: existingDraft?.role === 'cr' ? existingDraft.formQuestions : [],
+      reopenModalOnReturn: false,
+      updatedAt: Date.now(),
+    })
+
+    setIsAddTaskModalOpen(false)
+    navigate('/form-builder')
   }
 
   // Handle creating a new task
@@ -1213,9 +1316,149 @@ export const DashboardPage: React.FC = () => {
     }
   }
 
+  const applySubmissionState = useCallback(
+    (taskId: string, rollNumber: number | string, submission: TaskSubmission | null) => {
+      const rollKey = rollNumber.toString().toUpperCase()
+
+      if (selectedTaskIdRef.current === taskId) {
+        setTaskSubmissions((prev) => {
+          const filtered = prev.filter(
+            (s) => s.rollNumber.toString().toUpperCase() !== rollKey
+          )
+          if (submission) {
+            filtered.push(submission)
+          }
+          return filtered
+        })
+      }
+
+      setAllSubmissions((prev) => {
+        const filtered = prev.filter(
+          (s) =>
+            !(
+              s.taskId === taskId &&
+              s.rollNumber.toString().toUpperCase() === rollKey
+            )
+        )
+        if (submission) {
+          filtered.push(submission)
+        }
+        return filtered
+      })
+    },
+    []
+  )
+
+  const enqueueOptimisticToggle = useCallback(
+    (taskId: string, student: Student, markSubmitted: boolean, targetDate: string) => {
+      const rollKey = student.rollNumber.toString().toUpperCase()
+      const opKey = `${taskId}:${rollKey}`
+
+      if (!persistedSubmissionRef.current.has(opKey)) {
+        const existing =
+          taskSubmissions.find(
+            (s) =>
+              s.taskId === taskId &&
+              s.rollNumber.toString().toUpperCase() === rollKey
+          ) ||
+          allSubmissions.find(
+            (s) =>
+              s.taskId === taskId &&
+              s.rollNumber.toString().toUpperCase() === rollKey
+          ) ||
+          null
+        persistedSubmissionRef.current.set(opKey, existing)
+      }
+
+      const seq = (latestSubmissionSeqRef.current.get(opKey) ?? 0) + 1
+      latestSubmissionSeqRef.current.set(opKey, seq)
+
+      const nowIso = new Date().toISOString()
+      const optimisticSubmission: TaskSubmission | null = markSubmitted
+        ? {
+            id: `temp-${Date.now()}-${rollKey}`,
+            taskId,
+            rollNumber: student.rollNumber,
+            status: 'completed',
+            submitted: true,
+            submissionDate: targetDate,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          }
+        : null
+
+      setErrorMessage(null)
+      applySubmissionState(taskId, student.rollNumber, optimisticSubmission)
+
+      const previousOp = pendingSubmissionOpsRef.current.get(opKey) ?? Promise.resolve()
+      const nextOp = previousOp
+        .catch(() => {})
+        .then(async () => {
+          try {
+            if (markSubmitted) {
+              const result = await taskService.recordSubmission(
+                taskId,
+                student.rollNumber,
+                targetDate
+              )
+              const committedSubmission: TaskSubmission = {
+                id: optimisticSubmission?.id || `sub-${Date.now()}-${rollKey}`,
+                taskId,
+                rollNumber: student.rollNumber,
+                status: 'completed',
+                submitted: true,
+                submissionDate: result.submissionDate || targetDate,
+                createdAt: nowIso,
+                updatedAt: nowIso,
+              }
+              persistedSubmissionRef.current.set(opKey, committedSubmission)
+
+              if (
+                latestSubmissionSeqRef.current.get(opKey) === seq &&
+                result.alreadySubmitted &&
+                result.submissionDate !== targetDate
+              ) {
+                applySubmissionState(taskId, student.rollNumber, committedSubmission)
+              }
+            } else {
+              await taskService.unmarkSubmission(taskId, student.rollNumber)
+              persistedSubmissionRef.current.set(opKey, null)
+            }
+          } catch (err: unknown) {
+            const fallbackMsg = markSubmitted
+              ? 'Failed to record submission.'
+              : 'Failed to unmark submission.'
+            const msg = err instanceof Error ? err.message : fallbackMsg
+            console.error(
+              markSubmitted ? 'Submission recording error:' : 'Submission unmark error:',
+              err
+            )
+            setErrorMessage(`Roll #${student.rollNumber}: ${msg}`)
+            setToastMessage({
+              type: 'warning',
+              text: `Roll #${student.rollNumber}: ${msg} Reverted.`,
+            })
+
+            if (latestSubmissionSeqRef.current.get(opKey) === seq) {
+              const rollbackState = persistedSubmissionRef.current.get(opKey) ?? null
+              applySubmissionState(taskId, student.rollNumber, rollbackState)
+            }
+          } finally {
+            if (latestSubmissionSeqRef.current.get(opKey) === seq) {
+              pendingSubmissionOpsRef.current.delete(opKey)
+              persistedSubmissionRef.current.delete(opKey)
+            }
+          }
+        })
+
+      pendingSubmissionOpsRef.current.set(opKey, nextOp)
+    },
+    [allSubmissions, applySubmissionState, taskSubmissions]
+  )
+
   // Handle clicking a roll number to record or unmark submission for the selected task
   const handleToggleStudent = async (student: Student) => {
-    if (!selectedTask || updatingStudentId) return
+    if (!selectedTask) return
 
     // View Mode: Cannot check or uncheck any roll number
     if (gridMode === 'view') {
@@ -1227,7 +1470,7 @@ export const DashboardPage: React.FC = () => {
     if (student.submitted) {
       if (uncheckWithoutConfirmation) {
         // Fluent unchecking: immediately uncheck without confirmation modal
-        await handleConfirmUnmark(student)
+        enqueueOptimisticToggle(selectedTask.id, student, false, selectedDate)
       } else {
         // Confirmation required: show modal asking "Are you sure you want to uncheck this?"
         setConfirmUnmarkStudent(student)
@@ -1235,103 +1478,16 @@ export const DashboardPage: React.FC = () => {
       return
     }
 
-    // Case 2: Student is white/not submitted -> immediately record with currently selectedDate (no modal)
-    try {
-      setUpdatingStudentId(student.id)
-      setErrorMessage(null)
-
-      const result = await taskService.recordSubmission(
-        selectedTask.id,
-        student.rollNumber,
-        selectedDate
-      )
-
-      if (result.alreadySubmitted) {
-        setToastMessage({
-          type: 'info',
-          text: `Roll #${student.rollNumber}: This person has already submitted.`,
-        })
-        return
-      }
-
-      // Update taskSubmissions state immediately
-      setTaskSubmissions((prev) => {
-        const filtered = prev.filter((s) => s.rollNumber !== student.rollNumber)
-        filtered.push({
-          id: `temp-${Date.now()}`,
-          taskId: selectedTask.id,
-          rollNumber: student.rollNumber,
-          status: 'completed',
-          submitted: true,
-          submissionDate: result.submissionDate,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        return filtered
-      })
-
-      // Update allSubmissions so sidebar/overview statistics update instantly
-      setAllSubmissions((prev) => {
-        const filtered = prev.filter(
-          (s) => !(s.taskId === selectedTask.id && s.rollNumber === student.rollNumber)
-        )
-        filtered.push({
-          id: `temp-${Date.now()}`,
-          taskId: selectedTask.id,
-          rollNumber: student.rollNumber,
-          status: 'completed',
-          submitted: true,
-          submissionDate: result.submissionDate,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        })
-        return filtered
-      })
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to record submission.'
-      console.error('Submission recording error:', err)
-      setErrorMessage(msg)
-    } finally {
-      setUpdatingStudentId(null)
-    }
+    // Case 2: Student is white/not submitted -> immediately mark submitted optimistically
+    enqueueOptimisticToggle(selectedTask.id, student, true, selectedDate)
   }
 
-  // Handle confirming unmarking of an already submitted student (when Enable Uncheck is active)
+  // Handle confirming unmarking of an already submitted student (when confirmation modal is confirmed)
   const handleConfirmUnmark = async (student: Student) => {
-    if (!selectedTask || updatingStudentId) return
+    if (!selectedTask) return
 
-    try {
-      setUpdatingStudentId(student.id)
-      setErrorMessage(null)
-
-      await taskService.unmarkSubmission(selectedTask.id, student.rollNumber)
-
-      // Remove from taskSubmissions immediately
-      setTaskSubmissions((prev) =>
-        prev.filter((s) => s.rollNumber !== student.rollNumber)
-      )
-
-      // Remove from allSubmissions immediately
-      setAllSubmissions((prev) =>
-        prev.filter(
-          (s) => !(s.taskId === selectedTask.id && s.rollNumber === student.rollNumber)
-        )
-      )
-
-      setConfirmUnmarkStudent(null)
-      setToastMessage({
-        type: 'success',
-        text: `Roll #${student.rollNumber}: Submission removed.`,
-      })
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Failed to unmark submission.'
-      console.error('Submission unmark error:', err)
-      setErrorMessage(msg)
-    } finally {
-      setUpdatingStudentId(null)
-    }
+    setConfirmUnmarkStudent(null)
+    enqueueOptimisticToggle(selectedTask.id, student, false, selectedDate)
   }
 
   // Navigation handlers synchronized with URL
@@ -2119,6 +2275,9 @@ export const DashboardPage: React.FC = () => {
               {toastMessage.type === 'info' && (
                 <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
               )}
+              {toastMessage.type === 'warning' && (
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              )}
               {toastMessage.type === 'success' && (
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
               )}
@@ -2151,12 +2310,15 @@ export const DashboardPage: React.FC = () => {
         onClose={() => {
           setIsAddTaskModalOpen(false)
           setActiveModalSubjectId(null)
+          setResumedTaskDraft(null)
         }}
         onSubmit={handleCreateTask}
         isLoading={isCreatingTask}
         subjects={subjects}
         defaultSubjectId={activeModalSubjectId || selectedSubjectId || null}
         isGeneral={activeModalSubjectId === 'general' || (currentView === 'general' && !activeModalSubjectId)}
+        initialDraft={resumedTaskDraft}
+        onSwitchToForm={handleSwitchToFormBuilder}
       />
 
       {/* Delete Task Confirmation Modal */}
