@@ -124,8 +124,13 @@ export async function authorizeTaskCaller(
             }
             if (Array.isArray(c.assigned_roll_numbers) && crProfile.dept_code) {
               const prefix = String(crProfile.dept_code).trim().toUpperCase()
-              const sample = `${prefix}${crStart.padStart(3, '0')}`
-              return c.assigned_roll_numbers.some((r: string) => String(r).trim().toUpperCase() === sample)
+              const startInt = parseInt(crStart, 10)
+              return c.assigned_roll_numbers.some((r: string) => {
+                const ru = String(r).trim().toUpperCase()
+                if (!ru.startsWith(prefix)) return false
+                const suffix = ru.slice(prefix.length)
+                return /^\d+$/.test(suffix) && !isNaN(startInt) && parseInt(suffix, 10) === startInt
+              })
             }
             return false
           }) ||

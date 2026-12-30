@@ -73,7 +73,12 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
           </div>
 
           <div className="space-y-0.5">
-            <div className="text-sm font-bold text-slate-900 leading-snug">
+            {student.name?.trim() && (
+              <div className="text-sm font-bold text-slate-900 leading-snug break-words">
+                {student.name.trim()}
+              </div>
+            )}
+            <div className={student.name?.trim() ? 'text-xs font-semibold text-slate-700 leading-snug' : 'text-sm font-bold text-slate-900 leading-snug'}>
               {student.departmentName}
             </div>
             <div className="text-xs font-semibold text-slate-600 leading-snug">

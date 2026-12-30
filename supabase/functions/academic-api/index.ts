@@ -33,6 +33,7 @@ import {
 import {
   handleAddStudentsBatch,
   handleAssignStudentsToClass,
+  handleBulkUpdateStudentNames,
   handleCheckConflicts,
   handleDeleteStudent,
   handleDeleteStudentsForYear,
@@ -264,6 +265,14 @@ Deno.serve(async (req: Request) => {
           String(body.departmentId || ''),
           String(body.studentId || ''),
           body.updates || {}
+        )
+      case 'bulk-update-student-names':
+        return await handleBulkUpdateStudentNames(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.departmentId || ''),
+          String(body.yearId || ''),
+          Array.isArray(body.entries) ? body.entries : []
         )
       case 'delete-student':
         return await handleDeleteStudent(

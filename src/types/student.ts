@@ -1,3 +1,5 @@
+import type { FormEvaluationSummary, FormQuestion, StudentFormAnswers } from './index'
+
 export interface StudentInfo {
   rollNumber: string
   name?: string | null
@@ -24,9 +26,13 @@ export interface StudentTask {
   subjectName: string | null
   responseType?: 'grid' | 'form'
   formInstructions?: string | null
+  formSchema?: FormQuestion[] | null
+  createdByRole?: 'admin' | 'faculty' | 'cr'
   isSubmitted: boolean
   submissionDate: string | null
   responseText?: string | null
+  formAnswers?: StudentFormAnswers | null
+  formEvaluation?: FormEvaluationSummary | null
   respondedAt?: string | null
   status: AssignmentStatusType
   daysUntilDue: number | null
@@ -91,6 +97,8 @@ export interface TaskDashboardTask {
   className: string | null
   responseType?: 'grid' | 'form'
   formInstructions?: string | null
+  formSchema?: FormQuestion[] | null
+  createdByRole?: 'admin' | 'faculty' | 'cr'
   createdAt?: string
   updatedAt?: string
 }
@@ -108,6 +116,8 @@ export interface TaskDashboardData {
     isSubmitted: boolean
     submissionDate: string | null
     responseText?: string | null
+    formAnswers?: StudentFormAnswers | null
+    formEvaluation?: FormEvaluationSummary | null
     respondedAt?: string | null
     status: 'submitted' | 'overdue' | 'pending'
   }

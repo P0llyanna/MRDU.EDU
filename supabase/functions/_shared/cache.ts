@@ -1,6 +1,6 @@
 import { getRedisClient } from "./redis.ts"
 
-export const CACHE_VERSION = "v1"
+export const CACHE_VERSION = "v2"
 export const CYCLE_DURATION_SECONDS = 12 * 60 * 60 // 12 hours (43,200s)
 
 export const CACHE_TTLS = {

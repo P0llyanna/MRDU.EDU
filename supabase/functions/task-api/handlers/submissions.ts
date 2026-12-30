@@ -23,10 +23,13 @@ function mapRowToSubmission(row: any) {
     id: row.id,
     taskId: row.task_id,
     rollNumber: String(row.roll_number),
+    classId: row.class_id ?? '',
     status: row.status,
     submitted: row.submitted,
     submissionDate: row.submission_date,
     responseText: row.response_text ?? null,
+    formAnswers: row.form_answers ?? null,
+    formEvaluation: row.form_evaluation ?? null,
     respondedAt: row.responded_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -50,10 +53,16 @@ export async function handleGetTaskSubmissions(
     return errorResponse('Unauthorized: Cannot access submissions for this task.', 403)
   }
 
+  const allowedClassSet = new Set([ctx.crClassId, ...(ctx.crClassAliases || [])].filter(Boolean))
+
   const cacheKey = cacheKeys.taskSubmissions(taskId)
   const cached = await cacheGet<any[]>(cacheKey)
   if (cached) {
-    return jsonResponse({ success: true, data: cached }, 200, { 'X-Cache': 'HIT' })
+    const filtered =
+      ctx.role === 'cr' && allowedClassSet.size > 0
+        ? cached.filter((s: any) => !s.classId || allowedClassSet.has(String(s.classId)))
+        : cached
+    return jsonResponse({ success: true, data: filtered }, 200, { 'X-Cache': 'HIT' })
   }
 
   const { data, error } = await supabaseAdmin
@@ -65,7 +74,11 @@ export async function handleGetTaskSubmissions(
   const mapped = (data || []).map(mapRowToSubmission)
   const cycle = await getOrInitActiveCycle()
   await cacheSet(cacheKey, mapped, getRemainingCycleTtlSeconds(cycle))
-  return jsonResponse({ success: true, data: mapped }, 200, { 'X-Cache': 'MISS' })
+  const filtered =
+    ctx.role === 'cr' && allowedClassSet.size > 0
+      ? mapped.filter((s: any) => !s.classId || allowedClassSet.has(String(s.classId)))
+      : mapped
+  return jsonResponse({ success: true, data: filtered }, 200, { 'X-Cache': 'MISS' })
 }
 
 export async function handleGetAllSubmissionsForCR(
@@ -140,11 +153,14 @@ export async function handleRecordSubmission(
     return errorResponse('Unauthorized: Cannot modify submissions for this task.', 403)
   }
 
+  const effectiveClassId = ctx.role === 'cr' && ctx.crClassId ? ctx.crClassId : ''
+
   try {
-    const { data, error } = await supabaseAdmin.rpc('record_task_submission', {
+    const { data, error } = await supabaseAdmin.rpc('record_task_submission_for_class', {
       p_task_id: taskId,
       p_roll_number: rollNumber,
       p_submission_date: submissionDate,
+      p_class_id: effectiveClassId,
     })
 
     if (!error && data) {
@@ -168,6 +184,7 @@ export async function handleRecordSubmission(
     .select('submission_date, submitted')
     .eq('task_id', taskId)
     .eq('roll_number', rollNumber)
+    .eq('class_id', effectiveClassId)
     .maybeSingle()
 
   if (existing?.submitted) {
@@ -185,12 +202,13 @@ export async function handleRecordSubmission(
       {
         task_id: taskId,
         roll_number: rollNumber,
+        class_id: effectiveClassId,
         status: 'completed',
         submitted: true,
         submission_date: submissionDate,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'task_id,roll_number' }
+      { onConflict: 'task_id,roll_number,class_id' }
     )
 
   if (upsertErr) return errorResponse(`Failed to record submission: ${upsertErr.message}`, 500)
@@ -225,11 +243,17 @@ export async function handleUnmarkSubmission(
     return errorResponse('Unauthorized: Cannot modify submissions for this task.', 403)
   }
 
-  const { error } = await supabaseAdmin
+  let delQuery = supabaseAdmin
     .from('task_submissions')
     .delete()
     .eq('task_id', taskId)
     .eq('roll_number', rollNumber)
+
+  if (ctx.role === 'cr' && ctx.crClassId) {
+    delQuery = delQuery.in('class_id', [ctx.crClassId, ''])
+  }
+
+  const { error } = await delQuery
 
   if (error) return errorResponse(`Failed to unmark submission: ${error.message}`, 500)
   await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
@@ -257,12 +281,18 @@ export async function handleUpdateSubmissionDate(
     return errorResponse('Unauthorized: Cannot modify submissions for this task.', 403)
   }
 
+  const effectiveClassId = ctx.role === 'cr' && ctx.crClassId ? ctx.crClassId : ''
+
   if (!submissionDate || submissionDate.trim() === '' || submissionDate === '—') {
-    const { error } = await supabaseAdmin
+    let delQuery = supabaseAdmin
       .from('task_submissions')
       .delete()
       .eq('task_id', taskId)
       .eq('roll_number', rollNumber)
+    if (effectiveClassId) {
+      delQuery = delQuery.in('class_id', [effectiveClassId, ''])
+    }
+    const { error } = await delQuery
 
     if (error) return errorResponse(`Failed to remove submission: ${error.message}`, 500)
     await invalidateSubmissionCaches(supabaseAdmin, taskId, rollNumber)
@@ -284,12 +314,13 @@ export async function handleUpdateSubmissionDate(
       {
         task_id: taskId,
         roll_number: rollNumber,
+        class_id: effectiveClassId,
         status: 'completed',
         submitted: true,
         submission_date: dateToUse,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'task_id,roll_number' }
+      { onConflict: 'task_id,roll_number,class_id' }
     )
 
   if (error) return errorResponse(`Failed to update submission date: ${error.message}`, 500)

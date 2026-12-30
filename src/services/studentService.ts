@@ -232,9 +232,13 @@ export const studentService = {
         subjectName,
         responseType: t.responseType === 'form' ? 'form' : 'grid',
         formInstructions: t.formInstructions || null,
+        formSchema: Array.isArray(t.formSchema) ? t.formSchema : null,
+        createdByRole: t.createdByRole || 'cr',
         isSubmitted,
         submissionDate: sub?.submissionDate || null,
         responseText: sub?.responseText ?? null,
+        formAnswers: sub?.formAnswers ?? null,
+        formEvaluation: sub?.formEvaluation ?? null,
         respondedAt: sub?.respondedAt ?? null,
         status,
         daysUntilDue,
@@ -367,6 +371,8 @@ export const studentService = {
         className: rawTask.className || null,
         responseType: rawTask.responseType === 'form' ? 'form' : 'grid',
         formInstructions: rawTask.formInstructions || null,
+        formSchema: Array.isArray(rawTask.formSchema) ? rawTask.formSchema : null,
+        createdByRole: rawTask.createdByRole || 'cr',
         createdAt: rawTask.createdAt,
         updatedAt: rawTask.updatedAt,
       },
@@ -375,6 +381,8 @@ export const studentService = {
         isSubmitted,
         submissionDate: rawStudentStatus?.submissionDate || null,
         responseText: rawStudentStatus?.responseText ?? null,
+        formAnswers: rawStudentStatus?.formAnswers ?? null,
+        formEvaluation: rawStudentStatus?.formEvaluation ?? null,
         respondedAt: rawStudentStatus?.respondedAt ?? null,
         status,
       },
@@ -392,7 +400,8 @@ export const studentService = {
   async submitFormResponse(
     taskId: string,
     rollNumber: string,
-    responseText: string
+    responseText: string,
+    formAnswers?: import('../types').StudentFormAnswers | null
   ): Promise<{
     isResubmission: boolean
     submission: {
@@ -402,6 +411,8 @@ export const studentService = {
       submitted: boolean
       submissionDate: string | null
       responseText: string | null
+      formAnswers?: import('../types').StudentFormAnswers | null
+      formEvaluation?: import('../types').FormEvaluationSummary | null
       respondedAt: string | null
     }
   }> {
@@ -409,6 +420,7 @@ export const studentService = {
       taskId: taskId.trim(),
       rollNumber: rollNumber.trim(),
       responseText,
+      ...(formAnswers ? { formAnswers } : {}),
     })
     return {
       isResubmission: Boolean(res.isResubmission),

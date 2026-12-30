@@ -10,8 +10,23 @@ import {
   type MigrationSummary,
 } from '../services/adminService'
 import { departmentClassService } from '../services/departmentClassService'
+import { taskApiService } from '../services/api/taskApiService'
+import {
+  AdminCreateTaskModal,
+  type AdminTaskDraftPayload,
+} from '../components/admin/AdminCreateTaskModal'
+import {
+  createDraftId,
+  loadFormBuilderDraft,
+  saveFormBuilderDraft,
+  type FormBuilderDraft,
+} from '../utils/formBuilderDraft'
+import { AdminTaskReportView } from '../components/admin/AdminTaskReportView'
+import { TaskFacultyAccessModal } from '../components/admin/TaskFacultyAccessModal'
+import { formatDateDDMMYYYY } from '../utils/date'
 import type { CRProfile } from '../types/auth'
 import type {
+  AdminTaskListItem,
   Department,
   DepartmentClass,
   Subject,
@@ -54,6 +69,9 @@ import {
   Calendar,
   Mail,
   ArrowLeft,
+  ClipboardList,
+  BarChart3,
+  ShieldCheck,
 } from 'lucide-react'
 
 import {
@@ -62,7 +80,7 @@ import {
   padRollNumber,
 } from '../utils/rollNumber'
 
-type AdminTab = 'crs' | 'departments' | 'faculty'
+type AdminTab = 'crs' | 'departments' | 'faculty' | 'tasks'
 
 interface RollNumbersPreviewProps {
   deptCode: string
@@ -246,6 +264,67 @@ export const AdminPage: React.FC = () => {
   const [facultyDeptFilter, setFacultyDeptFilter] = useState<string>('all')
   const [facultyStatusFilter, setFacultyStatusFilter] = useState<'all' | 'active' | 'deactivated'>('all')
   const [togglingFacultyId, setTogglingFacultyId] = useState<string | null>(null)
+
+  // Admin Tasks State
+  const [adminTasks, setAdminTasks] = useState<AdminTaskListItem[]>([])
+  const [isLoadingAdminTasks, setIsLoadingAdminTasks] = useState(false)
+  const [adminTaskSearch, setAdminTaskSearch] = useState('')
+  const [selectedAdminTaskId, setSelectedAdminTaskId] = useState<string | null>(null)
+  const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState(false)
+  const [resumedAdminTaskDraft, setResumedAdminTaskDraft] = useState<FormBuilderDraft | null>(null)
+  const [deletingAdminTaskId, setDeletingAdminTaskId] = useState<string | null>(null)
+  const [facultyAccessTask, setFacultyAccessTask] = useState<AdminTaskListItem | null>(null)
+
+  useEffect(() => {
+    const draft = loadFormBuilderDraft()
+    if (draft?.role === 'admin' && draft.reopenModalOnReturn) {
+      setResumedAdminTaskDraft(draft)
+      setIsCreateTaskModalOpen(true)
+      saveFormBuilderDraft({ ...draft, reopenModalOnReturn: false })
+    }
+
+    try {
+      const rawSuccess = sessionStorage.getItem('seer_form_builder_success')
+      if (rawSuccess) {
+        const parsed = JSON.parse(rawSuccess) as { role?: string; message?: string }
+        if (parsed.role === 'admin' && parsed.message) {
+          setDashboardAlert({ type: 'success', message: parsed.message })
+          sessionStorage.removeItem('seer_form_builder_success')
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  const handleSwitchAdminTaskToForm = (payload: AdminTaskDraftPayload) => {
+    const existingDraft = loadFormBuilderDraft()
+    saveFormBuilderDraft({
+      id: existingDraft?.role === 'admin' ? existingDraft.id : createDraftId(),
+      role: 'admin',
+      returnPath: `${window.location.pathname}${window.location.search}`,
+      name: payload.name,
+      description: payload.description,
+      dueDate: payload.dueDate,
+      assignedTo: payload.assignedTo,
+      subjectId: payload.subjectId,
+      subjectLabel: payload.subjectLabel,
+      departmentId: payload.departmentId,
+      departmentName: payload.departmentName,
+      yearId: payload.yearId,
+      yearName: payload.yearName,
+      classIds: payload.classIds,
+      classTargets: payload.classTargets,
+      isAllClasses: payload.isAllClasses,
+      facultyAccessIds: payload.facultyAccessIds,
+      formInstructions: existingDraft?.role === 'admin' ? existingDraft.formInstructions : '',
+      formQuestions: existingDraft?.role === 'admin' ? existingDraft.formQuestions : [],
+      reopenModalOnReturn: false,
+      updatedAt: Date.now(),
+    })
+    setIsCreateTaskModalOpen(false)
+    navigate('/form-builder')
+  }
 
   // Toast / Alert banner
   const [dashboardAlert, setDashboardAlert] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
@@ -502,10 +581,22 @@ export const AdminPage: React.FC = () => {
     })
   }, [facultyList, facultyDeptFilter, facultyStatusFilter, facultySearchQuery])
 
+  const loadAdminTasks = useCallback(async () => {
+    try {
+      setIsLoadingAdminTasks(true)
+      const list = await taskApiService.getAdminTasks()
+      setAdminTasks(list)
+    } catch (err) {
+      console.error('Failed to load admin tasks:', err)
+    } finally {
+      setIsLoadingAdminTasks(false)
+    }
+  }, [])
+
   const loadAllData = useCallback(async () => {
-    await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty()])
+    await Promise.all([loadCRUsers(), loadDepartmentsAndSections(), loadFaculty(), loadAdminTasks()])
     setMigrationSummary(adminService.checkLocalAdminData())
-  }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty])
+  }, [loadCRUsers, loadDepartmentsAndSections, loadFaculty, loadAdminTasks])
 
   useEffect(() => {
     if (isAdminDev || role === 'admin') {
@@ -1924,9 +2015,42 @@ export const AdminPage: React.FC = () => {
                 {facultyList.length}
               </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('tasks')
+                setSelectedAdminTaskId(null)
+              }}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+                activeTab === 'tasks'
+                  ? 'bg-green-100 text-green-800 border border-green-300 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4" />
+              <span>Tasks</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] ${
+                  activeTab === 'tasks' ? 'bg-green-200 text-green-900' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {adminTasks.length}
+              </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
+            {activeTab === 'tasks' && !selectedAdminTaskId && (
+              <button
+                type="button"
+                onClick={() => setIsCreateTaskModalOpen(true)}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Task</span>
+              </button>
+            )}
             {activeTab === 'crs' && (
               <button
                 type="button"
@@ -2411,6 +2535,212 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {/* ==================================================== */}
+        {/* TAB 4: ADMIN TASKS & COMBINED REPORTS */}
+        {/* ==================================================== */}
+        {activeTab === 'tasks' && (
+          selectedAdminTaskId ? (
+            <AdminTaskReportView
+              taskId={selectedAdminTaskId}
+              onBack={() => setSelectedAdminTaskId(null)}
+            />
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">Department & Section Tasks</h2>
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
+                      {adminTasks.length} Total
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Create tasks across departments, academic years, and sections, and inspect combined submission reports.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <div className="relative min-w-[200px]">
+                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={adminTaskSearch}
+                      onChange={(e) => setAdminTaskSearch(e.target.value)}
+                      placeholder="Search tasks..."
+                      className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadAdminTasks}
+                    className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    title="Refresh tasks"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isLoadingAdminTasks ? 'animate-spin' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              {isLoadingAdminTasks && adminTasks.length === 0 ? (
+                <div className="p-12 flex items-center justify-center gap-2 text-sm text-slate-500">
+                  <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
+                  <span>Loading tasks...</span>
+                </div>
+              ) : adminTasks.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <ClipboardList className="w-10 h-10 text-slate-300 mx-auto" />
+                  <p className="text-sm font-semibold text-slate-700">No Admin tasks created yet</p>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Click &quot;Create Task&quot; to publish a Grid or Form task for specific departments, years, and sections.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateTaskModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Create First Task</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {adminTasks
+                    .filter((t) => {
+                      const q = adminTaskSearch.trim().toLowerCase()
+                      if (!q) return true
+                      return (
+                        t.name.toLowerCase().includes(q) ||
+                        (t.departmentName || '').toLowerCase().includes(q) ||
+                        (t.yearName || '').toLowerCase().includes(q) ||
+                        t.assignedClasses.some((c) => c.name.toLowerCase().includes(q))
+                      )
+                    })
+                    .map((task) => {
+                      const isForm = task.responseType === 'form'
+                      const pct =
+                        task.totalStudents > 0
+                          ? Math.round((task.submittedCount / task.totalStudents) * 100)
+                          : 0
+                      return (
+                        <div
+                          key={task.id}
+                          className="p-4 sm:p-5 hover:bg-slate-50/70 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                        >
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedAdminTaskId(task.id)}
+                                className="text-sm font-bold text-slate-900 hover:text-emerald-700 text-left cursor-pointer"
+                              >
+                                {task.name}
+                              </button>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  isForm
+                                    ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}
+                              >
+                                {isForm ? 'Form' : 'Grid'}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                              {task.departmentName && (
+                                <span className="font-semibold text-slate-700">{task.departmentName}</span>
+                              )}
+                              {task.yearName && <span>• {task.yearName}</span>}
+                              {task.dueDate && (
+                                <span>• Due {formatDateDDMMYYYY(task.dueDate, '—')}</span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              {task.assignedClasses.map((cls) => (
+                                <span
+                                  key={cls.id}
+                                  className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold"
+                                >
+                                  {cls.name}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-3 shrink-0">
+                            <div className="text-right">
+                              <p className="text-xs font-bold text-slate-900">
+                                {task.submittedCount} / {task.totalStudents} Submitted
+                              </p>
+                              <p className="text-[11px] text-slate-500">{pct}% completed</p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => setFacultyAccessTask(task)}
+                              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-200 text-xs font-semibold cursor-pointer"
+                              title="Manage faculty access to combined Excel report"
+                            >
+                              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                              <span>
+                                Faculty Access
+                                {Array.isArray(task.grantedFacultyIds) && task.grantedFacultyIds.length > 0
+                                  ? ` (${task.grantedFacultyIds.length})`
+                                  : ''}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setSelectedAdminTaskId(task.id)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold cursor-pointer"
+                            >
+                              <BarChart3 className="w-3.5 h-3.5" />
+                              <span>View Report</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={deletingAdminTaskId === task.id}
+                              onClick={async () => {
+                                if (!window.confirm(`Delete task "${task.name}" across all assigned sections?`)) return
+                                try {
+                                  setDeletingAdminTaskId(task.id)
+                                  await taskApiService.deleteTask(task.id)
+                                  await loadAdminTasks()
+                                  setDashboardAlert({
+                                    type: 'success',
+                                    message: `Task "${task.name}" deleted.`,
+                                  })
+                                } catch (err: any) {
+                                  setDashboardAlert({
+                                    type: 'error',
+                                    message: err?.message || 'Failed to delete task.',
+                                  })
+                                } finally {
+                                  setDeletingAdminTaskId(null)
+                                }
+                              }}
+                              className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                              title="Delete task"
+                            >
+                              {deletingAdminTaskId === task.id ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-4 h-4" />
+                              )}
+                            </button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                </div>
+              )}
+            </div>
+          )
         )}
 
         {/* ==================================================== */}
@@ -4517,6 +4847,44 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      <AdminCreateTaskModal
+        isOpen={isCreateTaskModalOpen}
+        onClose={() => {
+          setIsCreateTaskModalOpen(false)
+          setResumedAdminTaskDraft(null)
+        }}
+        departments={departments}
+        initialDraft={resumedAdminTaskDraft}
+        onSwitchToForm={handleSwitchAdminTaskToForm}
+        onCreated={async (created) => {
+          await loadAdminTasks()
+          setDashboardAlert({
+            type: 'success',
+            message: `Task "${created.name}" created and assigned successfully.`,
+          })
+        }}
+      />
+      {facultyAccessTask && (
+        <TaskFacultyAccessModal
+          isOpen={Boolean(facultyAccessTask)}
+          onClose={() => setFacultyAccessTask(null)}
+          taskId={facultyAccessTask.id}
+          taskName={facultyAccessTask.name}
+          initialFacultyIds={facultyAccessTask.grantedFacultyIds}
+          facultyList={facultyList}
+          onSaved={(savedIds) => {
+            setAdminTasks((prev) =>
+              prev.map((t) =>
+                t.id === facultyAccessTask.id ? { ...t, grantedFacultyIds: savedIds } : t
+              )
+            )
+            setDashboardAlert({
+              type: 'success',
+              message: `Updated faculty access for "${facultyAccessTask.name}".`,
+            })
+          }}
+        />
       )}
     </div>
   )

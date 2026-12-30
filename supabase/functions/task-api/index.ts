@@ -5,11 +5,16 @@ import { authorizeTaskCaller } from "./middleware/authorization.ts"
 import {
   handleCreateTask,
   handleDeleteTask,
+  handleGetAdminTaskReport,
+  handleGetAdminTasks,
+  handleGetFacultySharedTasks,
   handleGetTaskById,
   handleGetTaskClassAssignments,
+  handleGetTaskFacultyAccess,
   handleGetTasks,
   handleGetTasksBySubject,
   handleGetTasksForSubjects,
+  handleSetTaskFacultyAccess,
   handleUpdateTask,
 } from "./handlers/tasks.ts"
 import {
@@ -64,6 +69,25 @@ Deno.serve(async (req: Request) => {
     const action = String(body.action || url.searchParams.get('action') || '')
 
     switch (action) {
+      case 'get-admin-tasks':
+        return await handleGetAdminTasks(supabaseAdmin, auth.ctx, {
+          departmentId: body.departmentId ? String(body.departmentId) : undefined,
+          yearId: body.yearId ? String(body.yearId) : undefined,
+          createdByRole: body.createdByRole ? String(body.createdByRole) : undefined,
+        })
+      case 'get-admin-task-report':
+        return await handleGetAdminTaskReport(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'get-faculty-shared-tasks':
+        return await handleGetFacultySharedTasks(supabaseAdmin, auth.ctx)
+      case 'get-task-faculty-access':
+        return await handleGetTaskFacultyAccess(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'set-task-faculty-access':
+        return await handleSetTaskFacultyAccess(
+          supabaseAdmin,
+          auth.ctx,
+          String(body.taskId || ''),
+          Array.isArray(body.facultyIds) ? body.facultyIds : []
+        )
       case 'get-task-by-id':
         return await handleGetTaskById(supabaseAdmin, auth.ctx, String(body.taskId || ''))
       case 'get-tasks':

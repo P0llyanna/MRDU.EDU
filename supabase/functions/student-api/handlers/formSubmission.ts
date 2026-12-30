@@ -2,6 +2,12 @@ import type { SupabaseClient } from "jsr:@supabase/supabase-js@2"
 import { jsonResponse, errorResponse } from "../utils/response.ts"
 import { resolveStudentAndCR, type CRProfileRow } from "../utils/rollMatcher.ts"
 import { refreshSubmissionCaches } from "../../_shared/targetedUpdates.ts"
+import {
+  sanitizeEvaluationForStudent,
+  validateAndEvaluateStudentFormSubmission,
+  type FormAnswerKeys,
+  type PublicFormQuestion,
+} from "../../_shared/formValidation.ts"
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -52,6 +58,7 @@ async function verifyTaskAccessForStudent(
     id: string
     cr_id: string | null
     subject_id: string | null
+    department_id?: string | null
     class_id: string | null
     class_ids: string[] | null
   },
@@ -65,6 +72,27 @@ async function verifyTaskAccessForStudent(
 
   if (matchedCr.id && taskRow.cr_id === matchedCr.id) {
     return true
+  }
+
+  // Admin-created / department-scoped tasks
+  if (taskRow.department_id && departmentId && taskRow.department_id === departmentId) {
+    const hasClassScope =
+      Boolean(taskRow.class_id) ||
+      (Array.isArray(taskRow.class_ids) && taskRow.class_ids.length > 0)
+    if (!hasClassScope) {
+      return true
+    }
+    const targetIds = new Set<string>(
+      [taskRow.class_id, ...(Array.isArray(taskRow.class_ids) ? taskRow.class_ids : [])]
+        .filter(Boolean)
+        .map(String)
+    )
+    if (
+      (studentClassId && targetIds.has(studentClassId)) ||
+      (studentSectionId && targetIds.has(studentSectionId))
+    ) {
+      return true
+    }
   }
 
   if (taskRow.subject_id && departmentId) {
@@ -168,19 +196,13 @@ export async function handleSubmitFormResponse(
   supabaseAdmin: SupabaseClient,
   rawTaskId: string,
   rawRollNumber: string,
-  rawResponseText: string
+  rawResponseText: string,
+  rawFormAnswers?: unknown,
+  req?: Request
 ): Promise<Response> {
   const validated = validateTaskAndRollInputs(rawTaskId, rawRollNumber)
   if ('error' in validated) return validated.error
   const { cleanTaskId, cleanRoll } = validated
-
-  const cleanResponse = typeof rawResponseText === 'string' ? rawResponseText.trim() : ''
-  if (!cleanResponse) {
-    return errorResponse('Please enter your response before submitting.', 400)
-  }
-  if (cleanResponse.length > 10000) {
-    return errorResponse('Response is too long (maximum 10,000 characters).', 400)
-  }
 
   // 1. Resolve authenticated student & class/CR association from database
   const [{ data: crList, error: crErr }, { data: taskRow, error: taskErr }] = await Promise.all([
@@ -191,7 +213,7 @@ export async function handleSubmitFormResponse(
       ),
     supabaseAdmin
       .from('tasks')
-      .select('id, cr_id, subject_id, class_id, class_ids, response_type')
+      .select('id, cr_id, subject_id, department_id, class_id, class_ids, response_type, form_schema, form_answer_keys')
       .eq('id', cleanTaskId)
       .maybeSingle(),
   ])
@@ -206,12 +228,45 @@ export async function handleSubmitFormResponse(
     return errorResponse('This task does not accept form submissions.', 400)
   }
 
+  const formSchema = Array.isArray(taskRow.form_schema) ? (taskRow.form_schema as PublicFormQuestion[]) : []
+  const hasStructuredForm = formSchema.length > 0
+
+  let cleanResponse = typeof rawResponseText === 'string' ? rawResponseText.trim() : ''
+  let sanitizedAnswers: Record<string, any> | null = null
+  let evaluation: Record<string, any> | null = null
+
+  if (hasStructuredForm) {
+    const evalResult = validateAndEvaluateStudentFormSubmission(
+      formSchema,
+      (taskRow.form_answer_keys as FormAnswerKeys | null) ?? null,
+      rawFormAnswers
+    )
+    if ('error' in evalResult) {
+      return errorResponse(evalResult.error, 400)
+    }
+    sanitizedAnswers = evalResult.sanitizedAnswers
+    cleanResponse = evalResult.summaryText
+    evaluation = evalResult.evaluation
+  } else {
+    if (!cleanResponse) {
+      return errorResponse('Please enter your response before submitting.', 400)
+    }
+    if (cleanResponse.length > 10000) {
+      return errorResponse('Response is too long (maximum 10,000 characters).', 400)
+    }
+  }
+
   const matched = await resolveStudentAndCR(supabaseAdmin, cleanRoll, (crList || []) as CRProfileRow[])
   if (!matched) {
     return errorResponse('Student not found. Please check your roll number and try again.', 403)
   }
 
   const { cr: matchedCr, canonicalRoll, classId: resolvedClassId } = matched
+  const effectiveClassId = resolvedClassId ? String(resolvedClassId) : ''
+
+  // Verify authenticated student ownership if a user JWT is present
+  const ownershipError = await verifyAuthenticatedStudentOwnership(supabaseAdmin, req, canonicalRoll)
+  if (ownershipError) return ownershipError
 
   // 2. Verify student's class is authorized for this specific task assignment
   const isAuthorizedForTask = await verifyTaskAccessForStudent(
@@ -229,33 +284,46 @@ export async function handleSubmitFormResponse(
   // 3. Check if student already has a submission (resubmission vs first submission)
   const { data: existingSub } = await supabaseAdmin
     .from('task_submissions')
-    .select('id, submitted')
+    .select('id, submitted, class_id')
     .eq('task_id', cleanTaskId)
     .eq('roll_number', canonicalRoll)
+    .in('class_id', Array.from(new Set([effectiveClassId, ''])))
     .maybeSingle()
 
   const isResubmission = Boolean(existingSub?.submitted)
   const nowIso = new Date().toISOString()
   const submissionDate = getTodayDateYYYYMMDD()
 
-  // 4. Atomic upsert on (task_id, roll_number) - enforces 1 current response per student per task
-  const { data: savedRow, error: upsertErr } = await supabaseAdmin
-    .from('task_submissions')
-    .upsert(
-      {
-        task_id: cleanTaskId,
-        roll_number: canonicalRoll,
-        status: 'completed',
-        submitted: true,
-        submission_date: submissionDate,
-        response_text: cleanResponse,
-        responded_at: nowIso,
-        updated_at: nowIso,
-      },
-      { onConflict: 'task_id,roll_number' }
-    )
-    .select('id, task_id, roll_number, status, submitted, submission_date, response_text, responded_at, created_at, updated_at')
-    .single()
+  // 4. Update existing record if present (prevents duplicate class_id='' vs UUID rows), otherwise atomic upsert
+  const submissionPayload = {
+    task_id: cleanTaskId,
+    roll_number: canonicalRoll,
+    class_id: effectiveClassId || existingSub?.class_id || '',
+    status: 'completed',
+    submitted: true,
+    submission_date: submissionDate,
+    response_text: cleanResponse,
+    form_answers: sanitizedAnswers,
+    form_evaluation: evaluation,
+    responded_at: nowIso,
+    updated_at: nowIso,
+  }
+
+  const selectCols =
+    'id, task_id, roll_number, class_id, status, submitted, submission_date, response_text, form_answers, form_evaluation, responded_at, created_at, updated_at'
+
+  const { data: savedRow, error: upsertErr } = existingSub?.id
+    ? await supabaseAdmin
+        .from('task_submissions')
+        .update(submissionPayload)
+        .eq('id', existingSub.id)
+        .select(selectCols)
+        .single()
+    : await supabaseAdmin
+        .from('task_submissions')
+        .upsert(submissionPayload, { onConflict: 'task_id,roll_number,class_id' })
+        .select(selectCols)
+        .single()
 
   if (upsertErr || !savedRow) {
     return errorResponse(`Failed to save form response: ${upsertErr?.message || 'Database error'}`, 500)
@@ -271,10 +339,13 @@ export async function handleSubmitFormResponse(
       id: savedRow.id,
       taskId: savedRow.task_id,
       rollNumber: savedRow.roll_number,
+      classId: savedRow.class_id,
       status: savedRow.status,
       submitted: savedRow.submitted,
       submissionDate: savedRow.submission_date,
       responseText: savedRow.response_text,
+      formAnswers: savedRow.form_answers,
+      formEvaluation: sanitizeEvaluationForStudent(savedRow.form_evaluation),
       respondedAt: savedRow.responded_at,
       createdAt: savedRow.created_at,
       updatedAt: savedRow.updated_at,
@@ -301,7 +372,7 @@ export async function handleDeleteFormResponse(
       ),
     supabaseAdmin
       .from('tasks')
-      .select('id, cr_id, subject_id, class_id, class_ids, response_type')
+      .select('id, cr_id, subject_id, department_id, class_id, class_ids, response_type')
       .eq('id', cleanTaskId)
       .maybeSingle(),
   ])
@@ -323,8 +394,9 @@ export async function handleDeleteFormResponse(
   }
 
   const { cr: matchedCr, canonicalRoll, classId: resolvedClassId } = matched
+  const effectiveClassId = resolvedClassId ? String(resolvedClassId) : ''
 
-  // 3. If a Supabase Auth user JWT is present, verify student profile ownership
+  // Verify authenticated student ownership if a user JWT is present
   const ownershipError = await verifyAuthenticatedStudentOwnership(supabaseAdmin, req, canonicalRoll)
   if (ownershipError) return ownershipError
 
@@ -346,6 +418,7 @@ export async function handleDeleteFormResponse(
     .select('id, task_id, roll_number, submitted')
     .eq('task_id', cleanTaskId)
     .eq('roll_number', canonicalRoll)
+    .in('class_id', Array.from(new Set([effectiveClassId, ''])))
     .maybeSingle()
 
   if (existingErr) {

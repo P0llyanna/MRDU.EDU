@@ -9,6 +9,7 @@ import {
   getRemainingCycleTtlSeconds,
 } from "../../_shared/cache.ts"
 import { refreshTaskCaches } from "../../_shared/targetedUpdates.ts"
+import { validateAndSplitFormBuilder } from "../../_shared/formValidation.ts"
 
 export function mapRowToTask(row: any) {
   const classId =
@@ -28,11 +29,17 @@ export function mapRowToTask(row: any) {
     assignedTo: row.assigned_to || null,
     subjectId: row.subject_id || null,
     subjectName: row.subjects?.name || null,
+    departmentId: row.department_id || null,
+    yearId: row.year_id || null,
+    createdByRole: row.created_by_role || 'cr',
+    createdByAdminId: row.created_by_admin_id || null,
     classId,
     classIds,
     taskGroupId: row.task_group_id || null,
     responseType: row.response_type === 'form' ? 'form' : 'grid',
     formInstructions: row.form_instructions ?? null,
+    formSchema: row.form_schema ?? null,
+    formAnswerKeys: row.form_answer_keys ?? null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -223,7 +230,15 @@ export async function handleGetTasksForSubjects(
     .select('*, subjects(name)')
     .order('created_at', { ascending: false })
 
-  if (effectiveSubjectIds.length > 0 && effectiveCrId) {
+  if (ctx.role === 'cr') {
+    const crOrParts: string[] = []
+    if (effectiveSubjectIds.length > 0) crOrParts.push(`subject_id.in.(${effectiveSubjectIds.join(',')})`)
+    if (effectiveCrId) crOrParts.push(`cr_id.eq.${effectiveCrId}`)
+    if (ctx.departmentId) crOrParts.push(`department_id.eq.${ctx.departmentId}`)
+    if (crOrParts.length > 0) {
+      query = query.or(crOrParts.join(','))
+    }
+  } else if (effectiveSubjectIds.length > 0 && effectiveCrId) {
     query = query.or(`subject_id.in.(${effectiveSubjectIds.join(',')}),cr_id.eq.${effectiveCrId}`)
   } else if (effectiveSubjectIds.length > 0) {
     query = query.in('subject_id', effectiveSubjectIds)
@@ -256,11 +271,15 @@ export async function handleCreateTask(
     dueDate?: string | null
     subjectId?: string | null
     assignedTo?: string | null
+    departmentId?: string | null
+    yearId?: string | null
     classId?: string | null
     classIds?: string[]
     taskGroupId?: string | null
     responseType?: 'grid' | 'form'
     formInstructions?: string | null
+    formQuestions?: unknown
+    facultyAccessIds?: string[]
   },
   crId?: string
 ): Promise<Response> {
@@ -273,16 +292,30 @@ export async function handleCreateTask(
       ? input.formInstructions.trim()
       : null
 
-  if (responseType === 'form' && !cleanFormInstructions) {
-    return errorResponse('Form instructions are required for Form tasks.', 400)
+  let formSchema: any = null
+  let formAnswerKeys: any = null
+
+  if (responseType === 'form') {
+    const splitRes = validateAndSplitFormBuilder(input.formQuestions)
+    if ('error' in splitRes) {
+      return errorResponse(splitRes.error, 400)
+    }
+    formSchema = splitRes.formSchema
+    formAnswerKeys = splitRes.formAnswerKeys
+
+    if (!cleanFormInstructions && (!formSchema || formSchema.length === 0)) {
+      return errorResponse('Please add at least one form question or form instructions for Form tasks.', 400)
+    }
   }
 
   if (ctx.role === 'faculty' && (!input.subjectId || !ctx.facultySubjectIds.includes(input.subjectId))) {
     return errorResponse('Unauthorized: Faculty is not assigned to this subject.', 403)
   }
 
-  const effectiveOwnerId =
-    ctx.role === 'faculty'
+  const isAdminCreator = ctx.role === 'admin'
+  const effectiveOwnerId = isAdminCreator
+    ? null
+    : ctx.role === 'faculty'
       ? ctx.userId
       : crId && (ctx.isAdmin || crId === ctx.userId)
         ? crId
@@ -292,12 +325,27 @@ export async function handleCreateTask(
   const dbSubmitTo =
     ctx.role === 'faculty'
       ? (ctx.facultyName?.trim() || null)
-      : (submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null)
+      : isAdminCreator
+        ? (submitToClean || 'Admin')
+        : (submitToClean && submitToClean.toLowerCase() !== 'class cr' ? submitToClean : null)
 
-  const targetClassId = input.classId || (input.classIds && input.classIds.length > 0 ? input.classIds[0] : null)
   const rawClassIds =
-    input.classIds && input.classIds.length > 0 ? input.classIds : targetClassId ? [targetClassId] : []
+    input.classIds && input.classIds.length > 0
+      ? input.classIds
+      : input.classId
+        ? [input.classId]
+        : []
   const targetClassIds = Array.from(new Set(rawClassIds.filter(Boolean)))
+  const targetClassId = targetClassIds.length === 1 ? targetClassIds[0] : (input.classId && targetClassIds.length === 0 ? input.classId : null)
+
+  if (isAdminCreator) {
+    if (!input.departmentId) {
+      return errorResponse('Department is required when creating an Admin task.', 400)
+    }
+    if (targetClassIds.length === 0) {
+      return errorResponse('Please select at least one class or section.', 400)
+    }
+  }
 
   if (ctx.role === 'faculty' && targetClassIds.length > 0 && ctx.facultyId) {
     const { data: targetClasses } = await supabaseAdmin
@@ -367,10 +415,16 @@ export async function handleCreateTask(
     description: input.description && input.description.trim() ? input.description : null,
     due_date: input.dueDate || null,
     subject_id: input.subjectId || null,
+    department_id: input.departmentId || ctx.departmentId || null,
+    year_id: input.yearId || null,
+    created_by_role: isAdminCreator ? 'admin' : ctx.role === 'faculty' ? 'faculty' : 'cr',
+    created_by_admin_id: isAdminCreator ? ctx.userId : null,
     assigned_to: dbSubmitTo,
     task_group_id: resolvedTaskGroupId,
     response_type: responseType,
     form_instructions: responseType === 'form' ? cleanFormInstructions : null,
+    form_schema: responseType === 'form' ? formSchema : null,
+    form_answer_keys: responseType === 'form' ? formAnswerKeys : null,
   }
   if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
@@ -417,6 +471,14 @@ export async function handleCreateTask(
     crId: created.crId,
   })
 
+  if (ctx.isAdmin && Array.isArray(input.facultyAccessIds) && input.facultyAccessIds.length > 0) {
+    try {
+      await syncTaskFacultyAccess(supabaseAdmin, created.id, input.facultyAccessIds, ctx.userId)
+    } catch (facAccessErr) {
+      console.warn('Non-blocking faculty access sync error on create:', facAccessErr)
+    }
+  }
+
   try {
     await createNewTaskClassNotifications(supabaseAdmin, ctx, created, targetClassIds)
   } catch (notifErr) {
@@ -448,8 +510,10 @@ async function createNewTaskClassNotifications(
   targetClassIds: string[]
 ) {
   // 1. Resolve faculty/creator name from actual database records
-  let facultyName = 'Faculty'
-  if (ctx.facultyId) {
+  let facultyName = ctx.role === 'admin' ? 'Admin' : 'Faculty'
+  if (ctx.role === 'admin') {
+    facultyName = 'Admin'
+  } else if (ctx.facultyId) {
     const { data: fac } = await supabaseAdmin
       .from('faculty_profiles')
       .select('name')
@@ -590,6 +654,7 @@ export async function handleUpdateTask(
     assignedTo?: string | null
     responseType?: 'grid' | 'form'
     formInstructions?: string | null
+    formQuestions?: unknown
   }
 ): Promise<Response> {
   if (!taskId) return errorResponse('Task ID is required.', 400)
@@ -630,11 +695,25 @@ export async function handleUpdateTask(
     payload.form_instructions =
       updates.formInstructions && updates.formInstructions.trim() ? updates.formInstructions.trim() : null
   }
+  if (updates.formQuestions !== undefined) {
+    const splitRes = validateAndSplitFormBuilder(updates.formQuestions)
+    if ('error' in splitRes) {
+      return errorResponse(splitRes.error, 400)
+    }
+    payload.form_schema = splitRes.formSchema
+    payload.form_answer_keys = splitRes.formAnswerKeys
+  }
   const effectiveResponseType = payload.response_type ?? existing.response_type ?? 'grid'
   const effectiveInstructions =
     payload.form_instructions !== undefined ? payload.form_instructions : existing.form_instructions
-  if (effectiveResponseType === 'form' && (!effectiveInstructions || !String(effectiveInstructions).trim())) {
-    return errorResponse('Form instructions are required for Form tasks.', 400)
+  const effectiveSchema =
+    payload.form_schema !== undefined ? payload.form_schema : existing.form_schema
+  if (
+    effectiveResponseType === 'form' &&
+    (!effectiveInstructions || !String(effectiveInstructions).trim()) &&
+    (!Array.isArray(effectiveSchema) || effectiveSchema.length === 0)
+  ) {
+    return errorResponse('Form instructions or at least one form question are required for Form tasks.', 400)
   }
 
   const { data, error } = await supabaseAdmin
@@ -732,7 +811,7 @@ export async function handleGetTaskClassAssignments(
       .in('id', allClassIds),
     supabaseAdmin
       .from('task_submissions')
-      .select('task_id, roll_number, submitted')
+      .select('task_id, class_id, roll_number, submitted')
       .in('task_id', authorizedRows.map((r) => r.id))
       .eq('submitted', true),
   ])
@@ -752,11 +831,13 @@ export async function handleGetTaskClassAssignments(
   const seenClassIds = new Set<string>()
   for (const row of authorizedRows) {
     const rowClassIds = extractTaskClassIds(row)
-    const rowSubsCount = (subs || []).filter((s: any) => s.task_id === row.id).length
     for (const cid of rowClassIds) {
       if (seenClassIds.has(cid)) continue
       seenClassIds.add(cid)
       const cls = classMap.get(cid)
+      const rowSubsCount = (subs || []).filter(
+        (s: any) => s.task_id === row.id && (s.class_id === cid || (!s.class_id && rowClassIds.length === 1))
+      ).length
       assignments.push({
         classId: cid,
         className: cls?.name || cid,
@@ -915,5 +996,479 @@ export async function handleDeleteTask(
     deletedTaskIds,
     updatedTaskIds,
     deletedClassIds: targetDeleteClassIds,
+  })
+}
+
+async function syncTaskFacultyAccess(
+  supabaseAdmin: SupabaseClient,
+  taskId: string,
+  facultyIds: string[],
+  grantedByUserId: string | null
+): Promise<string[]> {
+  const candidateIds = Array.from(
+    new Set(
+      (facultyIds || [])
+        .map((id) => String(id || '').trim())
+        .filter((id) => UUID_REGEX.test(id))
+    )
+  )
+
+  let validIds: string[] = []
+  if (candidateIds.length > 0) {
+    const { data: existingFac = [], error: facErr } = await supabaseAdmin
+      .from('faculty_profiles')
+      .select('id')
+      .in('id', candidateIds)
+    if (facErr) throw new Error(`Failed to verify faculty accounts: ${facErr.message}`)
+    validIds = (existingFac || []).map((f: any) => String(f.id))
+  }
+
+  if (validIds.length === 0) {
+    const { error: delErr } = await supabaseAdmin
+      .from('task_faculty_access')
+      .delete()
+      .eq('task_id', taskId)
+    if (delErr) throw new Error(`Failed to clear faculty access: ${delErr.message}`)
+    return []
+  }
+
+  const { data: currentRows = [], error: curErr } = await supabaseAdmin
+    .from('task_faculty_access')
+    .select('faculty_id')
+    .eq('task_id', taskId)
+  if (curErr) throw new Error(`Failed to load current faculty access: ${curErr.message}`)
+
+  const currentSet = new Set((currentRows || []).map((r: any) => String(r.faculty_id)))
+  const targetSet = new Set(validIds)
+
+  const toRemove = Array.from(currentSet).filter((id) => !targetSet.has(id))
+  const toAdd = validIds.filter((id) => !currentSet.has(id))
+
+  if (toRemove.length > 0) {
+    const { error: delErr } = await supabaseAdmin
+      .from('task_faculty_access')
+      .delete()
+      .eq('task_id', taskId)
+      .in('faculty_id', toRemove)
+    if (delErr) throw new Error(`Failed to revoke faculty access: ${delErr.message}`)
+  }
+
+  if (toAdd.length > 0) {
+    const grantedBy = grantedByUserId && UUID_REGEX.test(grantedByUserId) ? grantedByUserId : null
+    const insertRows = toAdd.map((facultyId) => ({
+      task_id: taskId,
+      faculty_id: facultyId,
+      granted_by: grantedBy,
+    }))
+    const { error: insErr } = await supabaseAdmin
+      .from('task_faculty_access')
+      .upsert(insertRows, { onConflict: 'task_id,faculty_id', ignoreDuplicates: true })
+    if (insErr) throw new Error(`Failed to grant faculty access: ${insErr.message}`)
+  }
+
+  return validIds
+}
+
+async function enrichAdminTaskList(
+  supabaseAdmin: SupabaseClient,
+  rows: any[],
+  includeGrantedFacultyIds: boolean
+): Promise<any[]> {
+  const tasks = (rows || []).map(mapRowToTask)
+  if (tasks.length === 0) return []
+
+  const taskIds = tasks.map((t: any) => t.id)
+  const allClassIds = Array.from(
+    new Set(
+      tasks.flatMap((t: any) => [t.classId, ...(t.classIds || [])].filter((id: any) => id && UUID_REGEX.test(String(id))))
+    )
+  )
+
+  const [{ data: classes = [] }, { data: subs = [] }, { data: depts = [] }, { data: years = [] }, accessRes] =
+    await Promise.all([
+      allClassIds.length > 0
+        ? supabaseAdmin.from('department_classes').select('id, name, student_count, department_id, year_id').in('id', allClassIds)
+        : Promise.resolve({ data: [] }),
+      supabaseAdmin.from('task_submissions').select('task_id, class_id, roll_number, submitted').in('task_id', taskIds).eq('submitted', true),
+      supabaseAdmin.from('departments').select('id, name'),
+      supabaseAdmin.from('academic_years').select('id, name'),
+      includeGrantedFacultyIds
+        ? supabaseAdmin.from('task_faculty_access').select('task_id, faculty_id').in('task_id', taskIds)
+        : Promise.resolve({ data: [] }),
+    ])
+
+  const classMap = new Map<string, any>((classes || []).map((c: any) => [String(c.id), c]))
+  const deptMap = new Map<string, string>((depts || []).map((d: any) => [String(d.id), d.name]))
+  const yearMap = new Map<string, string>((years || []).map((y: any) => [String(y.id), y.name]))
+
+  const grantedByTask = new Map<string, string[]>()
+  if (includeGrantedFacultyIds) {
+    for (const row of accessRes.data || []) {
+      const tid = String(row.task_id)
+      const list = grantedByTask.get(tid) || []
+      list.push(String(row.faculty_id))
+      grantedByTask.set(tid, list)
+    }
+  }
+
+  return tasks.map((t: any) => {
+    const tClassIds = Array.from(new Set([t.classId, ...(t.classIds || [])].filter((id: any) => id && UUID_REGEX.test(String(id)))))
+    const assignedClasses = tClassIds
+      .map((cid) => classMap.get(String(cid)))
+      .filter(Boolean)
+      .map((c: any) => ({ id: c.id, name: c.name, studentCount: c.student_count || 0 }))
+
+    const totalStudents = assignedClasses.reduce((acc, c) => acc + (c.studentCount || 0), 0)
+    const taskSubs = (subs || []).filter((s: any) => s.task_id === t.id)
+    const submittedCount = taskSubs.length
+
+    return {
+      ...t,
+      departmentName: t.departmentId ? deptMap.get(String(t.departmentId)) || null : null,
+      yearName: t.yearId ? yearMap.get(String(t.yearId)) || null : null,
+      assignedClasses,
+      totalStudents,
+      submittedCount,
+      ...(includeGrantedFacultyIds ? { grantedFacultyIds: grantedByTask.get(t.id) || [] } : {}),
+    }
+  })
+}
+
+export async function handleGetAdminTasks(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  filters?: { departmentId?: string; yearId?: string; createdByRole?: string }
+): Promise<Response> {
+  if (!ctx.isAdmin) {
+    return errorResponse('Unauthorized: Administrator privileges required.', 403)
+  }
+
+  let query = supabaseAdmin
+    .from('tasks')
+    .select('*, subjects(name)')
+    .order('created_at', { ascending: false })
+
+  if (filters?.createdByRole) {
+    query = query.eq('created_by_role', filters.createdByRole)
+  } else {
+    query = query.eq('created_by_role', 'admin')
+  }
+  if (filters?.departmentId) {
+    query = query.eq('department_id', filters.departmentId)
+  }
+  if (filters?.yearId) {
+    query = query.eq('year_id', filters.yearId)
+  }
+
+  const { data: rows = [], error } = await query
+  if (error) return errorResponse(`Failed to load admin tasks: ${error.message}`, 500)
+
+  const enriched = await enrichAdminTaskList(supabaseAdmin, rows || [], true)
+  return jsonResponse({ success: true, data: enriched })
+}
+
+export async function handleGetFacultySharedTasks(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext
+): Promise<Response> {
+  if (ctx.role !== 'faculty' || !ctx.facultyId) {
+    return errorResponse('Unauthorized: Faculty privileges required.', 403)
+  }
+
+  const { data: facProfile } = await supabaseAdmin
+    .from('faculty_profiles')
+    .select('id, is_active')
+    .eq('id', ctx.facultyId)
+    .maybeSingle()
+
+  if (!facProfile || !facProfile.is_active) {
+    return errorResponse('Unauthorized: Faculty account is inactive or not found.', 403)
+  }
+
+  const { data: accessRows = [], error: accessErr } = await supabaseAdmin
+    .from('task_faculty_access')
+    .select('task_id')
+    .eq('faculty_id', ctx.facultyId)
+
+  if (accessErr) {
+    return errorResponse(`Failed to load shared task permissions: ${accessErr.message}`, 500)
+  }
+
+  const sharedTaskIds = Array.from(new Set((accessRows || []).map((r: any) => String(r.task_id))))
+  if (sharedTaskIds.length === 0) {
+    return jsonResponse({ success: true, data: [] })
+  }
+
+  const { data: rows = [], error: tasksErr } = await supabaseAdmin
+    .from('tasks')
+    .select('*, subjects(name)')
+    .in('id', sharedTaskIds)
+    .order('created_at', { ascending: false })
+
+  if (tasksErr) {
+    return errorResponse(`Failed to load shared tasks: ${tasksErr.message}`, 500)
+  }
+
+  const enriched = await enrichAdminTaskList(supabaseAdmin, rows || [], false)
+  return jsonResponse({ success: true, data: enriched })
+}
+
+export async function handleGetTaskFacultyAccess(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string
+): Promise<Response> {
+  if (!ctx.isAdmin) {
+    return errorResponse('Unauthorized: Administrator privileges required.', 403)
+  }
+  if (!taskId || !UUID_REGEX.test(taskId)) {
+    return errorResponse('Valid Task ID is required.', 400)
+  }
+
+  const { data: rows = [], error } = await supabaseAdmin
+    .from('task_faculty_access')
+    .select('faculty_id')
+    .eq('task_id', taskId)
+
+  if (error) {
+    return errorResponse(`Failed to load task faculty access: ${error.message}`, 500)
+  }
+
+  return jsonResponse({
+    success: true,
+    data: {
+      taskId,
+      facultyIds: (rows || []).map((r: any) => String(r.faculty_id)),
+    },
+  })
+}
+
+export async function handleSetTaskFacultyAccess(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string,
+  facultyIds: string[]
+): Promise<Response> {
+  if (!ctx.isAdmin) {
+    return errorResponse('Unauthorized: Administrator privileges required.', 403)
+  }
+  if (!taskId || !UUID_REGEX.test(taskId)) {
+    return errorResponse('Valid Task ID is required.', 400)
+  }
+
+  const { data: taskRow, error: taskErr } = await supabaseAdmin
+    .from('tasks')
+    .select('id')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (taskErr) return errorResponse(`Failed to verify task: ${taskErr.message}`, 500)
+  if (!taskRow) return errorResponse('Task not found.', 404)
+
+  try {
+    const savedIds = await syncTaskFacultyAccess(supabaseAdmin, taskId, facultyIds || [], ctx.userId)
+    return jsonResponse({
+      success: true,
+      data: {
+        taskId,
+        facultyIds: savedIds,
+      },
+    })
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : 'Failed to update faculty access.'
+    return errorResponse(msg, 500)
+  }
+}
+
+export async function handleGetAdminTaskReport(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string
+): Promise<Response> {
+  if (!taskId) return errorResponse('Task ID is required.', 400)
+
+  if (!ctx.isAdmin) {
+    if (ctx.role === 'faculty' && ctx.facultyId) {
+      const [{ data: facProfile }, { data: accessGrant }] = await Promise.all([
+        supabaseAdmin
+          .from('faculty_profiles')
+          .select('id, is_active')
+          .eq('id', ctx.facultyId)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('task_faculty_access')
+          .select('id')
+          .eq('task_id', taskId)
+          .eq('faculty_id', ctx.facultyId)
+          .maybeSingle(),
+      ])
+
+      if (!facProfile || !facProfile.is_active || !accessGrant) {
+        return errorResponse('Unauthorized: You do not have access to this task report.', 403)
+      }
+    } else {
+      return errorResponse('Unauthorized: Administrator or granted faculty privileges required.', 403)
+    }
+  }
+
+  const { data: taskRow, error: taskErr } = await supabaseAdmin
+    .from('tasks')
+    .select('*, subjects(name)')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (taskErr) return errorResponse(`Failed to load task: ${taskErr.message}`, 500)
+  if (!taskRow) return errorResponse('Task not found.', 404)
+
+  const mappedTask = mapRowToTask(taskRow)
+  const classIds = extractTaskClassIds(taskRow)
+
+  let classesQuery = supabaseAdmin
+    .from('department_classes')
+    .select('id, name, department_id, year_id, student_count, assigned_roll_numbers')
+
+  if (classIds.length > 0) {
+    classesQuery = classesQuery.in('id', classIds)
+  } else if (taskRow.department_id && taskRow.year_id) {
+    classesQuery = classesQuery.eq('department_id', taskRow.department_id).eq('year_id', taskRow.year_id)
+  } else if (taskRow.department_id) {
+    classesQuery = classesQuery.eq('department_id', taskRow.department_id)
+  }
+
+  const [{ data: deptClasses = [] }, { data: subs = [] }, deptRes, yearRes] = await Promise.all([
+    classIds.length > 0 || taskRow.department_id ? classesQuery : Promise.resolve({ data: [] }),
+    supabaseAdmin.from('task_submissions').select('*').eq('task_id', taskId),
+    taskRow.department_id
+      ? supabaseAdmin.from('departments').select('name').eq('id', taskRow.department_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+    taskRow.year_id
+      ? supabaseAdmin.from('academic_years').select('name').eq('id', taskRow.year_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ])
+
+  const sortedClasses = [...(deptClasses || [])].sort((a: any, b: any) =>
+    String(a.name).localeCompare(String(b.name), undefined, { numeric: true, sensitivity: 'base' })
+  )
+
+  const targetClassIds = sortedClasses.map((c: any) => String(c.id))
+  const { data: studentsRows = [] } =
+    targetClassIds.length > 0
+      ? await supabaseAdmin
+          .from('students')
+          .select('id, class_id, roll_number, name, entry_type')
+          .in('class_id', targetClassIds)
+          .order('roll_number', { ascending: true })
+      : { data: [] }
+
+  const subsByClassAndRoll = new Map<string, any>()
+  const legacySubsByRoll = new Map<string, any>()
+  for (const s of subs || []) {
+    if (!s.submitted) continue
+    const rollKey = String(s.roll_number || '').trim().toUpperCase()
+    const cid = String(s.class_id || '').trim()
+    if (cid) {
+      subsByClassAndRoll.set(`${cid}:${rollKey}`, s)
+    } else {
+      legacySubsByRoll.set(rollKey, s)
+    }
+  }
+
+  let overallTotal = 0
+  let overallSubmitted = 0
+
+  const sections = sortedClasses.map((cls: any) => {
+    const cid = String(cls.id)
+    const clsStudents = (studentsRows || []).filter((st: any) => String(st.class_id) === cid)
+
+    // Fallback to assigned_roll_numbers if students table has fewer entries
+    const studentByRoll = new Map<string, any>()
+    for (const st of clsStudents) {
+      const rKey = String(st.roll_number || '').trim().toUpperCase()
+      if (rKey) studentByRoll.set(rKey, st)
+    }
+    if (Array.isArray(cls.assigned_roll_numbers)) {
+      for (const r of cls.assigned_roll_numbers) {
+        const cleanR = String(r || '').trim()
+        const rKey = cleanR.toUpperCase()
+        if (rKey && !studentByRoll.has(rKey)) {
+          studentByRoll.set(rKey, {
+            id: `roll:${cid}:${rKey}`,
+            class_id: cid,
+            roll_number: cleanR,
+            name: null,
+          })
+        }
+      }
+    }
+
+    const mappedStudents = Array.from(studentByRoll.values())
+      .sort((a: any, b: any) =>
+        String(a.roll_number).localeCompare(String(b.roll_number), undefined, { numeric: true, sensitivity: 'base' })
+      )
+      .map((st: any) => {
+        const rKey = String(st.roll_number).trim().toUpperCase()
+        const sub = subsByClassAndRoll.get(`${cid}:${rKey}`) || legacySubsByRoll.get(rKey) || null
+        const isSubmitted = Boolean(sub?.submitted)
+        return {
+          id: String(st.id),
+          classId: cid,
+          className: cls.name,
+          rollNumber: st.roll_number,
+          name: st.name?.trim() || null,
+          submitted: isSubmitted,
+          submissionDate: isSubmitted ? sub.submission_date : null,
+          responseText: isSubmitted ? sub.response_text ?? null : null,
+          formAnswers: isSubmitted ? sub.form_answers ?? null : null,
+          formEvaluation: isSubmitted ? sub.form_evaluation ?? null : null,
+          respondedAt: isSubmitted ? sub.responded_at ?? null : null,
+        }
+      })
+
+    const secTotal = mappedStudents.length
+    const secSubmitted = mappedStudents.filter((s) => s.submitted).length
+    const secPending = Math.max(0, secTotal - secSubmitted)
+
+    overallTotal += secTotal
+    overallSubmitted += secSubmitted
+
+    return {
+      classId: cid,
+      className: cls.name,
+      totalStudents: secTotal,
+      submittedCount: secSubmitted,
+      pendingCount: secPending,
+      completionPercentage: secTotal > 0 ? Math.round((secSubmitted / secTotal) * 100) : 0,
+      students: mappedStudents,
+    }
+  })
+
+  const overallPending = Math.max(0, overallTotal - overallSubmitted)
+  const overallPct = overallTotal > 0 ? Math.round((overallSubmitted / overallTotal) * 100) : 0
+
+  let grantedFacultyIds: string[] | undefined
+  if (ctx.isAdmin) {
+    const { data: grantRows = [] } = await supabaseAdmin
+      .from('task_faculty_access')
+      .select('faculty_id')
+      .eq('task_id', taskId)
+    grantedFacultyIds = (grantRows || []).map((r: any) => String(r.faculty_id))
+  }
+
+  return jsonResponse({
+    success: true,
+    data: {
+      task: mappedTask,
+      departmentName: deptRes.data?.name || null,
+      yearName: yearRes.data?.name || null,
+      ...(grantedFacultyIds !== undefined ? { grantedFacultyIds } : {}),
+      summary: {
+        totalStudents: overallTotal,
+        submittedCount: overallSubmitted,
+        pendingCount: overallPending,
+        completionPercentage: overallPct,
+        sectionCount: sections.length,
+      },
+      sections,
+    },
   })
 }

@@ -14,6 +14,7 @@ import { authService } from '../services/authService'
 import { adminService } from '../services/adminService'
 import { DepartmentSidebar } from '../components/department/DepartmentSidebar'
 import { DepartmentFacultyTab } from '../components/department/DepartmentFacultyTab'
+import { BulkStudentNamesModal } from '../components/department/BulkStudentNamesModal'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
 import type {
   Department,
@@ -57,6 +58,8 @@ import {
   KeyRound,
   Eye,
   EyeOff,
+  Check,
+  Upload,
 } from 'lucide-react'
 
 type YearTab = 'students' | 'subjects' | 'classes'
@@ -216,9 +219,16 @@ export const DepartmentDashboardPage: React.FC = () => {
   const [editStudentError, setEditStudentError] = useState<string | null>(null)
   const [isSavingStudent, setIsSavingStudent] = useState<boolean>(false)
 
+  // Inline Name Editing & Bulk Name Assignment
+  const [inlineEditingStudentId, setInlineEditingStudentId] = useState<string | null>(null)
+  const [inlineNameValue, setInlineNameValue] = useState<string>('')
+  const [isSavingInlineName, setIsSavingInlineName] = useState<boolean>(false)
+  const [isBulkNamesModalOpen, setIsBulkNamesModalOpen] = useState<boolean>(false)
+
   useBodyScrollLock(
     Boolean(
       isStudentModalOpen ||
+        isBulkNamesModalOpen ||
         deleteTargetStudent ||
         isAddModalOpen ||
         renameTargetYear ||
@@ -1390,6 +1400,75 @@ export const DepartmentDashboardPage: React.FC = () => {
     }
   }
 
+  // Inline name editing handlers
+  const handleStartInlineNameEdit = (student: DepartmentStudent) => {
+    if (isSavingInlineName) return
+    setInlineEditingStudentId(student.id)
+    setInlineNameValue(student.name ?? '')
+  }
+
+  const handleCancelInlineNameEdit = () => {
+    if (isSavingInlineName) return
+    setInlineEditingStudentId(null)
+    setInlineNameValue('')
+  }
+
+  const handleSaveInlineNameEdit = async (student: DepartmentStudent) => {
+    if (!departmentId || isSavingInlineName) return
+    const trimmed = inlineNameValue.trim()
+    if (trimmed === (student.name ?? '').trim()) {
+      setInlineEditingStudentId(null)
+      return
+    }
+
+    try {
+      setIsSavingInlineName(true)
+      const updated = await departmentStudentService.updateStudent(
+        departmentId,
+        student.id,
+        { name: trimmed }
+      )
+      setDeptStudents((prev) =>
+        prev.map((s) => (s.id === updated.id ? updated : s))
+      )
+      setInlineEditingStudentId(null)
+      setInlineNameValue('')
+      setAlertBanner({
+        type: 'success',
+        message: trimmed
+          ? `Assigned name "${updated.name}" to ${updated.rollNumber}.`
+          : `Cleared name for ${updated.rollNumber}.`,
+      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to update student name.'
+      setAlertBanner({ type: 'error', message: msg })
+    } finally {
+      setIsSavingInlineName(false)
+    }
+  }
+
+  const handleApplyBulkStudentNames = async (
+    entries: Array<{ studentId: string; name: string }>
+  ) => {
+    if (!departmentId || !selectedYearId) {
+      throw new Error('Department and academic year are required.')
+    }
+    const result = await departmentStudentService.bulkUpdateStudentNames(
+      departmentId,
+      selectedYearId,
+      entries
+    )
+    if (result.updated.length > 0) {
+      const updatedMap = new Map(result.updated.map((s) => [s.id, s]))
+      setDeptStudents((prev) => prev.map((s) => updatedMap.get(s.id) ?? s))
+      setAlertBanner({
+        type: 'success',
+        message: `Updated names for ${result.updated.length} student(s).`,
+      })
+    }
+    return result
+  }
+
   // 1. Unauthenticated Admin View
   if (!isAdminDev && role !== 'admin') {
     return (
@@ -2247,6 +2326,17 @@ export const DepartmentDashboardPage: React.FC = () => {
                           <UserPlus className="w-3.5 h-3.5 text-purple-600" />
                           <span>Add Transfer Entry Students</span>
                         </button>
+
+                        {currentYearStudents.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setIsBulkNamesModalOpen(true)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>Bulk Assign Names</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -2380,13 +2470,66 @@ export const DepartmentDashboardPage: React.FC = () => {
                                       {std.rollNumber}
                                     </span>
                                   </td>
-                                  <td className="py-3 px-4">
-                                    {std.name ? (
-                                      <span className="font-semibold text-slate-900">{std.name}</span>
+                                  <td className="py-3 px-4 min-w-[180px]">
+                                    {inlineEditingStudentId === std.id ? (
+                                      <div className="flex items-center gap-1">
+                                        <input
+                                          type="text"
+                                          value={inlineNameValue}
+                                          onChange={(e) => setInlineNameValue(e.target.value)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter') {
+                                              e.preventDefault()
+                                              handleSaveInlineNameEdit(std)
+                                            } else if (e.key === 'Escape') {
+                                              e.preventDefault()
+                                              handleCancelInlineNameEdit()
+                                            }
+                                          }}
+                                          placeholder="Enter full name..."
+                                          disabled={isSavingInlineName}
+                                          autoFocus
+                                          className="w-full min-w-[130px] px-2.5 py-1 bg-white border border-emerald-400 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleSaveInlineNameEdit(std)}
+                                          disabled={isSavingInlineName}
+                                          className="p-1 text-emerald-700 hover:bg-emerald-100 rounded-md cursor-pointer disabled:opacity-50"
+                                          title="Save name"
+                                          aria-label={`Save name for ${std.rollNumber}`}
+                                        >
+                                          {isSavingInlineName ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                          ) : (
+                                            <Check className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={handleCancelInlineNameEdit}
+                                          disabled={isSavingInlineName}
+                                          className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md cursor-pointer disabled:opacity-50"
+                                          title="Cancel"
+                                          aria-label="Cancel editing name"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    ) : std.name ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleStartInlineNameEdit(std)}
+                                        className="font-semibold text-slate-900 hover:text-emerald-700 cursor-pointer inline-flex items-center gap-1.5 text-left group/edit"
+                                        title={`Click to edit name for ${std.rollNumber}`}
+                                      >
+                                        <span>{std.name}</span>
+                                        <Edit2 className="w-3 h-3 opacity-0 group-hover/edit:opacity-100 text-emerald-600 shrink-0 transition-opacity" />
+                                      </button>
                                     ) : (
                                       <button
                                         type="button"
-                                        onClick={() => handleOpenEditStudent(std)}
+                                        onClick={() => handleStartInlineNameEdit(std)}
                                         className="text-slate-400 italic text-[11px] hover:text-emerald-700 cursor-pointer inline-flex items-center gap-1 group/edit"
                                         title={`Add name for ${std.rollNumber}`}
                                       >
@@ -4515,6 +4658,14 @@ export const DepartmentDashboardPage: React.FC = () => {
           </div>
         </div>
       )}
+      <BulkStudentNamesModal
+        isOpen={isBulkNamesModalOpen}
+        departmentName={department.name}
+        yearName={selectedYear?.name || ''}
+        students={currentYearStudents}
+        onClose={() => setIsBulkNamesModalOpen(false)}
+        onApply={handleApplyBulkStudentNames}
+      />
     </div>
   )
 }

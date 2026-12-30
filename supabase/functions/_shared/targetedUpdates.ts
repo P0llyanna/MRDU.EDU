@@ -20,10 +20,13 @@ function mapSubmissionRow(row: any) {
     id: row.id,
     taskId: row.task_id,
     rollNumber: String(row.roll_number),
+    classId: row.class_id ?? '',
     status: row.status,
     submitted: row.submitted,
     submissionDate: row.submission_date,
     responseText: row.response_text ?? null,
+    formAnswers: row.form_answers ?? null,
+    formEvaluation: row.form_evaluation ?? null,
     respondedAt: row.responded_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -48,10 +51,14 @@ function mapTaskRow(row: any) {
     assignedTo: row.assigned_to || null,
     subjectId: row.subject_id || null,
     subjectName: row.subjects?.name || null,
+    departmentId: row.department_id || null,
+    yearId: row.year_id || null,
+    createdByRole: row.created_by_role || 'cr',
     classId,
     classIds,
     responseType: row.response_type === 'form' ? 'form' : 'grid',
     formInstructions: row.form_instructions ?? null,
+    formSchema: row.form_schema ?? null,
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -181,10 +188,13 @@ export async function refreshSubmissionCaches(
           id: studentSubForTask.id,
           taskId: studentSubForTask.taskId,
           rollNumber: studentSubForTask.rollNumber,
+          classId: studentSubForTask.classId ?? '',
           status: studentSubForTask.status,
           submitted: studentSubForTask.submitted,
           submissionDate: studentSubForTask.submissionDate,
           responseText: studentSubForTask.responseText ?? null,
+          formAnswers: studentSubForTask.formAnswers ?? null,
+          formEvaluation: studentSubForTask.formEvaluation ?? null,
           respondedAt: studentSubForTask.respondedAt ?? null,
           createdAt: studentSubForTask.createdAt,
           updatedAt: studentSubForTask.updatedAt,
@@ -251,8 +261,12 @@ export async function refreshSubmissionCaches(
         subjectName: taskRow.subjects?.name || "Other",
         subjectCode: taskRow.subjects?.code || null,
         className: cr?.class_name || null,
+        departmentId: taskRow.department_id ?? null,
+        yearId: taskRow.year_id ?? null,
+        createdByRole: taskRow.created_by_role || "cr",
         responseType: taskRow.response_type === "form" ? "form" : "grid",
         formInstructions: taskRow.form_instructions ?? null,
+        formSchema: taskRow.form_schema ?? null,
         createdAt: taskRow.created_at,
         updatedAt: taskRow.updated_at,
       }
@@ -272,9 +286,12 @@ export async function refreshSubmissionCaches(
               found: true,
               task: taskPayload,
               studentStatus: {
+                rollNumber: roll === "ANON" ? null : roll,
                 isSubmitted,
                 submissionDate: studentSub?.submissionDate || null,
                 responseText: studentSub?.responseText ?? null,
+                formAnswers: studentSub?.formAnswers ?? null,
+                formEvaluation: studentSub?.formEvaluation ?? null,
                 respondedAt: studentSub?.respondedAt ?? null,
                 status: isSubmitted ? "submitted" : "pending",
               },
@@ -607,6 +624,10 @@ export async function refreshSingleStudentCache(
     const dashKey = cacheKeys.studentDashboard(cleanRoll)
     const existingDash = await redis.get<any>(dashKey)
     if (existingDash?.payload?.student) {
+      const nextName =
+        studentRow.name !== undefined
+          ? (studentRow.name ? studentRow.name.trim() || null : null)
+          : existingDash.payload.student.name
       pipe.set(
         dashKey,
         {
@@ -614,7 +635,7 @@ export async function refreshSingleStudentCache(
             ...existingDash.payload,
             student: {
               ...existingDash.payload.student,
-              name: studentRow.name || existingDash.payload.student.name,
+              name: nextName,
             },
           },
           _meta: { ...(existingDash._meta || {}), cycleId: cycle.cycleId, updatedAtMs: Date.now() },

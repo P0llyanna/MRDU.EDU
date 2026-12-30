@@ -213,18 +213,19 @@ export async function handleGetDashboard(
       : Promise.resolve({ data: [], error: null }),
     supabaseAdmin
       .from('students')
-      .select('class_id')
+      .select('class_id, name')
       .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
       .limit(1)
       .maybeSingle(),
     supabaseAdmin
       .from('task_submissions')
-      .select('id, task_id, roll_number, submitted, submission_date, status, response_text, responded_at')
+      .select('id, task_id, roll_number, class_id, submitted, submission_date, status, response_text, form_answers, form_evaluation, responded_at')
       .eq('submitted', true)
       .in('roll_number', Array.from(new Set([canonicalRoll, cleanRollUpper])))
   ])
 
   const studentClassId: string | null = studentRowRes.data?.class_id ? String(studentRowRes.data.class_id) : null
+  const studentName: string | null = studentRowRes.data?.name ? String(studentRowRes.data.name).trim() || null : null
   const studentSectionId: string | null = matchedCr.section_id ? String(matchedCr.section_id) : null
 
   const rawSubjects = (subjectsRes.data || []).map((s: any) => ({
@@ -235,18 +236,18 @@ export async function handleGetDashboard(
   }))
   const subjectIds = rawSubjects.map((s: any) => s.id)
 
-  // Fetch tasks scoped to student's CR and department subjects
+  // Fetch tasks scoped to student's CR, department, and department subjects
   let taskQuery = supabaseAdmin
     .from('tasks')
-    .select('id, cr_id, name, description, due_date, assigned_to, subject_id, class_id, class_ids, response_type, form_instructions, subjects(name)')
+    .select('id, cr_id, name, description, due_date, assigned_to, subject_id, department_id, year_id, created_by_role, class_id, class_ids, response_type, form_instructions, form_schema, subjects(name)')
     .order('due_date', { ascending: true, nullsFirst: false })
 
-  if (subjectIds.length > 0 && crId) {
-    taskQuery = taskQuery.or(`subject_id.in.(${subjectIds.join(',')}),cr_id.eq.${crId}`)
-  } else if (subjectIds.length > 0) {
-    taskQuery = taskQuery.in('subject_id', subjectIds)
-  } else {
-    taskQuery = taskQuery.eq('cr_id', crId)
+  const orParts: string[] = []
+  if (subjectIds.length > 0) orParts.push(`subject_id.in.(${subjectIds.join(',')})`)
+  if (crId) orParts.push(`cr_id.eq.${crId}`)
+  if (departmentId) orParts.push(`department_id.eq.${departmentId}`)
+  if (orParts.length > 0) {
+    taskQuery = taskQuery.or(orParts.join(','))
   }
 
   const { data: loadedTasks = [] } = await taskQuery
@@ -269,13 +270,17 @@ export async function handleGetDashboard(
       name: t.name,
       description: t.description,
       dueDate: t.due_date,
-      assignedTo: t.assigned_to,
+      assignedTo: t.assigned_to || (t.created_by_role === 'admin' ? 'Admin' : 'Class CR'),
       subjectId: t.subject_id,
       subjectName: t.subjects?.name || null,
       classId: t.class_id,
       classIds: t.class_ids,
+      departmentId: t.department_id,
+      yearId: t.year_id,
+      createdByRole: t.created_by_role || 'cr',
       responseType: t.response_type === 'form' ? 'form' : 'grid',
       formInstructions: t.form_instructions ?? null,
+      formSchema: t.form_schema ?? null,
     }))
 
   const taskIdSet = new Set(rawTasks.map((t: any) => t.id))
@@ -285,10 +290,13 @@ export async function handleGetDashboard(
       id: sub.id,
       taskId: sub.task_id,
       rollNumber: sub.roll_number,
+      classId: sub.class_id ?? '',
       submitted: sub.submitted,
       submissionDate: sub.submission_date,
       status: sub.status,
       responseText: sub.response_text ?? null,
+      formAnswers: sub.form_answers ?? null,
+      formEvaluation: sub.form_evaluation ?? null,
       respondedAt: sub.responded_at ?? null,
     }))
 
@@ -297,7 +305,7 @@ export async function handleGetDashboard(
     found: true,
     student: {
       rollNumber: canonicalRoll,
-      name: `Student ${canonicalRoll}`,
+      name: studentName,
       departmentId,
       departmentName: matchedCr.departments?.name || '',
       sectionId: matchedCr.section_id || null,

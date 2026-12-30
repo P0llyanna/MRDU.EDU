@@ -80,21 +80,38 @@ export const StudentHeader: React.FC<StudentHeaderProps> = ({
           emptySubtitle="New task alerts and due-date reminders from the last 3 days will appear here."
         />
 
-        {/* Student Profile Pill - Displays Roll Number and Class/Section from Database */}
+        {/* Student Profile Pill - Displays Name (when assigned), Roll Number, and Class/Section from Database */}
         <div
           className="hidden md:flex items-center space-x-2.5 bg-slate-50 hover:bg-slate-100/80 px-2.5 lg:px-3.5 py-1.5 rounded-full border border-slate-200 transition-colors cursor-default"
-          title={`${student.rollNumber} • ${student.sectionName}`}
+          title={
+            student.name?.trim()
+              ? `${student.name.trim()} • ${student.rollNumber} • ${student.sectionName}`
+              : `${student.rollNumber} • ${student.sectionName}`
+          }
         >
           <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center border border-emerald-200 shrink-0">
             <User className="w-4 h-4" />
           </div>
           <div className="text-left leading-tight">
-            <div className="text-xs font-bold text-slate-900 font-mono">
-              {student.rollNumber}
-            </div>
-            <div className="text-[11px] font-semibold text-slate-500">
-              {student.sectionName}
-            </div>
+            {student.name?.trim() ? (
+              <>
+                <div className="text-xs font-bold text-slate-900 truncate max-w-[150px]">
+                  {student.name.trim()}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-500 font-mono">
+                  {student.rollNumber} • {student.sectionName}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-xs font-bold text-slate-900 font-mono">
+                  {student.rollNumber}
+                </div>
+                <div className="text-[11px] font-semibold text-slate-500">
+                  {student.sectionName}
+                </div>
+              </>
+            )}
           </div>
         </div>
 

@@ -2,7 +2,17 @@ import React, { useState, useRef, useEffect } from 'react'
 import { X, Plus, Calendar, FileText, AlignLeft, Loader2, BookOpen, FolderKanban, UserCheck, LayoutGrid, ClipboardList } from 'lucide-react'
 import { CustomDatePicker } from './ui/CustomDatePicker'
 import { Modal } from './ui/Modal'
-import type { CreateTaskInput, Subject, TaskResponseType } from '../types'
+import { FormBuilder, validateFormQuestions } from './FormBuilder'
+import type { CreateTaskInput, FormQuestion, Subject, TaskResponseType } from '../types'
+
+export interface AddTaskDraftValues {
+  name: string
+  description: string
+  dueDate: string
+  assignedTo: string
+  subjectId: string
+  isGeneral?: boolean
+}
 
 interface AddTaskModalProps {
   isOpen: boolean
@@ -12,6 +22,8 @@ interface AddTaskModalProps {
   subjects?: Subject[]
   defaultSubjectId?: string | null
   isGeneral?: boolean
+  initialDraft?: AddTaskDraftValues | null
+  onSwitchToForm?: (draft: AddTaskDraftValues) => void
 }
 
 export const AddTaskModal: React.FC<AddTaskModalProps> = ({
@@ -22,6 +34,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
   subjects = [],
   defaultSubjectId = null,
   isGeneral = false,
+  initialDraft = null,
+  onSwitchToForm,
 }) => {
   const isGeneralMode = isGeneral || defaultSubjectId === 'general'
   const [name, setName] = useState('')
@@ -31,6 +45,7 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
   const [subjectId, setSubjectId] = useState(isGeneralMode ? '' : (defaultSubjectId || ''))
   const [responseType, setResponseType] = useState<TaskResponseType>('grid')
   const [formInstructions, setFormInstructions] = useState('')
+  const [formQuestions, setFormQuestions] = useState<FormQuestion[]>([])
   const [error, setError] = useState<string | null>(null)
   const descTextareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -41,19 +56,28 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
     }
   }, [description, isOpen])
 
-  // Sync defaultSubjectId whenever modal opens or defaultSubjectId changes
+  // Sync defaultSubjectId or initialDraft whenever modal opens
   React.useEffect(() => {
     if (isOpen) {
-      setSubjectId(isGeneralMode ? '' : (defaultSubjectId || ''))
-      setName('')
-      setDescription('')
-      setDueDate('')
-      setAssignedTo('')
+      if (initialDraft) {
+        setSubjectId(initialDraft.isGeneral ? '' : (initialDraft.subjectId || defaultSubjectId || ''))
+        setName(initialDraft.name || '')
+        setDescription(initialDraft.description || '')
+        setDueDate(initialDraft.dueDate || '')
+        setAssignedTo(initialDraft.assignedTo || '')
+      } else {
+        setSubjectId(isGeneralMode ? '' : (defaultSubjectId || ''))
+        setName('')
+        setDescription('')
+        setDueDate('')
+        setAssignedTo('')
+      }
       setResponseType('grid')
       setFormInstructions('')
+      setFormQuestions([])
       setError(null)
     }
-  }, [isOpen, defaultSubjectId, isGeneralMode])
+  }, [isOpen, defaultSubjectId, isGeneralMode, initialDraft])
 
   const activeSubject = React.useMemo(() => {
     if (isGeneralMode) return null
@@ -68,9 +92,17 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setError('Please enter a task name.')
       return
     }
-    if (responseType === 'form' && !formInstructions.trim()) {
-      setError('Please enter Form Instructions for a Form task.')
-      return
+    if (responseType === 'form') {
+      if (formQuestions.length > 0) {
+        const qErr = validateFormQuestions(formQuestions)
+        if (qErr) {
+          setError(qErr)
+          return
+        }
+      } else if (!formInstructions.trim()) {
+        setError('Please add at least one form question or enter Form Instructions.')
+        return
+      }
     }
 
     try {
@@ -82,7 +114,8 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
         subjectId: isGeneralMode ? null : (subjectId || null),
         assignedTo: assignedTo.trim() ? assignedTo.trim() : null,
         responseType,
-        formInstructions: responseType === 'form' ? formInstructions.trim() : null,
+        formInstructions: responseType === 'form' ? (formInstructions.trim() || null) : null,
+        formQuestions: responseType === 'form' && formQuestions.length > 0 ? formQuestions : null,
       })
       // Reset form
       setName('')
@@ -92,6 +125,7 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
       setSubjectId('')
       setResponseType('grid')
       setFormInstructions('')
+      setFormQuestions([])
       onClose()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to create task.'
@@ -246,7 +280,20 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setResponseType('form')}
+                onClick={() => {
+                  if (onSwitchToForm) {
+                    onSwitchToForm({
+                      name,
+                      description,
+                      dueDate,
+                      assignedTo,
+                      subjectId: isGeneralMode ? '' : subjectId,
+                      isGeneral: isGeneralMode,
+                    })
+                  } else {
+                    setResponseType('form')
+                  }
+                }}
                 disabled={isLoading}
                 className={`flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-bold transition-all cursor-pointer disabled:opacity-50 ${
                   responseType === 'form'
@@ -265,25 +312,32 @@ export const AddTaskModal: React.FC<AddTaskModalProps> = ({
             </p>
           </div>
 
-          {/* Form Instructions (Required when Form is selected) */}
+          {/* Form Instructions & Builder (When Form is selected) */}
           {responseType === 'form' && (
-            <div>
-              <label
-                htmlFor="task-form-instructions-input"
-                className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
-              >
-                <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
-                Form Instructions <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                id="task-form-instructions-input"
-                rows={3}
-                required
-                placeholder="Explain what students must describe in their response..."
-                value={formInstructions}
-                onChange={(e) => setFormInstructions(e.target.value)}
+            <div className="space-y-3">
+              <div>
+                <label
+                  htmlFor="task-form-instructions-input"
+                  className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5"
+                >
+                  <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
+                  Form Instructions {formQuestions.length === 0 ? <span className="text-rose-500">*</span> : <span className="text-slate-400 font-normal lowercase">(optional)</span>}
+                </label>
+                <textarea
+                  id="task-form-instructions-input"
+                  rows={2}
+                  placeholder="Explain what students must describe in their response..."
+                  value={formInstructions}
+                  onChange={(e) => setFormInstructions(e.target.value)}
+                  disabled={isLoading}
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-emerald-300 bg-emerald-50/30 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-slate-900 placeholder:text-slate-400 resize-y disabled:opacity-50 transition-all leading-relaxed break-words [overflow-wrap:anywhere]"
+                />
+              </div>
+
+              <FormBuilder
+                questions={formQuestions}
+                onChange={setFormQuestions}
                 disabled={isLoading}
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-emerald-300 bg-emerald-50/30 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 text-slate-900 placeholder:text-slate-400 resize-y disabled:opacity-50 transition-all leading-relaxed break-words [overflow-wrap:anywhere]"
               />
             </div>
           )}

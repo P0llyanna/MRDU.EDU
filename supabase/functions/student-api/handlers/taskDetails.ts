@@ -162,7 +162,7 @@ export async function handleGetTaskDetails(
       : Promise.resolve({ data: null }),
     supabaseAdmin
       .from('task_submissions')
-      .select('roll_number, submitted, submission_date, response_text, responded_at')
+      .select('roll_number, submitted, submission_date, response_text, form_answers, form_evaluation, responded_at')
       .eq('task_id', cleanTaskId),
   ])
 
@@ -190,6 +190,10 @@ export async function handleGetTaskDetails(
       className: cr?.class_name || null,
       responseType: task.response_type === 'form' ? 'form' : 'grid',
       formInstructions: task.form_instructions ?? null,
+      formSchema: task.form_schema ?? null,
+      departmentId: task.department_id ?? null,
+      yearId: task.year_id ?? null,
+      createdByRole: task.created_by_role || 'cr',
       createdAt: task.created_at,
       updatedAt: task.updated_at,
     },
@@ -198,6 +202,8 @@ export async function handleGetTaskDetails(
       isSubmitted: !!studentSub?.submitted,
       submissionDate: studentSub?.submission_date || null,
       responseText: studentSub?.response_text ?? null,
+      formAnswers: studentSub?.form_answers ?? null,
+      formEvaluation: studentSub?.form_evaluation ?? null,
       respondedAt: studentSub?.responded_at ?? null,
     },
     stats: {

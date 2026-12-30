@@ -1,7 +1,59 @@
 import { invokeEdgeApi } from './edgeClient'
-import type { CreateTaskInput, Task, TaskSubmission } from '../../types'
+import type {
+  AdminTaskListItem,
+  AdminTaskReportData,
+  CreateTaskInput,
+  FormQuestion,
+  Task,
+  TaskSubmission,
+} from '../../types'
 
 export const taskApiService = {
+  async getAdminTasks(filters?: { departmentId?: string; yearId?: string }): Promise<AdminTaskListItem[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: AdminTaskListItem[] }>(
+      'task-api',
+      'get-admin-tasks',
+      filters || {}
+    )
+    return res.data || []
+  },
+
+  async getAdminTaskReport(taskId: string): Promise<AdminTaskReportData> {
+    const res = await invokeEdgeApi<{ success: boolean; data: AdminTaskReportData }>(
+      'task-api',
+      'get-admin-task-report',
+      { taskId }
+    )
+    return res.data
+  },
+
+  async getFacultySharedTasks(): Promise<AdminTaskListItem[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: AdminTaskListItem[] }>(
+      'task-api',
+      'get-faculty-shared-tasks',
+      {}
+    )
+    return res.data || []
+  },
+
+  async getTaskFacultyAccess(taskId: string): Promise<string[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: { taskId: string; facultyIds: string[] } }>(
+      'task-api',
+      'get-task-faculty-access',
+      { taskId }
+    )
+    return res.data?.facultyIds || []
+  },
+
+  async setTaskFacultyAccess(taskId: string, facultyIds: string[]): Promise<string[]> {
+    const res = await invokeEdgeApi<{ success: boolean; data: { taskId: string; facultyIds: string[] } }>(
+      'task-api',
+      'set-task-faculty-access',
+      { taskId, facultyIds }
+    )
+    return res.data?.facultyIds || []
+  },
+
   async getTaskById(taskId: string): Promise<Task | null> {
     const res = await invokeEdgeApi<{ success: boolean; data: Task | null }>('task-api', 'get-task-by-id', { taskId })
     return res.data ?? null
@@ -57,6 +109,7 @@ export const taskApiService = {
       assignedTo?: string | null
       responseType?: 'grid' | 'form'
       formInstructions?: string | null
+      formQuestions?: FormQuestion[] | null
     }
   ): Promise<Task> {
     const res = await invokeEdgeApi<{ success: boolean; data: Task }>('task-api', 'update-task', {
