@@ -171,6 +171,58 @@ async function callStudentApi<T = any>(
   return data as T
 }
 
+function mapRawTaskDetailsResponse(res: any): TaskDashboardData {
+  const rawTask = res.task
+  const rawStudentStatus = res.studentStatus
+  const rawStats = res.stats
+
+  const isSubmitted = !!rawStudentStatus?.isSubmitted
+  const isOverdue = !isSubmitted && isAssignmentOverdue(rawTask.dueDate)
+
+  let status: 'submitted' | 'overdue' | 'pending' = 'pending'
+  if (isSubmitted) {
+    status = 'submitted'
+  } else if (isOverdue) {
+    status = 'overdue'
+  }
+
+  return {
+    task: {
+      id: rawTask.id,
+      crId: rawTask.crId,
+      name: rawTask.name,
+      description: rawTask.description || null,
+      dueDate: rawTask.dueDate || null,
+      assignedTo: getSubmitTo(rawTask.assignedTo),
+      subjectId: rawTask.subjectId || null,
+      subjectName: !rawTask.subjectId ? 'Other' : (rawTask.subjectName || null),
+      subjectCode: rawTask.subjectCode || null,
+      className: rawTask.className || null,
+      responseType: rawTask.responseType === 'form' ? 'form' : 'grid',
+      formInstructions: rawTask.formInstructions || null,
+      formSchema: Array.isArray(rawTask.formSchema) ? rawTask.formSchema : null,
+      createdByRole: rawTask.createdByRole || 'cr',
+      createdAt: rawTask.createdAt,
+      updatedAt: rawTask.updatedAt,
+    },
+    studentStatus: {
+      rollNumber: rawStudentStatus?.rollNumber || null,
+      isSubmitted,
+      submissionDate: rawStudentStatus?.submissionDate || null,
+      responseText: rawStudentStatus?.responseText ?? null,
+      formAnswers: rawStudentStatus?.formAnswers ?? null,
+      formEvaluation: rawStudentStatus?.formEvaluation ?? null,
+      respondedAt: rawStudentStatus?.respondedAt ?? null,
+      status,
+    },
+    stats: {
+      totalStudents: Number(rawStats?.totalStudents) || 0,
+      submittedCount: Number(rawStats?.submittedCount) || 0,
+      pendingCount: Number(rawStats?.pendingCount) || 0,
+    },
+  }
+}
+
 export const studentService = {
   /**
    * Fetches complete database-driven dashboard data for a given student roll number
@@ -343,54 +395,46 @@ export const studentService = {
       throw notFoundErr
     }
 
-    const rawTask = res.task
-    const rawStudentStatus = res.studentStatus
-    const rawStats = res.stats
+    return mapRawTaskDetailsResponse(res)
+  },
 
-    const isSubmitted = !!rawStudentStatus?.isSubmitted
-    const isOverdue = !isSubmitted && isAssignmentOverdue(rawTask.dueDate)
+  /**
+   * Resolves a shareable Form link token.
+   * Without rollNumber: validates token & returns { requiresAuth: true } without exposing form content.
+   * With rollNumber: enforces class eligibility and returns full TaskDashboardData.
+   */
+  async resolveShareToken(
+    shareToken: string,
+    rollNumber?: string | null
+  ): Promise<
+    | { requiresAuth: true; valid: true }
+    | { requiresAuth: false; data: TaskDashboardData }
+  > {
+    const cleanToken = (shareToken || '').trim()
+    if (!cleanToken) {
+      const err = new Error('Form link is invalid or no longer exists.')
+      ;(err as any).type = 'not_found'
+      throw err
+    }
 
-    let status: 'submitted' | 'overdue' | 'pending' = 'pending'
-    if (isSubmitted) {
-      status = 'submitted'
-    } else if (isOverdue) {
-      status = 'overdue'
+    const res = await callStudentApi<any>('resolve-share-token', {
+      shareToken: cleanToken,
+      rollNumber: rollNumber ? rollNumber.trim() : null,
+    })
+
+    if (res?.requiresAuth) {
+      return { requiresAuth: true, valid: true }
+    }
+
+    if (!res || !res.found) {
+      const notFoundErr = new Error(res?.error || 'Task not found.')
+      ;(notFoundErr as any).type = 'not_found'
+      throw notFoundErr
     }
 
     return {
-      task: {
-        id: rawTask.id,
-        crId: rawTask.crId,
-        name: rawTask.name,
-        description: rawTask.description || null,
-        dueDate: rawTask.dueDate || null,
-        assignedTo: getSubmitTo(rawTask.assignedTo),
-        subjectId: rawTask.subjectId || null,
-        subjectName: !rawTask.subjectId ? 'Other' : (rawTask.subjectName || null),
-        subjectCode: rawTask.subjectCode || null,
-        className: rawTask.className || null,
-        responseType: rawTask.responseType === 'form' ? 'form' : 'grid',
-        formInstructions: rawTask.formInstructions || null,
-        formSchema: Array.isArray(rawTask.formSchema) ? rawTask.formSchema : null,
-        createdByRole: rawTask.createdByRole || 'cr',
-        createdAt: rawTask.createdAt,
-        updatedAt: rawTask.updatedAt,
-      },
-      studentStatus: {
-        rollNumber: rawStudentStatus?.rollNumber || null,
-        isSubmitted,
-        submissionDate: rawStudentStatus?.submissionDate || null,
-        responseText: rawStudentStatus?.responseText ?? null,
-        formAnswers: rawStudentStatus?.formAnswers ?? null,
-        formEvaluation: rawStudentStatus?.formEvaluation ?? null,
-        respondedAt: rawStudentStatus?.respondedAt ?? null,
-        status,
-      },
-      stats: {
-        totalStudents: Number(rawStats?.totalStudents) || 0,
-        submittedCount: Number(rawStats?.submittedCount) || 0,
-        pendingCount: Number(rawStats?.pendingCount) || 0,
-      },
+      requiresAuth: false,
+      data: mapRawTaskDetailsResponse(res),
     }
   },
 
@@ -401,7 +445,8 @@ export const studentService = {
     taskId: string,
     rollNumber: string,
     responseText: string,
-    formAnswers?: import('../types').StudentFormAnswers | null
+    formAnswers?: import('../types').StudentFormAnswers | null,
+    shareToken?: string | null
   ): Promise<{
     isResubmission: boolean
     submission: {
@@ -421,6 +466,7 @@ export const studentService = {
       rollNumber: rollNumber.trim(),
       responseText,
       ...(formAnswers ? { formAnswers } : {}),
+      ...(shareToken ? { shareToken: shareToken.trim() } : {}),
     })
     return {
       isResubmission: Boolean(res.isResubmission),

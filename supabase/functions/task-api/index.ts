@@ -8,12 +8,15 @@ import {
   handleGetAdminTaskReport,
   handleGetAdminTasks,
   handleGetFacultySharedTasks,
+  handleGetOrCreateShareLink,
   handleGetTaskById,
   handleGetTaskClassAssignments,
   handleGetTaskFacultyAccess,
   handleGetTasks,
   handleGetTasksBySubject,
   handleGetTasksForSubjects,
+  handleRegenerateShareLink,
+  handleRevokeShareLink,
   handleSetTaskFacultyAccess,
   handleUpdateTask,
 } from "./handlers/tasks.ts"
@@ -88,6 +91,12 @@ Deno.serve(async (req: Request) => {
           String(body.taskId || ''),
           Array.isArray(body.facultyIds) ? body.facultyIds : []
         )
+      case 'get-or-create-share-link':
+        return await handleGetOrCreateShareLink(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'regenerate-share-link':
+        return await handleRegenerateShareLink(supabaseAdmin, auth.ctx, String(body.taskId || ''))
+      case 'revoke-share-link':
+        return await handleRevokeShareLink(supabaseAdmin, auth.ctx, String(body.taskId || ''))
       case 'get-task-by-id':
         return await handleGetTaskById(supabaseAdmin, auth.ctx, String(body.taskId || ''))
       case 'get-tasks':

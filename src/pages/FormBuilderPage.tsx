@@ -105,7 +105,7 @@ export const FormBuilderPage: React.FC = () => {
     }
     saveFormBuilderDraft(updated)
     setDraft(updated)
-    navigate(draft.returnPath || '/dashboard')
+    navigate(draft.returnPath || '/dashboard', { replace: true })
   }
 
   const handleDiscardAndLeave = () => {
@@ -116,7 +116,7 @@ export const FormBuilderPage: React.FC = () => {
       return
     }
     clearFormBuilderDraft()
-    navigate(draft?.returnPath || '/dashboard')
+    navigate(draft?.returnPath || '/dashboard', { replace: true })
   }
 
   const handlePublish = async (e: React.FormEvent) => {

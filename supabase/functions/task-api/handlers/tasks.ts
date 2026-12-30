@@ -11,6 +11,16 @@ import {
 import { refreshTaskCaches } from "../../_shared/targetedUpdates.ts"
 import { validateAndSplitFormBuilder } from "../../_shared/formValidation.ts"
 
+function generateShareToken(): string {
+  const bytes = new Uint8Array(18)
+  crypto.getRandomValues(bytes)
+  let base64 = ''
+  for (let i = 0; i < bytes.length; i++) {
+    base64 += String.fromCharCode(bytes[i])
+  }
+  return btoa(base64).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+}
+
 export function mapRowToTask(row: any) {
   const classId =
     row.class_id ||
@@ -40,6 +50,8 @@ export function mapRowToTask(row: any) {
     formInstructions: row.form_instructions ?? null,
     formSchema: row.form_schema ?? null,
     formAnswerKeys: row.form_answer_keys ?? null,
+    shareToken: row.share_token ?? null,
+    shareTokenRevoked: Boolean(row.share_token_revoked),
     integrationType: row.integration_type,
     integrationUrl: row.integration_url,
     externalSheetId: row.external_sheet_id,
@@ -425,6 +437,9 @@ export async function handleCreateTask(
     form_instructions: responseType === 'form' ? cleanFormInstructions : null,
     form_schema: responseType === 'form' ? formSchema : null,
     form_answer_keys: responseType === 'form' ? formAnswerKeys : null,
+    ...(responseType === 'form'
+      ? { share_token: generateShareToken(), share_token_revoked: false }
+      : {}),
   }
   if (ctx.facultyId) insertPayload.created_by_faculty_id = ctx.facultyId
   if (targetClassId) insertPayload.class_id = targetClassId
@@ -1469,6 +1484,195 @@ export async function handleGetAdminTaskReport(
         sectionCount: sections.length,
       },
       sections,
+    },
+  })
+}
+
+export async function handleGetOrCreateShareLink(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string
+): Promise<Response> {
+  if (!ctx.isAdmin && ctx.role !== 'cr') {
+    return errorResponse('Unauthorized: Only Admin or CR users can manage form share links.', 403)
+  }
+  if (!taskId || !UUID_REGEX.test(taskId)) {
+    return errorResponse('Valid Task ID is required.', 400)
+  }
+
+  const { data: taskRow, error: taskErr } = await supabaseAdmin
+    .from('tasks')
+    .select('*')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (taskErr) return errorResponse(`Failed to load task: ${taskErr.message}`, 500)
+  if (!taskRow) return errorResponse('Task not found.', 404)
+  if (taskRow.response_type !== 'form') {
+    return errorResponse('Shareable links are only supported for Form tasks.', 400)
+  }
+
+  if (!ctx.isAdmin) {
+    const allowed = await canAccessTaskRow(supabaseAdmin, ctx, taskRow)
+    if (!allowed) {
+      return errorResponse('Unauthorized: You can only share Form tasks assigned to your class.', 403)
+    }
+  }
+
+  if (taskRow.share_token_revoked) {
+    return jsonResponse({
+      success: true,
+      data: {
+        taskId,
+        shareToken: null,
+        revoked: true,
+      },
+    })
+  }
+
+  if (taskRow.share_token) {
+    return jsonResponse({
+      success: true,
+      data: {
+        taskId,
+        shareToken: String(taskRow.share_token),
+        revoked: false,
+      },
+    })
+  }
+
+  const newToken = generateShareToken()
+  const { error: updErr } = await supabaseAdmin
+    .from('tasks')
+    .update({
+      share_token: newToken,
+      share_token_revoked: false,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', taskId)
+
+  if (updErr) {
+    return errorResponse(`Failed to generate share link: ${updErr.message}`, 500)
+  }
+
+  await refreshTaskCaches(supabaseAdmin, taskId, 'update', {
+    departmentId: taskRow.department_id,
+    subjectId: taskRow.subject_id,
+    crId: taskRow.cr_id,
+  })
+
+  return jsonResponse({
+    success: true,
+    data: {
+      taskId,
+      shareToken: newToken,
+      revoked: false,
+    },
+  })
+}
+
+export async function handleRegenerateShareLink(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string
+): Promise<Response> {
+  if (!ctx.isAdmin) {
+    return errorResponse('Unauthorized: Administrator privileges required to regenerate share links.', 403)
+  }
+  if (!taskId || !UUID_REGEX.test(taskId)) {
+    return errorResponse('Valid Task ID is required.', 400)
+  }
+
+  const { data: taskRow, error: taskErr } = await supabaseAdmin
+    .from('tasks')
+    .select('id, response_type, department_id, subject_id, cr_id')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (taskErr) return errorResponse(`Failed to load task: ${taskErr.message}`, 500)
+  if (!taskRow) return errorResponse('Task not found.', 404)
+  if (taskRow.response_type !== 'form') {
+    return errorResponse('Shareable links are only supported for Form tasks.', 400)
+  }
+
+  const newToken = generateShareToken()
+  const { error: updErr } = await supabaseAdmin
+    .from('tasks')
+    .update({
+      share_token: newToken,
+      share_token_revoked: false,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', taskId)
+
+  if (updErr) {
+    return errorResponse(`Failed to regenerate share link: ${updErr.message}`, 500)
+  }
+
+  await refreshTaskCaches(supabaseAdmin, taskId, 'update', {
+    departmentId: taskRow.department_id,
+    subjectId: taskRow.subject_id,
+    crId: taskRow.cr_id,
+  })
+
+  return jsonResponse({
+    success: true,
+    data: {
+      taskId,
+      shareToken: newToken,
+      revoked: false,
+    },
+  })
+}
+
+export async function handleRevokeShareLink(
+  supabaseAdmin: SupabaseClient,
+  ctx: TaskCallerContext,
+  taskId: string
+): Promise<Response> {
+  if (!ctx.isAdmin) {
+    return errorResponse('Unauthorized: Administrator privileges required to revoke share links.', 403)
+  }
+  if (!taskId || !UUID_REGEX.test(taskId)) {
+    return errorResponse('Valid Task ID is required.', 400)
+  }
+
+  const { data: taskRow, error: taskErr } = await supabaseAdmin
+    .from('tasks')
+    .select('id, response_type, department_id, subject_id, cr_id')
+    .eq('id', taskId)
+    .maybeSingle()
+
+  if (taskErr) return errorResponse(`Failed to load task: ${taskErr.message}`, 500)
+  if (!taskRow) return errorResponse('Task not found.', 404)
+  if (taskRow.response_type !== 'form') {
+    return errorResponse('Shareable links are only supported for Form tasks.', 400)
+  }
+
+  const { error: updErr } = await supabaseAdmin
+    .from('tasks')
+    .update({
+      share_token_revoked: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', taskId)
+
+  if (updErr) {
+    return errorResponse(`Failed to revoke share link: ${updErr.message}`, 500)
+  }
+
+  await refreshTaskCaches(supabaseAdmin, taskId, 'update', {
+    departmentId: taskRow.department_id,
+    subjectId: taskRow.subject_id,
+    crId: taskRow.cr_id,
+  })
+
+  return jsonResponse({
+    success: true,
+    data: {
+      taskId,
+      shareToken: null,
+      revoked: true,
     },
   })
 }

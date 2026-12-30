@@ -24,6 +24,7 @@ import {
   type ExcelFilterType,
 } from '../../utils/excelExport'
 import { TaskFacultyAccessModal } from './TaskFacultyAccessModal'
+import { FormShareLinkBox } from '../FormShareLinkBox'
 import type { AdminTaskReportData, AdminTaskReportStudent, FormQuestion } from '../../types'
 
 interface AdminTaskReportViewProps {
@@ -277,6 +278,28 @@ export const AdminTaskReportView: React.FC<AdminTaskReportViewProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Shareable Form Link (Admin-only for Form tasks) */}
+        {isAdmin && isFormTask && (
+          <FormShareLinkBox
+            task={report.task}
+            canManageLifecycle={true}
+            onTokenUpdated={(shareToken, revoked) => {
+              setReport((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      task: {
+                        ...prev.task,
+                        shareToken,
+                        shareTokenRevoked: revoked,
+                      },
+                    }
+                  : prev
+              )
+            }}
+          />
+        )}
 
         {/* Summary KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">

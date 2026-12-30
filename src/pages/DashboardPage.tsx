@@ -38,6 +38,7 @@ import { SubjectDetailView } from '../components/SubjectDetailView'
 import { SubjectExcelSheet } from '../components/SubjectExcelSheet'
 import { UserProfileView } from '../components/UserProfileView'
 import { TaskExcelSheet } from '../components/TaskExcelSheet'
+import { FormShareLinkBox } from '../components/FormShareLinkBox'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import {
@@ -117,6 +118,25 @@ export const DashboardPage: React.FC = () => {
   const [generalViewMode, setGeneralViewMode] = useState<'dashboard' | 'excel'>(() => {
     return urlSheet === 'excel' ? 'excel' : 'dashboard'
   })
+  const pushedStepsRef = useRef<number>(0)
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (pushedStepsRef.current > 0) {
+        pushedStepsRef.current -= 1
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  const pushDashboardParams = useCallback(
+    (params: Record<string, string>) => {
+      pushedStepsRef.current += 1
+      setSearchParams(params)
+    },
+    [setSearchParams]
+  )
 
   // Navigation State derived from URL for reload persistence across multiple sessions
   const [currentView, setCurrentView] = useState<DashboardView>(() => {
@@ -563,9 +583,20 @@ export const DashboardPage: React.FC = () => {
           setGeneralViewMode('dashboard')
         }
       } else if (urlSubjectId) {
+        setSelectedTaskId(null)
+        setSelectedSubjectId(urlSubjectId)
+        setCurrentView('subject')
         if (searchParams.get('sheet') === 'excel') {
           setSubjectViewMode('excel')
+        } else {
+          setSubjectViewMode('dashboard')
         }
+      } else {
+        setSelectedTaskId(null)
+        setSelectedSubjectId(null)
+        setSubjectViewMode('dashboard')
+        setGeneralViewMode('dashboard')
+        setCurrentView('dashboard')
       }
     }
   }, [
@@ -1495,8 +1526,18 @@ export const DashboardPage: React.FC = () => {
     setSelectedTaskId(null)
     setSelectedSubjectId(null)
     setSubjectViewMode('dashboard')
+    setGeneralViewMode('dashboard')
     setCurrentView('dashboard')
-    setSearchParams({}, { replace: true })
+    if (pushedStepsRef.current > 0 && !routeSubjectId) {
+      const steps = pushedStepsRef.current
+      pushedStepsRef.current = 0
+      navigate(-steps)
+    } else if (routeSubjectId) {
+      pushedStepsRef.current = 0
+      navigate('/cr-dashboard', { replace: true })
+    } else {
+      setSearchParams({}, { replace: true })
+    }
   }
 
   const handleSelectSubject = (
@@ -1512,10 +1553,9 @@ export const DashboardPage: React.FC = () => {
       if (mode === 'excel') {
         params.sheet = 'excel'
       }
-      setSearchParams(params, { replace: true })
+      pushDashboardParams(params)
     } else {
-      setCurrentView('dashboard')
-      setSearchParams({}, { replace: true })
+      handleNavigateToDashboard()
     }
   }
 
@@ -1528,7 +1568,7 @@ export const DashboardPage: React.FC = () => {
     if (mode === 'excel') {
       params.sheet = 'excel'
     }
-    setSearchParams(params, { replace: true })
+    pushDashboardParams(params)
   }
 
   const handleViewSubjectExcelSheet = () => {
@@ -1538,17 +1578,30 @@ export const DashboardPage: React.FC = () => {
       params.subject = selectedSubjectId
     }
     params.sheet = 'excel'
-    setSearchParams(params, { replace: true })
+    pushDashboardParams(params)
   }
 
   const handleBackToSubjectDashboard = () => {
+    if (pushedStepsRef.current > 0) {
+      navigate(-1)
+      return
+    }
     setSubjectViewMode('dashboard')
     if (selectedSubjectId) {
       setSearchParams({ subject: selectedSubjectId }, { replace: true })
     } else {
-      setCurrentView('dashboard')
-      setSearchParams({}, { replace: true })
+      handleNavigateToDashboard()
     }
+  }
+
+  const handleBackFromGeneralExcel = () => {
+    if (pushedStepsRef.current > 0) {
+      navigate(-1)
+      return
+    }
+    setGeneralViewMode('dashboard')
+    setCurrentView('general')
+    setSearchParams({ view: 'general' }, { replace: true })
   }
 
   // Handle editing/setting/clearing a submission date directly from the Subject Excel Sheet
@@ -1639,8 +1692,12 @@ export const DashboardPage: React.FC = () => {
       if (taskObj?.subjectId) {
         params.subject = taskObj.subjectId
       }
-      setSearchParams(params, { replace: true })
+      pushDashboardParams(params)
     } else {
+      if (pushedStepsRef.current > 0) {
+        navigate(-1)
+        return
+      }
       setSelectedTaskId(null)
       if (selectedSubjectId) {
         setCurrentView('subject')
@@ -1662,7 +1719,7 @@ export const DashboardPage: React.FC = () => {
   const handleOpenProfile = () => {
     setSelectedTaskId(null)
     setCurrentView('profile')
-    setSearchParams({ view: 'profile' }, { replace: true })
+    pushDashboardParams({ view: 'profile' })
   }
 
   return (
@@ -2118,6 +2175,23 @@ export const DashboardPage: React.FC = () => {
                 )}
               </div>
 
+              {/* Shareable Form Link (CR for Form tasks in their class) */}
+              {selectedTask.responseType === 'form' && (
+                <FormShareLinkBox
+                  task={selectedTask}
+                  canManageLifecycle={false}
+                  onTokenUpdated={(shareToken, revoked) => {
+                    setTasks((prev) =>
+                      prev.map((t) =>
+                        t.id === selectedTask.id
+                          ? { ...t, shareToken, shareTokenRevoked: revoked }
+                          : t
+                      )
+                    )
+                  }}
+                />
+              )}
+
               {/* Submission Status Legend Bar (with Date Selector & Enable Uncheck Toggle) */}
               <StatusLegend
                 selectedDate={selectedDate}
@@ -2218,7 +2292,7 @@ export const DashboardPage: React.FC = () => {
                 tasks={tasks}
                 submissions={allSubmissions}
                 rollNumbers={rollNumbers}
-                onBack={() => handleSelectGeneral('dashboard')}
+                onBack={handleBackFromGeneralExcel}
                 onOpenAddTask={() => handleOpenAddTask('general')}
                 onUpdateSubmissionDate={handleUpdateSubjectCellDate}
                 onSelectTask={(taskId) => handleSelectTask(taskId, 'grid')}

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import {
   ArrowLeft,
   Calendar,
@@ -17,6 +17,8 @@ import {
   Send,
   Pencil,
   Trash2,
+  User,
+  ArrowRight,
 } from 'lucide-react'
 import mrLogo from '../assets/MRlogo.png'
 import {
@@ -30,13 +32,15 @@ import type { StudentFormAnswers } from '../types'
 import type { TaskDashboardData } from '../types/student'
 
 export const TaskDashboardPage: React.FC = () => {
-  const { taskId } = useParams<{ taskId: string }>()
+  const { taskId, shareToken } = useParams<{ taskId?: string; shareToken?: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [data, setData] = useState<TaskDashboardData | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [errorType, setErrorType] = useState<string | null>(null)
   const [isDatabaseError, setIsDatabaseError] = useState<boolean>(false)
 
   // Form task submission state
@@ -49,41 +53,59 @@ export const TaskDashboardPage: React.FC = () => {
   const [formSubmitError, setFormSubmitError] = useState<string | null>(null)
   const [formSubmitSuccess, setFormSubmitSuccess] = useState<string | null>(null)
 
-  // Current student roll from URL param or saved session
+  // Shared Form authentication gate (scoped strictly to this page instance, never persisted)
+  const [sharedAuth, setSharedAuth] = useState<{ token: string; rollNumber: string } | null>(null)
+  const [sharedRollInput, setSharedRollInput] = useState<string>('')
+  const [sharedGateError, setSharedGateError] = useState<string | null>(null)
+  const [isVerifyingSharedRoll, setIsVerifyingSharedRoll] = useState<boolean>(false)
+  const [shareTokenValidated, setShareTokenValidated] = useState<boolean>(false)
+
+  // Current student roll:
+  // - For shared form links (/forms/:shareToken), NEVER reuse URL params or saved localStorage session.
+  // - For normal /task/:taskId links, use URL param or saved session.
   const rollFromUrl = searchParams.get('roll')
   const session = studentService.getStudentSession()
-  const activeRollNumber = rollFromUrl || session?.rollNumber || null
+  const activeRollNumber = shareToken
+    ? (sharedAuth && sharedAuth.token === shareToken ? sharedAuth.rollNumber : null)
+    : (rollFromUrl || session?.rollNumber || null)
   const displayedRollNumber = data?.studentStatus?.rollNumber || activeRollNumber
+  const effectiveTaskId = data?.task.id || taskId || ''
+
+  const applyLoadedTaskData = (res: TaskDashboardData) => {
+    setData(res)
+    const resolvedRoll = res.studentStatus?.rollNumber
+    if (resolvedRoll && !shareToken) {
+      if (rollFromUrl && rollFromUrl !== resolvedRoll) {
+        setSearchParams({ roll: resolvedRoll }, { replace: true })
+      }
+      if (session && session.rollNumber !== resolvedRoll) {
+        studentService.setStudentSession({ ...session, rollNumber: resolvedRoll })
+      }
+    }
+    if (res.studentStatus.isSubmitted && (res.studentStatus.responseText || res.studentStatus.formAnswers)) {
+      setResponseDraft(res.studentStatus.responseText || '')
+      setFormAnswersDraft(res.studentStatus.formAnswers || {})
+      setIsEditingResponse(false)
+    } else {
+      setResponseDraft('')
+      setFormAnswersDraft({})
+      setIsEditingResponse(true)
+    }
+  }
 
   const loadTask = async (id: string, roll: string | null) => {
     try {
       setIsLoading(true)
       setErrorMessage(null)
+      setErrorType(null)
       setIsDatabaseError(false)
       const res = await studentService.getTaskDashboardData(id, roll)
-      setData(res)
-      const resolvedRoll = res.studentStatus?.rollNumber
-      if (resolvedRoll) {
-        if (rollFromUrl && rollFromUrl !== resolvedRoll) {
-          setSearchParams({ roll: resolvedRoll }, { replace: true })
-        }
-        if (session && session.rollNumber !== resolvedRoll) {
-          studentService.setStudentSession({ ...session, rollNumber: resolvedRoll })
-        }
-      }
-      if (res.studentStatus.isSubmitted && (res.studentStatus.responseText || res.studentStatus.formAnswers)) {
-        setResponseDraft(res.studentStatus.responseText || '')
-        setFormAnswersDraft(res.studentStatus.formAnswers || {})
-        setIsEditingResponse(false)
-      } else {
-        setResponseDraft('')
-        setFormAnswersDraft({})
-        setIsEditingResponse(true)
-      }
+      applyLoadedTaskData(res)
     } catch (err: any) {
       const msg = err?.message || 'Unable to load task dashboard.'
       const isDb = err?.type === 'database_error'
       setErrorMessage(msg)
+      setErrorType(err?.type || null)
       setIsDatabaseError(isDb)
       setData(null)
     } finally {
@@ -91,32 +113,131 @@ export const TaskDashboardPage: React.FC = () => {
     }
   }
 
+  const loadSharedTask = async (token: string, roll: string | null) => {
+    try {
+      setIsLoading(true)
+      setErrorMessage(null)
+      setErrorType(null)
+      setIsDatabaseError(false)
+      const result = await studentService.resolveShareToken(token, roll)
+      if (result.requiresAuth) {
+        setData(null)
+        setShareTokenValidated(true)
+        return
+      }
+      applyLoadedTaskData(result.data)
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to open shared form link.'
+      const isDb = err?.type === 'database_error'
+      setErrorMessage(msg)
+      setErrorType(err?.type || null)
+      setIsDatabaseError(isDb)
+      setData(null)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  const handleSharedRollSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!shareToken) return
+    setSharedGateError(null)
+
+    const cleanRoll = sharedRollInput.trim().toUpperCase()
+    if (!cleanRoll) {
+      setSharedGateError('Please enter your complete roll number.')
+      return
+    }
+    if (/^\d+$/.test(cleanRoll) || !/^[A-Z0-9]*[A-Z]\d+$/.test(cleanRoll)) {
+      setSharedGateError(
+        'Please enter your complete roll number (e.g. 25EU05R0001). Partial or digit-only roll numbers are not accepted.'
+      )
+      return
+    }
+
+    try {
+      setIsVerifyingSharedRoll(true)
+      const result = await studentService.resolveShareToken(shareToken, cleanRoll)
+      if (result.requiresAuth) {
+        setSharedGateError('Please enter your student roll number to continue.')
+        return
+      }
+      const verifiedRoll = result.data.studentStatus?.rollNumber || cleanRoll
+      setSharedAuth({ token: shareToken, rollNumber: verifiedRoll })
+      setErrorMessage(null)
+      setErrorType(null)
+      setIsDatabaseError(false)
+      applyLoadedTaskData(result.data)
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to verify roll number.'
+      const errType = err?.type || null
+      if (errType === 'unauthorized' || errType === 'revoked' || errType === 'database_error') {
+        setErrorMessage(msg)
+        setErrorType(errType)
+        setIsDatabaseError(errType === 'database_error')
+        setData(null)
+      } else {
+        setSharedGateError(msg)
+      }
+    } finally {
+      setIsVerifyingSharedRoll(false)
+    }
+  }
+
+  const taskEffectRoll = shareToken ? null : activeRollNumber
+
   useEffect(() => {
+    if (shareToken) {
+      setSharedRollInput('')
+      setSharedGateError(null)
+      setShareTokenValidated(false)
+      setData(null)
+      setErrorMessage(null)
+      setErrorType(null)
+      setIsDatabaseError(false)
+      setFormSubmitError(null)
+      setFormSubmitSuccess(null)
+      loadSharedTask(shareToken, null)
+      return
+    }
     if (!taskId) {
       setErrorMessage('Task ID is missing.')
+      setErrorType('not_found')
       setIsDatabaseError(false)
       setIsLoading(false)
       return
     }
 
-    loadTask(taskId, activeRollNumber)
-  }, [taskId, activeRollNumber])
+    loadTask(taskId, taskEffectRoll)
+  }, [taskId, shareToken, taskEffectRoll])
 
   // Refresh task detail when the browser tab regains visibility
   useEffect(() => {
-    if (!taskId) return
+    if (!taskId && !shareToken) return
 
     let isActive = true
     const handleVisibilityChange = () => {
       if (document.visibilityState !== 'visible' || !isActive) return
-      studentService
-        .getTaskDashboardData(taskId, activeRollNumber)
-        .then((fresh) => {
-          if (isActive) setData(fresh)
-        })
-        .catch(() => {
-          // Keep current view if background refresh fails
-        })
+      if (shareToken) {
+        if (!activeRollNumber) return
+        studentService
+          .resolveShareToken(shareToken, activeRollNumber)
+          .then((res) => {
+            if (isActive && !res.requiresAuth) setData(res.data)
+          })
+          .catch(() => {})
+        return
+      }
+      if (taskId) {
+        studentService
+          .getTaskDashboardData(taskId, activeRollNumber)
+          .then((fresh) => {
+            if (isActive) setData(fresh)
+          })
+          .catch(() => {
+            // Keep current view if background refresh fails
+          })
+      }
     }
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
@@ -124,19 +245,23 @@ export const TaskDashboardPage: React.FC = () => {
       isActive = false
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [taskId, activeRollNumber])
+  }, [taskId, shareToken, activeRollNumber])
 
   const handleBackToDashboard = () => {
+    if ((location.state as { fromStudentDashboard?: boolean } | null)?.fromStudentDashboard) {
+      navigate(-1)
+      return
+    }
     if (displayedRollNumber) {
-      navigate(`/student-dashboard?roll=${encodeURIComponent(displayedRollNumber)}`)
+      navigate(`/student-dashboard?roll=${encodeURIComponent(displayedRollNumber)}`, { replace: true })
     } else {
-      navigate('/student-dashboard')
+      navigate('/student-dashboard', { replace: true })
     }
   }
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!data || !taskId || !displayedRollNumber) return
+    if (!data || !effectiveTaskId || !displayedRollNumber) return
 
     const formSchema = Array.isArray(data.task.formSchema) ? data.task.formSchema : []
     const hasStructuredForm = formSchema.length > 0
@@ -160,10 +285,11 @@ export const TaskDashboardPage: React.FC = () => {
 
       const wasAlreadySubmitted = data.studentStatus.isSubmitted
       const result = await studentService.submitFormResponse(
-        taskId,
+        effectiveTaskId,
         displayedRollNumber,
         trimmed,
-        hasStructuredForm ? formAnswersDraft : null
+        hasStructuredForm ? formAnswersDraft : null,
+        shareToken || null
       )
 
       setData((prev) => {
@@ -212,14 +338,14 @@ export const TaskDashboardPage: React.FC = () => {
   }
 
   const handleDeleteFormResponse = async () => {
-    if (!data || !taskId || !displayedRollNumber || !data.studentStatus.isSubmitted) return
+    if (!data || !effectiveTaskId || !displayedRollNumber || !data.studentStatus.isSubmitted) return
 
     try {
       setIsDeletingForm(true)
       setFormSubmitError(null)
       setFormSubmitSuccess(null)
 
-      await studentService.deleteFormResponse(taskId, displayedRollNumber)
+      await studentService.deleteFormResponse(effectiveTaskId, displayedRollNumber)
 
       setData((prev) => {
         if (!prev) return prev
@@ -280,6 +406,107 @@ export const TaskDashboardPage: React.FC = () => {
     )
   }
 
+  // Mandatory Roll-Number Gate for Shared Form Links (/forms/:shareToken)
+  if (shareToken && !activeRollNumber && !errorMessage && shareTokenValidated) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8 font-sans selection:bg-emerald-500 selection:text-white">
+        <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
+          <div className="inline-flex items-center justify-center gap-3">
+            <img
+              src={mrLogo}
+              alt="Malla Reddy University Logo"
+              className="w-14 h-14 object-contain rounded-2xl shadow-md"
+            />
+            <div className="text-left">
+              <span className="font-extrabold text-xl tracking-tight text-slate-900 block leading-tight">
+                Academic Portal
+              </span>
+              <span className="text-xs text-slate-500 block">Shared Form Verification</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4">
+          <div className="bg-white py-8 px-6 sm:px-8 rounded-3xl border border-slate-200/80 shadow-sm space-y-6">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Form Access Gate
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                Student Access
+              </span>
+            </div>
+
+            <div className="text-center space-y-1">
+              <h2 className="text-xl font-extrabold text-slate-900">
+                Student Roll Number Login
+              </h2>
+              <p className="text-xs text-slate-500">
+                Enter your university roll number to verify your eligibility and open this form.
+              </p>
+            </div>
+
+            {sharedGateError && (
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 flex items-start gap-3 text-xs leading-relaxed">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{sharedGateError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSharedRollSubmit} className="space-y-5" autoComplete="off">
+              <div>
+                <label
+                  htmlFor="sharedRollNumber"
+                  className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1.5"
+                >
+                  Roll Number
+                </label>
+                <div className="relative rounded-xl shadow-sm">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <User className="w-4 h-4" />
+                  </div>
+                  <input
+                    id="sharedRollNumber"
+                    name="sharedRollNumber"
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="off"
+                    value={sharedRollInput}
+                    onChange={(e) => setSharedRollInput(e.target.value)}
+                    placeholder="e.g. 25EU05R0001"
+                    className="block w-full pl-10 pr-3 py-2.5 bg-slate-50/50 border border-slate-200 rounded-xl text-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-mono transition-all uppercase"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">
+                  Enter your complete assigned roll number (e.g. 25EU05R0001).
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isVerifyingSharedRoll}
+                className="w-full flex justify-center items-center gap-2 py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isVerifyingSharedRoll ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Verifying Roll Number...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Verify &amp; Open Form</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   // Error State
   if (errorMessage || !data) {
     return (
@@ -297,7 +524,13 @@ export const TaskDashboardPage: React.FC = () => {
 
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              {isDatabaseError ? 'Database Connection Error' : 'Task Not Found'}
+              {isDatabaseError
+                ? 'Database Connection Error'
+                : errorType === 'unauthorized'
+                ? 'Access Denied'
+                : errorType === 'revoked'
+                ? 'Link Revoked'
+                : 'Task Not Found'}
             </h2>
             <p
               className={`text-xs font-medium mt-1.5 leading-relaxed ${
@@ -309,7 +542,23 @@ export const TaskDashboardPage: React.FC = () => {
           </div>
 
           <div className="pt-2 flex flex-col sm:flex-row gap-2.5 justify-center">
-            {taskId && (
+            {shareToken && errorType === 'unauthorized' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSharedAuth(null)
+                  setSharedRollInput('')
+                  setSharedGateError(null)
+                  setErrorMessage(null)
+                  setErrorType(null)
+                  setShareTokenValidated(true)
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-colors cursor-pointer"
+              >
+                <span>Try Another Roll Number</span>
+              </button>
+            )}
+            {taskId && !shareToken && (
               <button
                 type="button"
                 onClick={() => loadTask(taskId, activeRollNumber)}

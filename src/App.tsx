@@ -74,6 +74,9 @@ export const AppRoutes: React.FC = () => {
       {/* Dedicated Task Dashboard */}
       <Route path="/task/:taskId" element={<TaskDashboardPage />} />
 
+      {/* Public Entry Route for Shareable Form Task Links */}
+      <Route path="/forms/:shareToken" element={<TaskDashboardPage />} />
+
       {/* Forced / Voluntary Password Change */}
       <Route
         path="/change-password"

@@ -204,6 +204,8 @@ export interface Task {
   formInstructions?: string | null;
   formSchema?: FormQuestion[] | null;
   formAnswerKeys?: FormAnswerKeys | null;
+  shareToken?: string | null;
+  shareTokenRevoked?: boolean;
   integrationType: string | null;
   integrationUrl: string | null;
   externalSheetId: string | null;

@@ -52,7 +52,7 @@ function validateTaskAndRollInputs(
   return { cleanTaskId, cleanRoll }
 }
 
-async function verifyTaskAccessForStudent(
+export async function verifyTaskAccessForStudent(
   supabaseAdmin: SupabaseClient,
   taskRow: {
     id: string
@@ -198,7 +198,8 @@ export async function handleSubmitFormResponse(
   rawRollNumber: string,
   rawResponseText: string,
   rawFormAnswers?: unknown,
-  req?: Request
+  req?: Request,
+  shareToken?: string | null
 ): Promise<Response> {
   const validated = validateTaskAndRollInputs(rawTaskId, rawRollNumber)
   if ('error' in validated) return validated.error
@@ -213,7 +214,7 @@ export async function handleSubmitFormResponse(
       ),
     supabaseAdmin
       .from('tasks')
-      .select('id, cr_id, subject_id, department_id, class_id, class_ids, response_type, form_schema, form_answer_keys')
+      .select('id, cr_id, subject_id, department_id, class_id, class_ids, response_type, form_schema, form_answer_keys, share_token, share_token_revoked')
       .eq('id', cleanTaskId)
       .maybeSingle(),
   ])
@@ -226,6 +227,11 @@ export async function handleSubmitFormResponse(
   }
   if (taskRow.response_type !== 'form') {
     return errorResponse('This task does not accept form submissions.', 400)
+  }
+  if (shareToken) {
+    if (taskRow.share_token_revoked || taskRow.share_token !== shareToken.trim()) {
+      return errorResponse('This form link has been revoked or is no longer valid.', 403, 'revoked')
+    }
   }
 
   const formSchema = Array.isArray(taskRow.form_schema) ? (taskRow.form_schema as PublicFormQuestion[]) : []

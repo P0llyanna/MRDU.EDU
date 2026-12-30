@@ -24,10 +24,17 @@ export const SignInPage: React.FC = () => {
 
   // Initialize mode from URL param or default to role selection
   const roleParam = searchParams.get('role')
+  const redirectParam = searchParams.get('redirect')
+  const safeRedirectPath =
+    redirectParam && redirectParam.startsWith('/') && !redirectParam.startsWith('//')
+      ? redirectParam
+      : null
+
   const [authMode, setAuthMode] = useState<AuthMode>(() => {
     if (roleParam === 'student') return 'student'
     if (roleParam === 'faculty') return 'faculty'
     if (roleParam === 'cr') return 'cr'
+    if (safeRedirectPath?.startsWith('/forms/')) return 'student'
     return 'select'
   })
 
@@ -48,9 +55,10 @@ export const SignInPage: React.FC = () => {
   const [isStudentLoading, setIsStudentLoading] = useState(false)
   const [studentErrorMessage, setStudentErrorMessage] = useState<string | null>(null)
 
-  // Redirect if CR/Admin/Faculty is already authenticated
+  // Redirect if CR/Admin/Faculty is already authenticated (unless completing a shared form link)
   useEffect(() => {
     if (!isAuthLoading) {
+      if (safeRedirectPath?.startsWith('/forms/')) return
       if (isAdminDev || role === 'admin') {
         navigate('/admin', { replace: true })
       } else if (role === 'faculty') {
@@ -59,7 +67,7 @@ export const SignInPage: React.FC = () => {
         navigate('/cr-dashboard', { replace: true })
       }
     }
-  }, [user, profile, role, isAdminDev, isAuthLoading, navigate])
+  }, [user, profile, role, isAdminDev, isAuthLoading, navigate, safeRedirectPath])
 
   const handleSelectMode = (mode: AuthMode) => {
     setAuthMode(mode)
@@ -70,7 +78,9 @@ export const SignInPage: React.FC = () => {
       searchParams.delete('role')
       setSearchParams(searchParams, { replace: true })
     } else {
-      setSearchParams({ role: mode }, { replace: true })
+      const nextParams: Record<string, string> = { role: mode }
+      if (safeRedirectPath) nextParams.redirect = safeRedirectPath
+      setSearchParams(nextParams, { replace: true })
     }
   }
 
@@ -102,10 +112,14 @@ export const SignInPage: React.FC = () => {
         lastActive: new Date().toISOString(),
       })
 
-      // Navigate to student dashboard
-      navigate(`/student-dashboard?roll=${encodeURIComponent(data.student.rollNumber)}`, {
-        replace: true,
-      })
+      // Redirect directly to requested shareable form if present, otherwise student dashboard
+      if (safeRedirectPath) {
+        navigate(safeRedirectPath, { replace: true })
+      } else {
+        navigate(`/student-dashboard?roll=${encodeURIComponent(data.student.rollNumber)}`, {
+          replace: true,
+        })
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error

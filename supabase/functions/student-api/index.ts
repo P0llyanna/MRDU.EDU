@@ -3,6 +3,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2"
 import { corsHeaders, errorResponse } from "./utils/response.ts"
 import { handleGetDashboard } from "./handlers/dashboard.ts"
 import { handleGetTaskDetails } from "./handlers/taskDetails.ts"
+import { handleResolveShareToken } from "./handlers/shareLink.ts"
 import { handleSubmitFormResponse, handleDeleteFormResponse } from "./handlers/formSubmission.ts"
 import {
   handleGetStudentNotifications,
@@ -92,13 +93,25 @@ Deno.serve(async (req: Request) => {
       return await handleMarkStudentNotificationRead(supabaseAdmin, rollNumber, notificationId, markAll)
     }
 
+    // Route 2B: Resolve Shareable Form Token
+    if (
+      (req.method === 'GET' && resource === 'resolve-share-token') ||
+      action === 'resolve-share-token'
+    ) {
+      const shareToken = String(body.shareToken ?? url.searchParams.get('shareToken') ?? '')
+      const rawRoll = body.rollNumber ?? url.searchParams.get('roll') ?? null
+      const rollNumber = rawRoll != null ? String(rawRoll) : null
+      return await handleResolveShareToken(supabaseAdmin, shareToken, rollNumber)
+    }
+
     // Route 5: Submit or Resubmit Form Task Response
     if (req.method === 'POST' && action === 'submit-form-response') {
       const taskId = String(body.taskId ?? '')
       const rollNumber = String(body.rollNumber ?? '')
       const responseText = typeof body.responseText === 'string' ? body.responseText : ''
       const formAnswers = body.formAnswers ?? undefined
-      return await handleSubmitFormResponse(supabaseAdmin, taskId, rollNumber, responseText, formAnswers, req)
+      const shareToken = typeof body.shareToken === 'string' ? body.shareToken : null
+      return await handleSubmitFormResponse(supabaseAdmin, taskId, rollNumber, responseText, formAnswers, req, shareToken)
     }
 
     // Route 6: Delete Form Task Response
