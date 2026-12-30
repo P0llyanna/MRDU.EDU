@@ -94,6 +94,48 @@ export const FacultyDashboardPage: React.FC = () => {
   const urlYearId = searchParams.get('year')
   const urlSubjectId = searchParams.get('subject')
   const urlClassId = searchParams.get('class')
+  const urlSharedTaskId = searchParams.get('sharedTask')
+  const urlSection = searchParams.get('section') as FacultyNavSection | null
+  const pushedSharedReportRef = useRef<number>(0)
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (pushedSharedReportRef.current > 0) {
+        pushedSharedReportRef.current -= 1
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    if (urlSharedTaskId) {
+      setActiveSection('shared-reports')
+      setSelectedSharedTaskId(urlSharedTaskId)
+    } else {
+      setSelectedSharedTaskId(null)
+      if (urlSection && ['subject-tasks', 'shared-reports', 'take-attendance', 'fetch-attendance'].includes(urlSection)) {
+        setActiveSection(urlSection)
+      }
+    }
+  }, [urlSharedTaskId, urlSection])
+
+  const openSharedTaskReport = (taskId: string) => {
+    setActiveSection('shared-reports')
+    setSelectedSharedTaskId(taskId)
+    pushedSharedReportRef.current += 1
+    setSearchParams({ section: 'shared-reports', sharedTask: taskId })
+  }
+
+  const closeSharedTaskReport = () => {
+    setSelectedSharedTaskId(null)
+    if (pushedSharedReportRef.current > 0) {
+      navigate(-1)
+    } else {
+      setSearchParams({ section: 'shared-reports' }, { replace: true })
+    }
+    loadSharedTasks()
+  }
 
   // Selected Scope States
   const [selectedDeptId, setSelectedDeptId] = useState<string | null>(null)
@@ -1863,10 +1905,7 @@ export const FacultyDashboardPage: React.FC = () => {
                 taskId={selectedSharedTaskId}
                 isAdmin={false}
                 backLabel="Back to Shared Reports"
-                onBack={() => {
-                  setSelectedSharedTaskId(null)
-                  loadSharedTasks()
-                }}
+                onBack={closeSharedTaskReport}
               />
             ) : (
               <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -1946,7 +1985,7 @@ export const FacultyDashboardPage: React.FC = () => {
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedSharedTaskId(task.id)}
+                                  onClick={() => openSharedTaskReport(task.id)}
                                   className="text-sm font-bold text-slate-900 hover:text-emerald-700 text-left cursor-pointer"
                                 >
                                   {task.name}
@@ -1994,7 +2033,7 @@ export const FacultyDashboardPage: React.FC = () => {
 
                               <button
                                 type="button"
-                                onClick={() => setSelectedSharedTaskId(task.id)}
+                                onClick={() => openSharedTaskReport(task.id)}
                                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
                               >
                                 <FileSpreadsheet className="w-3.5 h-3.5" />

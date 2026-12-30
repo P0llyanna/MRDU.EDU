@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/authService'
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock'
@@ -230,7 +230,14 @@ export const AdminPage: React.FC = () => {
   const { user, profile, role, isAdminDev, adminLogin, adminLogout, signOut, isLoading: authLoading } = useAuth()
 
   // Navigation tab
-  const [activeTab, setActiveTab] = useState<AdminTab>('crs')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const urlAdminTab = searchParams.get('tab') as AdminTab | null
+  const urlAdminTaskId = searchParams.get('task')
+  const [activeTab, setActiveTab] = useState<AdminTab>(() =>
+    urlAdminTab && ['crs', 'departments', 'faculty', 'tasks'].includes(urlAdminTab)
+      ? urlAdminTab
+      : 'crs'
+  )
 
   // Login form state (dev/test admin login)
   const [adminUsername, setAdminUsername] = useState('')
@@ -269,7 +276,46 @@ export const AdminPage: React.FC = () => {
   const [adminTasks, setAdminTasks] = useState<AdminTaskListItem[]>([])
   const [isLoadingAdminTasks, setIsLoadingAdminTasks] = useState(false)
   const [adminTaskSearch, setAdminTaskSearch] = useState('')
-  const [selectedAdminTaskId, setSelectedAdminTaskId] = useState<string | null>(null)
+  const [selectedAdminTaskId, setSelectedAdminTaskId] = useState<string | null>(() => urlAdminTaskId)
+  const pushedTaskReportRef = useRef(0)
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (pushedTaskReportRef.current > 0) {
+        pushedTaskReportRef.current -= 1
+      }
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  useEffect(() => {
+    if (urlAdminTaskId) {
+      setActiveTab('tasks')
+      setSelectedAdminTaskId(urlAdminTaskId)
+    } else {
+      setSelectedAdminTaskId(null)
+      if (urlAdminTab && ['crs', 'departments', 'faculty', 'tasks'].includes(urlAdminTab)) {
+        setActiveTab(urlAdminTab)
+      }
+    }
+  }, [urlAdminTab, urlAdminTaskId])
+
+  const openAdminTaskReport = (taskId: string) => {
+    setActiveTab('tasks')
+    setSelectedAdminTaskId(taskId)
+    pushedTaskReportRef.current += 1
+    setSearchParams({ tab: 'tasks', task: taskId })
+  }
+
+  const closeAdminTaskReport = () => {
+    setSelectedAdminTaskId(null)
+    if (pushedTaskReportRef.current > 0) {
+      navigate(-1)
+    } else {
+      setSearchParams({ tab: 'tasks' }, { replace: true })
+    }
+  }
   const [isCreateTaskModalOpen, setIsCreateTaskModalOpen] = useState(false)
   const [resumedAdminTaskDraft, setResumedAdminTaskDraft] = useState<FormBuilderDraft | null>(null)
   const [deletingAdminTaskId, setDeletingAdminTaskId] = useState<string | null>(null)
@@ -2544,7 +2590,7 @@ export const AdminPage: React.FC = () => {
           selectedAdminTaskId ? (
             <AdminTaskReportView
               taskId={selectedAdminTaskId}
-              onBack={() => setSelectedAdminTaskId(null)}
+              onBack={closeAdminTaskReport}
             />
           ) : (
             <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
@@ -2632,7 +2678,7 @@ export const AdminPage: React.FC = () => {
                             <div className="flex flex-wrap items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setSelectedAdminTaskId(task.id)}
+                                onClick={() => openAdminTaskReport(task.id)}
                                 className="text-sm font-bold text-slate-900 hover:text-emerald-700 text-left cursor-pointer"
                               >
                                 {task.name}
@@ -2695,7 +2741,7 @@ export const AdminPage: React.FC = () => {
 
                             <button
                               type="button"
-                              onClick={() => setSelectedAdminTaskId(task.id)}
+                              onClick={() => openAdminTaskReport(task.id)}
                               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold cursor-pointer"
                             >
                               <BarChart3 className="w-3.5 h-3.5" />

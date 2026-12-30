@@ -206,7 +206,9 @@ export const StudentDashboardPage: React.FC = () => {
 
   const handleSelectTask = (taskId: string) => {
     setIsMobileSidebarOpen(false)
-    navigate(`/task/${taskId}${activeRollNumber ? `?roll=${encodeURIComponent(activeRollNumber)}` : ''}`)
+    navigate(`/task/${taskId}${activeRollNumber ? `?roll=${encodeURIComponent(activeRollNumber)}` : ''}`, {
+      state: { fromStudentDashboard: true },
+    })
   }
 
   // Filtered subjects based on search query and active filter

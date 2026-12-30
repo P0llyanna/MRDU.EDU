@@ -56,7 +56,9 @@ export const StudentSidebar: React.FC<StudentSidebarProps> = ({
       onSelectTask(taskId)
     } else {
       const roll = student?.rollNumber
-      navigate(`/task/${taskId}${roll ? `?roll=${encodeURIComponent(roll)}` : ''}`)
+      navigate(`/task/${taskId}${roll ? `?roll=${encodeURIComponent(roll)}` : ''}`, {
+        state: { fromStudentDashboard: true },
+      })
     }
   }
 

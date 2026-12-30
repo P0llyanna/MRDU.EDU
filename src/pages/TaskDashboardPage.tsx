@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import {
   ArrowLeft,
   Calendar,
@@ -33,6 +33,7 @@ export const TaskDashboardPage: React.FC = () => {
   const { taskId } = useParams<{ taskId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
+  const location = useLocation()
 
   const [data, setData] = useState<TaskDashboardData | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(true)
@@ -127,10 +128,14 @@ export const TaskDashboardPage: React.FC = () => {
   }, [taskId, activeRollNumber])
 
   const handleBackToDashboard = () => {
+    if ((location.state as { fromStudentDashboard?: boolean } | null)?.fromStudentDashboard) {
+      navigate(-1)
+      return
+    }
     if (displayedRollNumber) {
-      navigate(`/student-dashboard?roll=${encodeURIComponent(displayedRollNumber)}`)
+      navigate(`/student-dashboard?roll=${encodeURIComponent(displayedRollNumber)}`, { replace: true })
     } else {
-      navigate('/student-dashboard')
+      navigate('/student-dashboard', { replace: true })
     }
   }
 
