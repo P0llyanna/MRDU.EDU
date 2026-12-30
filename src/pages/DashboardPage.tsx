@@ -38,6 +38,7 @@ import { SubjectDetailView } from '../components/SubjectDetailView'
 import { SubjectExcelSheet } from '../components/SubjectExcelSheet'
 import { UserProfileView } from '../components/UserProfileView'
 import { TaskExcelSheet } from '../components/TaskExcelSheet'
+import { FormShareLinkBox } from '../components/FormShareLinkBox'
 import { AlreadySubmittedModal } from '../components/AlreadySubmittedModal'
 import { ViewEditModeBar } from '../components/ViewEditModeBar'
 import {
@@ -2173,6 +2174,23 @@ export const DashboardPage: React.FC = () => {
                   </div>
                 )}
               </div>
+
+              {/* Shareable Form Link (CR for Form tasks in their class) */}
+              {selectedTask.responseType === 'form' && (
+                <FormShareLinkBox
+                  task={selectedTask}
+                  canManageLifecycle={false}
+                  onTokenUpdated={(shareToken, revoked) => {
+                    setTasks((prev) =>
+                      prev.map((t) =>
+                        t.id === selectedTask.id
+                          ? { ...t, shareToken, shareTokenRevoked: revoked }
+                          : t
+                      )
+                    )
+                  }}
+                />
+              )}
 
               {/* Submission Status Legend Bar (with Date Selector & Enable Uncheck Toggle) */}
               <StatusLegend

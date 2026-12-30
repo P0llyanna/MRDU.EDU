@@ -54,6 +54,42 @@ export const taskApiService = {
     return res.data?.facultyIds || []
   },
 
+  async getOrCreateShareLink(taskId: string): Promise<{
+    taskId: string
+    shareToken: string | null
+    revoked: boolean
+  }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      data: { taskId: string; shareToken: string | null; revoked: boolean }
+    }>('task-api', 'get-or-create-share-link', { taskId })
+    return res.data
+  },
+
+  async regenerateShareLink(taskId: string): Promise<{
+    taskId: string
+    shareToken: string | null
+    revoked: boolean
+  }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      data: { taskId: string; shareToken: string | null; revoked: boolean }
+    }>('task-api', 'regenerate-share-link', { taskId })
+    return res.data
+  },
+
+  async revokeShareLink(taskId: string): Promise<{
+    taskId: string
+    shareToken: string | null
+    revoked: boolean
+  }> {
+    const res = await invokeEdgeApi<{
+      success: boolean
+      data: { taskId: string; shareToken: string | null; revoked: boolean }
+    }>('task-api', 'revoke-share-link', { taskId })
+    return res.data
+  },
+
   async getTaskById(taskId: string): Promise<Task | null> {
     const res = await invokeEdgeApi<{ success: boolean; data: Task | null }>('task-api', 'get-task-by-id', { taskId })
     return res.data ?? null
