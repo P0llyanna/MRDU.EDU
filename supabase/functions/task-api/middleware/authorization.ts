@@ -244,6 +244,19 @@ export async function canAccessTaskRow(
   if (ctx.isAdmin) return true
 
   if (ctx.role === 'faculty') {
+    // Explicit faculty access granted by an admin (e.g., for General or cross-subject Form tasks)
+    if (ctx.facultyId && taskRow.id) {
+      const { data: explicitAccess } = await supabaseAdmin
+        .from('task_faculty_access')
+        .select('id')
+        .eq('task_id', taskRow.id)
+        .eq('faculty_id', ctx.facultyId)
+        .maybeSingle()
+      if (explicitAccess) {
+        return true
+      }
+    }
+
     // Faculty access is strictly governed by current subject & year/class assignments,
     // never by historical cr_id ownership.
     if (!taskRow.subject_id || !ctx.facultySubjectIds.includes(taskRow.subject_id)) {
@@ -292,6 +305,9 @@ export async function canAccessTaskRow(
         .eq('id', taskRow.subject_id)
         .maybeSingle()
       if (subj?.department_id === ctx.departmentId) return true
+    }
+    if (ctx.departmentId && !taskRow.subject_id && taskRow.department_id === ctx.departmentId) {
+      return taskMatchesClassAliases(taskRow, ctx.crClassId, ctx.crClassAliases)
     }
     return false
   }

@@ -203,6 +203,7 @@ export const DashboardPage: React.FC = () => {
   const [confirmUnmarkStudent, setConfirmUnmarkStudent] = useState<Student | null>(null)
   const [isInitialLoading, setIsInitialLoading] = useState<boolean>(true)
   const [isLoadingTaskSubmissions, setIsLoadingTaskSubmissions] = useState<boolean>(false)
+  const [taskSubmissionsError, setTaskSubmissionsError] = useState<string | null>(null)
   const [isCreatingTask, setIsCreatingTask] = useState<boolean>(false)
   const [isAddTaskModalOpen, setIsAddTaskModalOpen] = useState<boolean>(false)
   const [resumedTaskDraft, setResumedTaskDraft] = useState<AddTaskDraftValues | null>(null)
@@ -387,8 +388,11 @@ export const DashboardPage: React.FC = () => {
     return subjects.find((s) => s.id === selectedSubjectId) || null
   }, [subjects, selectedSubjectId])
 
+  const latestLoadRequestRef = useRef<number>(0)
+
   // Load all authoritative dashboard data (shared tasks, submissions, saved class students, and subjects)
   const loadDashboardData = useCallback(async () => {
+    const requestId = ++latestLoadRequestRef.current
     try {
       setIsInitialLoading(true)
       setErrorMessage(null)
@@ -439,6 +443,8 @@ export const DashboardPage: React.FC = () => {
         // 4. Load all submissions across these shared tasks
         const loadedSubmissions = await taskService.getAllSubmissionsForTasks(taskIds)
 
+        if (requestId !== latestLoadRequestRef.current) return
+
         if (import.meta.env.DEV) {
           console.log('[CR Dashboard Debug] Loaded subjects count:', loadedSubjects.length)
           console.log('[CR Dashboard Debug] Loaded shared tasks count:', loadedTasks.length)
@@ -451,80 +457,24 @@ export const DashboardPage: React.FC = () => {
         setClassSavedStudents(savedClassStudents)
       }
     } catch (err: unknown) {
+      if (requestId !== latestLoadRequestRef.current) return
       const msg = err instanceof Error ? err.message : 'Failed to load CR Dashboard.'
       console.error('Initialization error:', err)
       setErrorMessage(msg)
     } finally {
-      setIsInitialLoading(false)
+      if (requestId === latestLoadRequestRef.current) {
+        setIsInitialLoading(false)
+      }
     }
-  }, [user, profile?.department_id, profile?.class_name])
+  }, [user?.id, user?.email, profile?.department_id, profile?.department_name, profile?.class_name, profile?.section_id])
 
   // Initial Authoritative Load on Mount / Profile Change
   useEffect(() => {
-    let isCancelled = false
-    async function init() {
-      try {
-        if (user?.id) {
-          if (import.meta.env.DEV) {
-            console.log('[CR Dashboard Debug] Initial mount data fetch:', {
-              userId: user.id,
-              profileDepartmentId: profile?.department_id,
-            })
-          }
-
-          const loadedSubjects = await subjectService.getSubjects(profile?.department_id || undefined)
-          const subjectIds = loadedSubjects.map((s) => s.id)
-
-          let crClassId: string | null = profile?.section_id || null
-          const crClassAliases: string[] = []
-          if (profile?.section_id) crClassAliases.push(profile.section_id)
-          if (profile?.class_name) crClassAliases.push(profile.class_name)
-
-          let savedClassStudents: DepartmentStudent[] = []
-          if (profile?.department_id && profile?.class_name) {
-            try {
-              const cls = await departmentClassService.getClassByName(profile.department_id, profile.class_name)
-              if (cls) {
-                crClassId = cls.id
-                crClassAliases.push(cls.id)
-                savedClassStudents = await departmentClassService.getStudentsForClass(profile.department_id, cls.id)
-              }
-            } catch (err) {
-              console.warn('[CR Dashboard] Could not load saved class students:', err)
-            }
-          }
-
-          crClassIdRef.current = crClassId
-          crClassAliasesRef.current = crClassAliases
-          subjectIdsRef.current = subjectIds
-
-          const loadedTasks = await taskService.getTasksForSubjects(subjectIds, user.id, crClassId, crClassAliases)
-          const taskIds = loadedTasks.map((t) => t.id)
-          const loadedSubmissions = await taskService.getAllSubmissionsForTasks(taskIds)
-
-          if (isCancelled) return
-          setTasks(loadedTasks)
-          setAllSubmissions(loadedSubmissions)
-          setSubjects(loadedSubjects)
-          setClassSavedStudents(savedClassStudents)
-        }
-      } catch (err: unknown) {
-        if (isCancelled) return
-        const msg = err instanceof Error ? err.message : 'Failed to load CR Dashboard.'
-        console.error('Initialization error:', err)
-        setErrorMessage(msg)
-      } finally {
-        if (!isCancelled) {
-          setIsInitialLoading(false)
-        }
-      }
-    }
-
-    init()
+    loadDashboardData()
     return () => {
-      isCancelled = true
+      latestLoadRequestRef.current += 1
     }
-  }, [user?.id, profile?.department_id, profile?.class_name])
+  }, [loadDashboardData])
 
   // Synchronize route and query parameter changes with selectedSubjectId
   useEffect(() => {
@@ -620,6 +570,7 @@ export const DashboardPage: React.FC = () => {
     setIsEditingDueDate(false)
     setIsEditingAssignedTo(false)
     setIsEditingDescription(false)
+    setTaskSubmissionsError(null)
     if (!selectedTaskId) {
       setTaskSubmissions([])
       return
@@ -631,6 +582,7 @@ export const DashboardPage: React.FC = () => {
     const fetchSubmissions = async () => {
       try {
         setIsLoadingTaskSubmissions(true)
+        setTaskSubmissionsError(null)
         const subs = await taskService.getTaskSubmissions(selectedTaskId)
         if (isMounted) {
           setTaskSubmissions(subs)
@@ -641,6 +593,10 @@ export const DashboardPage: React.FC = () => {
         }
       } catch (err) {
         console.error('Error fetching submissions for task:', err)
+        if (isMounted) {
+          const msg = err instanceof Error ? err.message : 'Failed to load task submissions.'
+          setTaskSubmissionsError(msg)
+        }
       } finally {
         if (isMounted) {
           setIsLoadingTaskSubmissions(false)
@@ -984,7 +940,10 @@ export const DashboardPage: React.FC = () => {
           s.status === 'completed' &&
           rollSet.has(s.rollNumber.toString().toUpperCase())
       )
-      const submittedCount = taskSubs.length
+      const uniqueSubmittedRolls = new Set(
+        taskSubs.map((s) => s.rollNumber.toString().toUpperCase())
+      )
+      const submittedCount = uniqueSubmittedRolls.size
       const notSubmittedCount = Math.max(0, totalStudents - submittedCount)
       const completionPercentage =
         totalStudents > 0 ? (submittedCount / totalStudents) * 100 : 0
@@ -2218,6 +2177,37 @@ export const DashboardPage: React.FC = () => {
                   <p className="text-xs font-semibold text-slate-500">
                     Loading submissions for {selectedTask.name}...
                   </p>
+                </div>
+              ) : taskSubmissionsError ? (
+                <div className="bg-white rounded-2xl border border-rose-200 shadow-xs p-8 text-center flex flex-col items-center justify-center space-y-3">
+                  <p className="text-sm font-bold text-rose-700">Unable to load submissions</p>
+                  <p className="text-xs text-rose-600 max-w-md">{taskSubmissionsError}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!selectedTaskId) return
+                      setIsLoadingTaskSubmissions(true)
+                      setTaskSubmissionsError(null)
+                      taskService
+                        .getTaskSubmissions(selectedTaskId)
+                        .then((subs) => {
+                          setTaskSubmissions(subs)
+                          setAllSubmissions((prev) => [
+                            ...prev.filter((s) => s.taskId !== selectedTaskId),
+                            ...subs,
+                          ])
+                        })
+                        .catch((err) => {
+                          setTaskSubmissionsError(
+                            err instanceof Error ? err.message : 'Failed to load task submissions.'
+                          )
+                        })
+                        .finally(() => setIsLoadingTaskSubmissions(false))
+                    }}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  >
+                    Retry
+                  </button>
                 </div>
               ) : taskViewMode === 'excel' ? (
                 /* In-built Task-Specific Excel-Style Spreadsheet View */

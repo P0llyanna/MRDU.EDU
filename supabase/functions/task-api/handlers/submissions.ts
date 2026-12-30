@@ -118,7 +118,7 @@ export async function handleGetAllSubmissionsForCR(
 
 export async function handleGetAllSubmissionsForTasks(
   supabaseAdmin: SupabaseClient,
-  _ctx: TaskCallerContext,
+  ctx: TaskCallerContext,
   taskIds: string[]
 ): Promise<Response> {
   if (!taskIds || taskIds.length === 0) return jsonResponse({ success: true, data: [] })
@@ -129,7 +129,13 @@ export async function handleGetAllSubmissionsForTasks(
     .in('task_id', taskIds)
 
   if (error) return errorResponse(`Failed to load submissions: ${error.message}`, 500)
-  return jsonResponse({ success: true, data: (data || []).map(mapRowToSubmission) })
+  const mapped = (data || []).map(mapRowToSubmission)
+  const allowedClassSet = new Set([ctx.crClassId, ...(ctx.crClassAliases || [])].filter(Boolean))
+  const filtered =
+    ctx.role === 'cr' && allowedClassSet.size > 0
+      ? mapped.filter((s: any) => !s.classId || allowedClassSet.has(String(s.classId)))
+      : mapped
+  return jsonResponse({ success: true, data: filtered })
 }
 
 export async function handleRecordSubmission(

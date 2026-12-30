@@ -90,8 +90,10 @@ export async function handleGetTaskById(
   const cached = await cacheGet<any>(cacheKey)
   if (cached) {
     const allowed = await canAccessTaskRow(supabaseAdmin, ctx, {
+      id: cached.id,
       cr_id: cached.crId,
       subject_id: cached.subjectId,
+      department_id: cached.departmentId,
       class_id: cached.classId,
       class_ids: cached.classIds,
     })

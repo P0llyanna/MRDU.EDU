@@ -8,7 +8,7 @@
  * React AdminPage.tsx -> adminService.ts -> Supabase Edge Function (admin-api) -> Supabase PostgreSQL
  */
 
-import { supabase } from './supabase'
+import { invokeEdgeApi } from './api/edgeClient'
 import type { CRProfile } from '../types/auth'
 import type {
   Department,
@@ -46,35 +46,7 @@ async function callAdminApi<T = any>(
   action: string,
   payload: Record<string, any> = {}
 ): Promise<T> {
-  const { data: sessionData } = await supabase.auth.getSession()
-  const token = sessionData.session?.access_token
-
-  const { data, error } = await supabase.functions.invoke('admin-api', {
-    body: {
-      action,
-      ...payload,
-    },
-    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-  })
-
-  if (error) {
-    let errorMsg = error.message
-    try {
-      if ('context' in error && (error as any).context) {
-        const errJson = await (error as any).context.json()
-        if (errJson?.error) errorMsg = errJson.error
-      }
-    } catch {
-      // Body may not be JSON
-    }
-    throw new Error(errorMsg || `Admin API operation "${action}" failed.`)
-  }
-
-  if (data && data.success === false) {
-    throw new Error(data.error || `Admin API operation "${action}" failed.`)
-  }
-
-  return data as T
+  return invokeEdgeApi<T>('admin-api', action, payload)
 }
 
 export const adminService = {
